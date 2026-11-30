@@ -1,0 +1,205 @@
+<div class="admin-layout">
+  <app-sidebar
+    [activeTab]="'dashboard'"
+    [adminMode]="true"
+    (tabChanged)="onAdminSidebarTabChanged($event)">
+  </app-sidebar>
+
+  <main class="admin-main">
+    <header class="admin-topbar">
+      <label class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path>
+        </svg>
+        <input
+          type="search"
+          placeholder="Rechercher dans l’activité..."
+          [value]="searchQuery()"
+          (input)="searchQuery.set($any($event.target).value)" />
+      </label>
+
+      <div class="topbar-actions">
+        <div class="notification-wrap">
+          <button
+            type="button"
+            class="icon-button notification-button"
+            aria-label="Notifications"
+            [attr.aria-expanded]="notificationsOpen()"
+            (click)="toggleNotifications()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M10 21h4"></path>
+            </svg>
+            @if (unreadCount() > 0) {
+              <span class="notification-badge">{{ unreadCount() }}</span>
+            }
+          </button>
+          @if (notificationsOpen()) {
+            <div class="notification-menu">
+              <div class="dropdown-heading">Notifications</div>
+              @if (auth.notifications().length === 0) {
+                <p class="notification-empty">Aucune notification pour le moment.</p>
+              } @else {
+                @for (notification of auth.notifications().slice(0, 5); track notification.id) {
+                  <button type="button" class="notification-item" (click)="auth.markNotificationAsRead(notification.id)">
+                    <strong>{{ notification.titre }}</strong>
+                    <span>{{ notification.message }}</span>
+                  </button>
+                }
+              }
+            </div>
+          }
+        </div>
+
+        <button type="button" class="profile-pill" (click)="activateNav({ id: 'settings', label: 'Paramètres' })">
+          <img [src]="currentAvatar()" alt="" />
+          <span>{{ currentName() }}</span>
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="m5 7 5 5 5-5"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="dashboard-content">
+      <section class="welcome-banner">
+        <div class="welcome-copy">
+          <span class="eyebrow">ESPACE ADMINISTRATEUR</span>
+          <h1>Bienvenue,<br /><span>{{ firstName() }} !</span></h1>
+          <p>Voici les dernières informations de votre plateforme MediVet Connect.</p>
+          <span class="welcome-underline"></span>
+        </div>
+        <img class="welcome-pets" src="/assets/images/profile-pets.png" alt="Chien et chat" />
+      </section>
+
+      @if (previewMode()) {
+        <div class="preview-notice" role="status">
+          Aperçu visuel : connectez-vous avec un compte administrateur pour charger les données PostgreSQL.
+        </div>
+      } @else if (hasUnavailableSources()) {
+        <div class="source-warning" role="status">
+          <span class="warning-dot"></span>
+          Certaines sources de données ne répondent pas. Les indicateurs concernés sont affichés comme indisponibles.
+          <button type="button" (click)="refresh()">Réessayer</button>
+        </div>
+      }
+
+      <section class="metrics-grid" aria-label="Indicateurs principaux">
+        @for (metric of metrics(); track metric.id) {
+          <article class="metric-card" [class]="'metric-card metric-' + metric.id">
+            <div class="metric-icon">
+              <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                @switch (metric.id) {
+                  @case ('users') {
+                    <circle cx="18" cy="16" r="7" fill="currentColor"></circle><circle cx="33" cy="18" r="5.5" fill="currentColor" opacity=".75"></circle><path d="M5 39v-3c0-7 5.5-11 13-11s13 4 13 11v3H5Z" fill="currentColor"></path><path d="M30 27c7 0 12 3.5 12 9v3H34v-3c0-3.8-1.5-6.8-4-9Z" fill="currentColor" opacity=".75"></path>
+                  }
+                  @case ('reports') {
+                    <path d="M24 5 27 10l6-1-1 6 6 3-5 4 1 6-7-1-3 6-4-5-6 2 1-7-5-3 6-4v-6l6 2 3-7Z" fill="currentColor"></path><path d="M24 15v7m0 4h.01" stroke="white" stroke-width="3" stroke-linecap="round"></path>
+                  }
+                  @case ('missions') {
+                    <path d="M5 15h24l7 7v11H5V15Z" fill="currentColor"></path><path d="M29 15v8h9" stroke="currentColor" stroke-width="3"></path><path d="M11 15l3-7h11l4 7" stroke="currentColor" stroke-width="3" stroke-linejoin="round"></path><circle cx="13" cy="34" r="4" fill="white" stroke="currentColor" stroke-width="2"></circle><circle cx="31" cy="34" r="4" fill="white" stroke="currentColor" stroke-width="2"></circle><path d="M18 22h6m-3-3v6" stroke="white" stroke-width="2.5" stroke-linecap="round"></path>
+                  }
+                  @case ('adoptions') {
+                    <path d="M24 40S7 30 7 18c0-6 4-10 10-10 3 0 6 2 7 5 2-3 4-5 8-5 6 0 10 4 10 10 0 12-18 22-18 22Z" fill="currentColor"></path><path d="M16 23c2-3 5-3 8 0 3-3 6-3 8 0" stroke="white" stroke-width="2.5" stroke-linecap="round"></path>
+                  }
+                }
+              </svg>
+            </div>
+            <div class="metric-copy">
+              <span class="metric-label">{{ metric.label }}</span>
+              <strong class="metric-value">{{ loading() ? '…' : metric.value }}</strong>
+              @if (metric.trend) {
+                <span class="metric-trend" [class.negative]="!metric.trendPositive">
+                  <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 11 7 7l3 3 4-5M10 5h4v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+                  {{ metric.trend }}
+                </span>
+              }
+            </div>
+          </article>
+        }
+      </section>
+
+      <section class="dashboard-panels">
+        <article class="panel activity-chart-panel" id="statistics">
+          <div class="panel-heading">
+            <div class="panel-title">
+              <span class="heading-icon chart-heading-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 3v18h18"></path><path d="m19 9-5 5-4-4-5 5"></path>
+                </svg>
+              </span>
+              <h2>Activité de la plateforme</h2>
+            </div>
+            <div class="period-selector" aria-label="Période du graphique">
+              <button type="button" [class.active]="chartPeriod() === '6M'" (click)="setPeriod('6M')">6M</button>
+              <button type="button" [class.active]="chartPeriod() === '1Y'" (click)="setPeriod('1Y')">1A</button>
+              <button type="button" [class.active]="chartPeriod() === 'ALL'" (click)="setPeriod('ALL')">Tout</button>
+            </div>
+          </div>
+
+          <div class="chart-wrap">
+            <svg class="activity-chart" viewBox="0 0 720 220" preserveAspectRatio="none" role="img" aria-label="Évolution mensuelle des enregistrements dans les services">
+              <defs>
+                <linearGradient id="activityArea" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#16b879" stop-opacity=".28"></stop>
+                  <stop offset="100%" stop-color="#16b879" stop-opacity=".02"></stop>
+                </linearGradient>
+              </defs>
+              @for (tick of chartScale(); track $index) {
+                <line x1="48" x2="708" [attr.y1]="tick.y" [attr.y2]="tick.y" stroke="#e6edf0" stroke-width="1"></line>
+                <text x="38" [attr.y]="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
+              }
+              <path [attr.d]="chartArea()" fill="url(#activityArea)"></path>
+              <polyline [attr.points]="chartLine()" fill="none" stroke="#10a86f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></polyline>
+              @for (point of chartPoints(); track point.key) {
+                <circle [attr.cx]="point.x" [attr.cy]="point.y" r="4.5" fill="#10a86f" stroke="white" stroke-width="2"></circle>
+              }
+            </svg>
+            <div class="chart-months">
+              @for (month of chartMonths(); track month.key) {
+                <span [title]="month.total + ' enregistrement(s)'">{{ month.label }}</span>
+              }
+            </div>
+          </div>
+          @if (loading()) {
+            <p class="chart-note">Chargement des données depuis les services MediVet…</p>
+          } @else {
+            <p class="chart-note">Utilisateurs, signalements, missions, annonces et actions d’audit enregistrés.</p>
+          }
+        </article>
+
+        <article class="panel recent-panel" id="recent-activity">
+          <div class="panel-heading">
+            <div class="panel-title">
+              <span class="heading-icon recent-heading-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>
+                </svg>
+              </span>
+              <h2>Activité récente</h2>
+            </div>
+            <button type="button" class="view-all" (click)="activateNav({ id: 'audit', label: 'Journal d’audit' })">Voir le journal <span>→</span></button>
+          </div>
+
+          <div class="activity-list">
+            @if (loading()) {
+              <div class="activity-empty">Chargement des activités…</div>
+            } @else if (activities().length === 0) {
+              <div class="activity-empty">Aucune activité enregistrée pour le moment.</div>
+            } @else {
+              @for (activity of activities(); track activity.id) {
+                <div class="activity-row">
+                  <img [src]="activity.image" [alt]="activity.title" (error)="onActivityImageError($event)" />
+                  <div class="activity-copy">
+                    <strong>{{ activity.title }}</strong>
+                    <span>{{ activity.description }}</span>
+                  </div>
+                  <span class="activity-time"><i></i>{{ formatRelative(activity.date) }}</span>
+                </div>
+              }
+            }
+          </div>
+        </article>
+      </section>
+    </div>
+  </main>
+</div>

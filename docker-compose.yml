@@ -1,0 +1,619 @@
+services:
+  # ============================================================
+  # MICROSERVICE 1 : AUTHENTIFICATION & UTILISATEURS (Port 8081)
+  # ============================================================
+  auth-db:
+    image: postgres:16-alpine
+    container_name: medivet-auth-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: auth_db
+      POSTGRES_USER: auth_user
+      POSTGRES_PASSWORD: auth_password
+    ports:
+      - "5431:5432"
+    volumes:
+      - auth_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auth_user -d auth_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+  auth-service:
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    container_name: auth-service
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      SERVER_PORT: 8081
+      SPRING_DATASOURCE_URL: jdbc:postgresql://auth-db:5432/auth_db
+      SPRING_DATASOURCE_USERNAME: auth_user
+      SPRING_DATASOURCE_PASSWORD: auth_password
+      PETPASS_SERVICE_URL: http://petpass-service:8082
+      VETBOOKING_SERVICE_URL: http://vetbooking-service:8083
+      # Compte administrateur initialisé au démarrage (accès aux pages d'admin)
+      MEDIVET_SEED_ADMIN_ENABLED: ${MEDIVET_SEED_ADMIN_ENABLED:-true}
+      MEDIVET_SEED_ADMIN_EMAIL: ${MEDIVET_SEED_ADMIN_EMAIL:-admin@medivet.fr}
+      MEDIVET_SEED_ADMIN_PASSWORD: ${MEDIVET_SEED_ADMIN_PASSWORD:-Admin@123}
+      MEDIVET_SEED_ADMIN_NOM: ${MEDIVET_SEED_ADMIN_NOM:-Admin}
+      MEDIVET_SEED_ADMIN_PRENOM: ${MEDIVET_SEED_ADMIN_PRENOM:-MediVet}
+    depends_on:
+      auth-db:
+        condition: service_healthy
+      petpass-service:
+        condition: service_started
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # MICROSERVICE 2 : PETPASS - SANTE ANIMALE (Port 8082)
+  # ============================================================
+  petpass-db:
+    image: postgres:16-alpine
+    container_name: medivet-petpass-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: petpass_db
+      POSTGRES_USER: petpass_user
+      POSTGRES_PASSWORD: petpass_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - petpass_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U petpass_user -d petpass_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+  petpass-service:
+    build:
+      context: ./petpass-service
+      dockerfile: Dockerfile
+    container_name: petpass-service
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    environment:
+      SERVER_PORT: 8082
+      SPRING_DATASOURCE_URL: jdbc:postgresql://petpass-db:5432/petpass_db
+      SPRING_DATASOURCE_USERNAME: petpass_user
+      SPRING_DATASOURCE_PASSWORD: petpass_password
+      # RM10 : verification d'identite de la puce via le registre VetInterop (SOAP)
+      VETINTEROP_URL: http://vetinterop-service:8090/ws
+      VETINTEROP_TIMEOUT_MS: "3000"
+      # Bus d'evenements : publie les rappels de vaccination vers NotificationService
+      MEDIVET_EVENTS_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-medivet}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-medivet_password}
+    depends_on:
+      petpass-db:
+        condition: service_healthy
+      vetinterop-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # MICROSERVICE 3 : VETBOOKING - RENDEZ-VOUS (Port 8083)
+  # ============================================================
+  vetbooking-db:
+    image: postgres:16-alpine
+    container_name: medivet-vetbooking-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vetbooking_db
+      POSTGRES_USER: vetbooking_user
+      POSTGRES_PASSWORD: vetbooking_password
+    ports:
+      # 5453 pour éviter le conflit avec un PostgreSQL natif local sur 5433
+      - "5453:5432"
+    volumes:
+      - vetbooking_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vetbooking_user -d vetbooking_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+  vetbooking-service:
+    build:
+      context: ./vetbooking-service
+      dockerfile: Dockerfile
+    container_name: vetbooking-service
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      SERVER_PORT: 8083
+      SPRING_DATASOURCE_URL: jdbc:postgresql://vetbooking-db:5432/vetbooking_db
+      SPRING_DATASOURCE_USERNAME: vetbooking_user
+      SPRING_DATASOURCE_PASSWORD: vetbooking_password
+      PETPASS_SERVICE_URL: http://petpass-service:8082
+      AUTH_SERVICE_URL: http://auth-service:8081
+      # Bus d'evenements : publie les notifications de rendez-vous vers NotificationService
+      MEDIVET_EVENTS_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-medivet}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-medivet_password}
+    depends_on:
+      vetbooking-db:
+        condition: service_healthy
+      petpass-service:
+        condition: service_started
+      auth-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # MICROSERVICE 4 : HELPANIMAL - SECOURS & SIGNALEMENTS (Port 8084)
+  # ============================================================
+  helpanimal-db:
+    image: postgres:16-alpine
+    container_name: medivet-helpanimal-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: helpanimal_db
+      POSTGRES_USER: helpanimal_user
+      POSTGRES_PASSWORD: helpanimal_password
+    ports:
+      - "5434:5432"
+    volumes:
+      - helpanimal_db_data:/var/lib/postgresql/data
+      - ./helpanimal-service/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U helpanimal_user -d helpanimal_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+  helpanimal-service:
+    build:
+      context: ./helpanimal-service
+      dockerfile: Dockerfile
+    container_name: helpanimal-service
+    restart: unless-stopped
+    ports:
+      - "8084:8084"
+    environment:
+      SERVER_PORT: 8084
+      SPRING_DATASOURCE_URL: jdbc:postgresql://helpanimal-db:5432/helpanimal_db
+      SPRING_DATASOURCE_USERNAME: helpanimal_user
+      SPRING_DATASOURCE_PASSWORD: helpanimal_password
+      PETPASS_SERVICE_URL: http://petpass-service:8082
+      AUTH_SERVICE_URL: http://auth-service:8081
+      RESCUE_GRPC_HOST: rescuecoordination-service
+      RESCUE_GRPC_PORT: "9090"
+      RESCUE_GRPC_TIMEOUT_MS: "3000"
+      # Bus d'evenements : publie "sauvetage termine" vers NotificationService
+      MEDIVET_EVENTS_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-medivet}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-medivet_password}
+    volumes:
+      - helpanimal_photos:/app/helpanimal-photos
+    depends_on:
+      helpanimal-db:
+        condition: service_healthy
+      petpass-service:
+        condition: service_started
+      rescuecoordination-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # MICROSERVICE 5 : ADOPTANIMAL - ADOPTIONS (Port 8085)
+  # ============================================================
+  adoptanimal-db:
+    image: postgres:16-alpine
+    container_name: medivet-adoptanimal-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: adoptanimal_db
+      POSTGRES_USER: adoptanimal_user
+      POSTGRES_PASSWORD: adoptanimal_password
+    ports:
+      - "5435:5432"
+    volumes:
+      - adoptanimal_db_data:/var/lib/postgresql/data
+      - ./adoptanimal-service/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U adoptanimal_user -d adoptanimal_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+  adoptanimal-service:
+    build:
+      context: ./adoptanimal-service
+      dockerfile: Dockerfile
+    container_name: adoptanimal-service
+    restart: unless-stopped
+    ports:
+      - "8085:8085"
+    environment:
+      SERVER_PORT: 8085
+      SPRING_DATASOURCE_URL: jdbc:postgresql://adoptanimal-db:5432/adoptanimal_db
+      SPRING_DATASOURCE_USERNAME: adoptanimal_user
+      SPRING_DATASOURCE_PASSWORD: adoptanimal_password
+      SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
+      PETPASS_URL: http://petpass-service:8082
+      AUTH_SERVICE_URL: http://auth-service:8081
+      # RM10 : verification d'identite de la puce via le registre VetInterop (SOAP)
+      VETINTEROP_URL: http://vetinterop-service:8090/ws
+      VETINTEROP_TIMEOUT_MS: "3000"
+      ADMIN_INTERNAL_TOKEN: ${ADMIN_INTERNAL_TOKEN:-local-admin-service-token}
+      # Bus d'evenements : publie les notifications d'adoption vers NotificationService
+      MEDIVET_EVENTS_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-medivet}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-medivet_password}
+    depends_on:
+      adoptanimal-db:
+        condition: service_healthy
+      petpass-service:
+        condition: service_started
+      vetinterop-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # MICROSERVICE 6 : VETPHARMA (Port 8087)
+  # ============================================================
+  vetpharma-db:
+    image: postgres:16-alpine
+    container_name: medivet-vetpharma-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vetpharma_db
+      POSTGRES_USER: vetpharma_user
+      POSTGRES_PASSWORD: vetpharma_password
+    ports:
+      - "5436:5432"
+    volumes:
+      - vetpharma_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vetpharma_user -d vetpharma_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+  vetpharma-service:
+    build:
+      context: ./vetpharma-service
+      dockerfile: Dockerfile
+    container_name: vetpharma-service
+    restart: unless-stopped
+    ports:
+      - "8087:8087"
+    environment:
+      SERVER_PORT: 8087
+      SPRING_DATASOURCE_URL: jdbc:postgresql://vetpharma-db:5432/vetpharma_db
+      SPRING_DATASOURCE_USERNAME: vetpharma_user
+      SPRING_DATASOURCE_PASSWORD: vetpharma_password
+    depends_on:
+      vetpharma-db:
+        condition: service_healthy
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # MICROSERVICE 7 : RESCUECOORDINATION - MISSIONS (8086 / 9090)
+  # ============================================================
+  rescue-db:
+    image: postgres:16-alpine
+    container_name: medivet-rescue-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rescue_db
+      POSTGRES_USER: rescue_user
+      POSTGRES_PASSWORD: rescue_password
+    ports:
+      - "5437:5432"
+    volumes:
+      - rescue_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rescue_user -d rescue_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+  rescuecoordination-service:
+    build:
+      context: ./rescuecoordination-service
+      dockerfile: Dockerfile
+    container_name: rescuecoordination-service
+    restart: unless-stopped
+    ports:
+      - "8086:8086"
+      - "9090:9090"
+    environment:
+      SERVER_PORT: 8086
+      SPRING_DATASOURCE_URL: jdbc:postgresql://rescue-db:5432/rescue_db
+      SPRING_DATASOURCE_USERNAME: rescue_user
+      SPRING_DATASOURCE_PASSWORD: rescue_password
+      RESCUE_GRPC_PORT: 9090
+      ADMIN_INTERNAL_TOKEN: ${ADMIN_INTERNAL_TOKEN:-local-admin-service-token}
+      # Appel REST sortant : synchronisation des signalements depuis HelpAnimal
+      HELPANIMAL_SERVICE_URL: http://helpanimal-service:8084
+      # Bus d'evenements : publie les changements d'etat de mission vers NotificationService
+      MEDIVET_EVENTS_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-medivet}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-medivet_password}
+    depends_on:
+      rescue-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # MICROSERVICE 8 : NOTIFICATION - EVENEMENTS ET PREFERENCES (8088)
+  # ============================================================
+  notification-db:
+    image: postgres:16-alpine
+    container_name: medivet-notification-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: notification_db
+      POSTGRES_USER: notification_user
+      POSTGRES_PASSWORD: notification_password
+    ports:
+      - "5439:5432"
+    volumes:
+      - notification_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notification_user -d notification_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+  notification-service:
+    build:
+      context: ./notification-service
+      dockerfile: Dockerfile
+    container_name: notification-service
+    restart: unless-stopped
+    ports:
+      - "8088:8088"
+    environment:
+      SERVER_PORT: 8088
+      SPRING_DATASOURCE_URL: jdbc:postgresql://notification-db:5432/notification_db
+      SPRING_DATASOURCE_USERNAME: notification_user
+      SPRING_DATASOURCE_PASSWORD: notification_password
+      AUTH_SERVICE_URL: http://auth-service:8081
+      JWT_SECRET: ${JWT_SECRET:-MedivetSecretKey2024SuperLongueClePourLaSecuriteJWT!}
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-service-token}
+      # Bus d'evenements : consomme "sauvetage termine" depuis RabbitMQ
+      MEDIVET_EVENTS_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-medivet}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-medivet_password}
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # MICROSERVICE 9 : ADMIN - ORCHESTRATION ET AUDIT (8089)
+  # ============================================================
+  admin-db:
+    image: postgres:16-alpine
+    container_name: medivet-admin-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: admin_db
+      POSTGRES_USER: admin_user
+      POSTGRES_PASSWORD: admin_password
+    ports:
+      - "5440:5432"
+    volumes:
+      - admin_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin_user -d admin_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+  admin-service:
+    build:
+      context: ./admin-service
+      dockerfile: Dockerfile
+    container_name: admin-service
+    restart: unless-stopped
+    ports:
+      - "8089:8089"
+    environment:
+      SERVER_PORT: 8089
+      SPRING_DATASOURCE_URL: jdbc:postgresql://admin-db:5432/admin_db
+      SPRING_DATASOURCE_USERNAME: admin_user
+      SPRING_DATASOURCE_PASSWORD: admin_password
+      JWT_SECRET: ${JWT_SECRET:-MedivetSecretKey2024SuperLongueClePourLaSecuriteJWT!}
+      AUTH_SERVICE_URL: http://auth-service:8081
+      HELPANIMAL_SERVICE_URL: http://helpanimal-service:8084
+      ADOPTANIMAL_SERVICE_URL: http://adoptanimal-service:8085
+      RESCUE_SERVICE_URL: http://rescuecoordination-service:8086
+      ADMIN_INTERNAL_TOKEN: ${ADMIN_INTERNAL_TOKEN:-local-admin-service-token}
+      # Audit centralise (RM15) : recoit les actions sensibles des services metier via le bus.
+      MEDIVET_EVENTS_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-medivet}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-medivet_password}
+    depends_on:
+      admin-db:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+      rescuecoordination-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # SERVICE TRANSVERSE : VETINTEROP - REGISTRE DE PUCES (SOAP, 8090)
+  # ============================================================
+  vetinterop-db:
+    image: postgres:16-alpine
+    container_name: medivet-vetinterop-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vetinterop_db
+      POSTGRES_USER: vetinterop_user
+      POSTGRES_PASSWORD: vetinterop_password
+    ports:
+      - "5438:5432"
+    volumes:
+      - vetinterop_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vetinterop_user -d vetinterop_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+  vetinterop-service:
+    build:
+      context: ./vetinterop-service
+      dockerfile: Dockerfile
+    container_name: vetinterop-service
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      # 8090 pour éviter le conflit avec vetpharma-service (8087)
+      SERVER_PORT: 8090
+      SPRING_DATASOURCE_URL: jdbc:postgresql://vetinterop-db:5432/vetinterop_db
+      SPRING_DATASOURCE_USERNAME: vetinterop_user
+      SPRING_DATASOURCE_PASSWORD: vetinterop_password
+    depends_on:
+      vetinterop-db:
+        condition: service_healthy
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # SERVICE TRANSVERSE : API GATEWAY - ENTREE UNIQUE (REST, 8080)
+  # ============================================================
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_PORT: 8080
+      JWT_SECRET: ${JWT_SECRET:-MedivetSecretKey2024SuperLongueClePourLaSecuriteJWT!}
+      AUTH_SERVICE_URL: http://auth-service:8081
+      PETPASS_SERVICE_URL: http://petpass-service:8082
+      VETBOOKING_SERVICE_URL: http://vetbooking-service:8083
+      HELPANIMAL_SERVICE_URL: http://helpanimal-service:8084
+      ADOPTANIMAL_SERVICE_URL: http://adoptanimal-service:8085
+      RESCUE_SERVICE_URL: http://rescuecoordination-service:8086
+      VETPHARMA_SERVICE_URL: http://vetpharma-service:8087
+      NOTIFICATION_SERVICE_URL: http://notification-service:8088
+      ADMIN_SERVICE_URL: http://admin-service:8089
+      VETINTEROP_URL: http://vetinterop-service:8090
+    depends_on:
+      - auth-service
+      - petpass-service
+      - vetbooking-service
+      - helpanimal-service
+      - adoptanimal-service
+      - rescuecoordination-service
+      - notification-service
+      - admin-service
+      - vetpharma-service
+      - vetinterop-service
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # SERVICE TRANSVERSE : BUS D'EVENEMENTS RABBITMQ (AMQP 5672 / UI 15672)
+  # ============================================================
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: medivet-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-medivet}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-medivet_password}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - medivet-network
+
+networks:
+  medivet-network:
+    driver: bridge
+
+volumes:
+  auth_db_data:
+  petpass_db_data:
+  vetbooking_db_data:
+  helpanimal_db_data:
+  helpanimal_photos:
+  adoptanimal_db_data:
+  vetpharma_db_data:
+  rescue_db_data:
+  notification_db_data:
+  admin_db_data:
+  vetinterop_db_data:

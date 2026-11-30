@@ -1,0 +1,1280 @@
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { HttpClient } from '@angular/common/http';
+import { catchError, forkJoin, of } from 'rxjs';
+import { AuthService } from '../../services/auth.service';
+import { VetService } from '../../services/vet.service';
+import { ToastService } from '../../components/ui/toast/toast.service';
+
+interface ScheduleEvent {
+  id: number;
+  petName: string;
+  reason: string;
+  dayIndex: number; // 0 = Lun .. 6 = Dim
+  startHour: number; // 8 .. 17
+  durationHours: number;
+  timeLabel: string;
+  dateLabel: string;
+  status: string;
+  theme: 'mint' | 'blue' | 'indigo';
+}
+
+interface DayAvailability {
+  dayIndex: number; // 0 = Lundi .. 6 = Dimanche
+  label: string;
+  enabled: boolean;
+  range: string;
+}
+
+interface WeekDayCol {
+  index: number;
+  shortLabel: string;
+  dayNum: number;
+  isoDate: string;
+  isToday: boolean;
+}
+
+@Component({
+  selector: 'app-vet-schedule',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  template: `
+    <div class="schedule-page">
+
+      <!-- ══════════════ 1. HERO BANNER ══════════════ -->
+      <section class="schedule-hero">
+        <div class="hero-waves" aria-hidden="true">
+          <svg viewBox="0 0 1200 180" preserveAspectRatio="none">
+            <path d="M0,0 L1200,0 L1200,180 L0,180 Z" fill="url(#schedGrad)" />
+            <path d="M520,180 C660,115 790,70 960,85 C1070,95 1140,120 1200,110 L1200,180 Z" fill="#9de6c6" opacity="0.5"/>
+            <path d="M680,180 C820,135 940,105 1090,120 C1145,126 1180,140 1200,140 L1200,180 Z" fill="#75dab1" opacity="0.4"/>
+            <defs>
+              <linearGradient id="schedGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#e8faf1"/>
+                <stop offset="45%" stop-color="#d4f6e7"/>
+                <stop offset="100%" stop-color="#bcefd8"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+
+        <!-- Paws & Heart Deco -->
+        <div class="hero-paw paw-mid" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="#10b981"><path d="M12 10.5c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM4.5 14C3.7 14 3 14.7 3 15.5S3.7 17 4.5 17 6 16.3 6 15.5 5.3 14 4.5 14zm15 0c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5-.7-1.5-1.5-1.5z"/></svg>
+        </div>
+        <div class="hero-heart" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+        </div>
+        <div class="hero-paw paw-right" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="#10b981"><path d="M12 10.5c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM4.5 14C3.7 14 3 14.7 3 15.5S3.7 17 4.5 17 6 16.3 6 15.5 5.3 14 4.5 14zm15 0c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5-.7-1.5-1.5-1.5z"/></svg>
+        </div>
+
+        <div class="hero-left">
+          <div class="hero-icon-badge">
+            <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" width="26" height="26">
+              <rect x="3" y="4" width="18" height="18" rx="3"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8" y1="2" x2="8" y2="6"/>
+              <line x1="3" y1="10" x2="21" y2="10"/>
+              <rect x="7" y="13" width="2.5" height="2.5" rx="0.4" fill="white" stroke="none"/>
+              <rect x="11" y="13" width="2.5" height="2.5" rx="0.4" fill="white" stroke="none"/>
+              <rect x="15" y="13" width="2.5" height="2.5" rx="0.4" fill="white" stroke="none"/>
+              <rect x="7" y="17" width="2.5" height="2.5" rx="0.4" fill="white" stroke="none"/>
+              <rect x="11" y="17" width="2.5" height="2.5" rx="0.4" fill="white" stroke="none"/>
+            </svg>
+          </div>
+          <div class="hero-title-block">
+            <h1>Mon agenda</h1>
+            <p>Consultez votre planning et gérez vos disponibilités</p>
+          </div>
+        </div>
+
+        <div class="hero-right">
+          <img
+            src="assets/images/vet-hero-pets-clean.png"
+            alt="Compagnons"
+            class="hero-pets-img"
+            (error)="onHeroImgErr($event)"
+          />
+        </div>
+      </section>
+
+      <!-- ══════════════ 2. TOOLBAR ══════════════ -->
+      <section class="toolbar-row">
+        <div class="toolbar-left">
+          <div class="view-switch">
+            <button
+              type="button"
+              class="switch-btn"
+              [class.active]="displayMode() === 'calendar'"
+              (click)="displayMode.set('calendar')"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <rect x="3" y="4" width="18" height="18" rx="3"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+              </svg>
+              Vue calendrier
+            </button>
+            <button
+              type="button"
+              class="switch-btn"
+              [class.active]="displayMode() === 'list'"
+              (click)="displayMode.set('list')"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <line x1="8" y1="6" x2="21" y2="6"/>
+                <line x1="8" y1="12" x2="21" y2="12"/>
+                <line x1="8" y1="18" x2="21" y2="18"/>
+                <line x1="3" y1="6" x2="3.01" y2="6"/>
+                <line x1="3" y1="12" x2="3.01" y2="12"/>
+                <line x1="3" y1="18" x2="3.01" y2="18"/>
+              </svg>
+              Vue liste
+            </button>
+          </div>
+
+          <span class="toolbar-sep"></span>
+
+          <button type="button" class="btn-today" (click)="goToToday()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" width="16" height="16">
+              <rect x="3" y="4" width="18" height="18" rx="3"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8" y1="2" x2="8" y2="6"/>
+              <line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+            Aujourd'hui
+          </button>
+
+          <div class="week-arrows">
+            <button type="button" class="nav-arrow-btn" (click)="shiftWeek(-1)" aria-label="Semaine précédente">‹</button>
+            <button type="button" class="nav-arrow-btn" (click)="shiftWeek(1)" aria-label="Semaine suivante">›</button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="status-badge-pill"
+          [class.offline]="!masterAvailable()"
+          (click)="masterAvailable.set(!masterAvailable())"
+        >
+          <span class="dot"></span>
+          {{ masterAvailable() ? 'Disponible' : 'Indisponible' }}
+        </button>
+      </section>
+
+      <!-- ══════════════ 3. MAIN 2-COLUMN SECTION ══════════════ -->
+      <section class="main-grid">
+
+        <!-- LEFT: CALENDAR / LIST CARD -->
+        <div class="calendar-card">
+          <div class="cal-header">
+            <div class="cal-month-nav">
+              <button type="button" class="cal-chevron" (click)="shiftWeek(-1)">‹</button>
+              <span class="cal-month-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" width="18" height="18">
+                  <rect x="3" y="4" width="18" height="18" rx="3"/>
+                  <line x1="16" y1="2" x2="16" y2="6"/>
+                  <line x1="8" y1="2" x2="8" y2="6"/>
+                  <line x1="3" y1="10" x2="21" y2="10"/>
+                </svg>
+              </span>
+              <h2>{{ currentMonthLabel() }}</h2>
+              <button type="button" class="cal-chevron" (click)="shiftWeek(1)">›</button>
+            </div>
+
+            <div class="granularity-tabs">
+              <button type="button" [class.active]="granularity() === 'week'" (click)="granularity.set('week')">Semaine</button>
+              <button type="button" [class.active]="granularity() === 'month'" (click)="granularity.set('month')">Mois</button>
+              <button type="button" [class.active]="granularity() === 'day'" (click)="granularity.set('day')">Jour</button>
+            </div>
+          </div>
+
+          @if (displayMode() === 'calendar') {
+            <div class="calendar-grid-wrap">
+              <!-- Column Headers -->
+              <div class="cal-grid-head" [class.day-mode]="granularity() === 'day'">
+                <div class="time-gutter-head"></div>
+                @for (col of visibleDayCols(); track col.isoDate) {
+                  <div class="day-col-head" [class.is-today]="col.isToday">
+                    <span class="day-name">{{ col.shortLabel }}</span>
+                    <span class="day-num">{{ col.dayNum }}</span>
+                  </div>
+                }
+              </div>
+
+              <!-- Hourly Rows -->
+              <div class="cal-grid-body">
+                @for (hour of hours; track hour) {
+                  <div class="cal-hour-row" [class.day-mode]="granularity() === 'day'">
+                    <div class="time-label">{{ formatHour(hour) }}</div>
+                    @for (col of visibleDayCols(); track col.isoDate) {
+                      <div class="cal-cell" [class.is-today-col]="col.isToday">
+                        @for (ev of eventsForCell(col.index, hour); track ev.id) {
+                          <div class="appt-block theme-{{ ev.theme }}" [style.height.px]="ev.durationHours * 46 - 4">
+                            <div class="appt-block-title">
+                              <svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12">
+                                <path d="M12 10.5c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+                              </svg>
+                              <span>{{ ev.petName }}</span>
+                            </div>
+                            <div class="appt-block-sub">{{ ev.reason }}</div>
+                          </div>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+          } @else {
+            <!-- Vue liste -->
+            <div class="list-view-wrap">
+              @for (ev of weekEvents(); track ev.id) {
+                <div class="list-row">
+                  <span class="list-time theme-{{ ev.theme }}">{{ ev.dateLabel }} • {{ ev.timeLabel }}</span>
+                  <div class="list-info">
+                    <strong>{{ ev.petName }}</strong>
+                    <span>{{ ev.reason }}</span>
+                  </div>
+                  <span class="list-status">{{ ev.status }}</span>
+                </div>
+              }
+              @if (weekEvents().length === 0) {
+                <div class="list-empty">Aucun rendez-vous enregistré pour cette semaine dans la base de données.</div>
+              }
+            </div>
+          }
+        </div>
+
+        <!-- RIGHT: MES DISPONIBILITES CARD -->
+        <div class="availability-card">
+          <div class="avail-header">
+            <div class="avail-title-wrap">
+              <span class="avail-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" width="18" height="18">
+                  <circle cx="12" cy="12" r="9"/>
+                  <polyline points="12 7 12 12 15.5 14"/>
+                </svg>
+              </span>
+              <h3>Mes disponibilités</h3>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" [ngModel]="masterAvailable()" (ngModelChange)="masterAvailable.set($event)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <p class="avail-subtitle">Définissez vos créneaux disponibles</p>
+
+          <div class="avail-days-list">
+            @for (day of availabilities(); track day.dayIndex) {
+              <div class="avail-day-row" [class.highlight-day]="day.dayIndex === todayWeekdayIndex()">
+                <span class="day-label">{{ day.label }}</span>
+
+                @if (day.enabled) {
+                  <select class="range-select" [(ngModel)]="day.range">
+                    <option value="08:00 - 17:00">08:00 - 17:00</option>
+                    <option value="08:00 - 16:00">08:00 - 16:00</option>
+                    <option value="09:00 - 18:00">09:00 - 18:00</option>
+                    <option value="09:00 - 13:00">09:00 - 13:00</option>
+                    <option value="14:00 - 18:00">14:00 - 18:00</option>
+                  </select>
+                } @else {
+                  <div class="day-off-toggle">
+                    <label class="toggle-switch small">
+                      <input type="checkbox" [(ngModel)]="day.enabled" />
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+
+          <button type="button" class="btn-save-avail" [disabled]="savingSlots()" (click)="saveAvailabilities()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" width="16" height="16">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+              <polyline points="17 21 17 13 7 13 7 21"/>
+              <polyline points="7 3 7 8 15 8"/>
+            </svg>
+            {{ savingSlots() ? 'Enregistrement...' : 'Enregistrer' }}
+          </button>
+        </div>
+
+      </section>
+
+      <!-- ══════════════ 4. RÉCAPITULATIF DE LA SEMAINE ══════════════ -->
+      <section class="summary-card">
+        <div class="summary-deco-paw top-right" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="#10b981"><path d="M12 10.5c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+        </div>
+
+        <div class="summary-header">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" width="18" height="18">
+            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/>
+            <polyline points="16 7 22 7 22 13"/>
+          </svg>
+          <h3>Récapitulatif de la semaine</h3>
+        </div>
+
+        <div class="summary-kpis">
+          <div class="sum-tile">
+            <div class="sum-icon mint">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" width="22" height="22">
+                <rect x="3" y="4" width="18" height="18" rx="3"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+              </svg>
+            </div>
+            <div>
+              <div class="sum-num">{{ weekStats().totalAppointments }}</div>
+              <div class="sum-lbl">Rendez-vous</div>
+            </div>
+          </div>
+
+          <div class="sum-tile">
+            <div class="sum-icon mint">
+              <svg viewBox="0 0 24 24" fill="#059669" width="22" height="22">
+                <path d="M12 10.5c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+              </svg>
+            </div>
+            <div>
+              <div class="sum-num">{{ weekStats().consultations }}</div>
+              <div class="sum-lbl">Consultations</div>
+            </div>
+          </div>
+
+          <div class="sum-tile">
+            <div class="sum-icon mint">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" width="22" height="22">
+                <circle cx="12" cy="12" r="9"/>
+                <polyline points="12 7 12 12 15.5 14"/>
+              </svg>
+            </div>
+            <div>
+              <div class="sum-num">{{ weekStats().workedHours }}h</div>
+              <div class="sum-lbl">Temps travaillé</div>
+            </div>
+          </div>
+
+          <div class="sum-tile">
+            <div class="sum-icon amber">
+              <svg viewBox="0 0 24 24" fill="#f59e0b" width="22" height="22">
+                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/>
+              </svg>
+            </div>
+            <div>
+              <div class="sum-num">{{ weekStats().satisfaction }}</div>
+              <div class="sum-lbl">Taux de satisfaction</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  `,
+  styles: [`
+    .schedule-page {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      font-family: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
+      color: #091e3a;
+      padding-bottom: 16px;
+    }
+
+    /* ══════════════ 1. HERO BANNER ══════════════ */
+    .schedule-hero {
+      position: relative;
+      border-radius: 22px;
+      min-height: 128px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 32px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.08);
+    }
+
+    .hero-waves {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      svg { width: 100%; height: 100%; display: block; }
+    }
+
+    .hero-paw {
+      position: absolute;
+      pointer-events: none;
+      opacity: 0.35;
+      svg { width: 100%; height: 100%; }
+      &.paw-mid { top: 20px; left: 54%; width: 32px; height: 32px; transform: rotate(-16deg); }
+      &.paw-right { bottom: 18px; right: 24px; width: 34px; height: 34px; transform: rotate(18deg); }
+    }
+
+    .hero-heart {
+      position: absolute;
+      right: 92px;
+      top: 30px;
+      width: 34px;
+      height: 34px;
+      opacity: 0.45;
+      pointer-events: none;
+      svg { width: 100%; height: 100%; }
+    }
+
+    .hero-left {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .hero-icon-badge {
+      width: 50px;
+      height: 50px;
+      border-radius: 14px;
+      background: #0d9468;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 14px rgba(13, 148, 104, 0.28);
+      flex-shrink: 0;
+    }
+
+    .hero-title-block {
+      h1 {
+        font-size: 1.75rem;
+        font-weight: 800;
+        color: #091e3a;
+        margin: 0 0 2px 0;
+        letter-spacing: -0.025em;
+      }
+      p {
+        font-size: 0.9rem;
+        color: #2f5549;
+        font-weight: 500;
+        margin: 0;
+      }
+    }
+
+    .hero-right {
+      position: relative;
+      z-index: 3;
+      align-self: flex-end;
+      margin-bottom: -20px;
+      margin-right: 120px;
+
+      .hero-pets-img {
+        height: 122px;
+        width: auto;
+        object-fit: contain;
+        display: block;
+        filter: drop-shadow(0 10px 18px rgba(10, 60, 40, 0.16));
+      }
+    }
+
+    /* ══════════════ 2. TOOLBAR ══════════════ */
+    .toolbar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .view-switch {
+      display: inline-flex;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 3px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+    }
+
+    .switch-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 14px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      color: #334155;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+
+      &.active {
+        background: #0d9468;
+        color: #ffffff;
+      }
+    }
+
+    .toolbar-sep {
+      width: 1px;
+      height: 24px;
+      background: #cbd5e1;
+      margin: 0 2px;
+    }
+
+    .btn-today {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #091e3a;
+      cursor: pointer;
+      &:hover { border-color: #10b981; }
+    }
+
+    .week-arrows {
+      display: inline-flex;
+      gap: 4px;
+    }
+
+    .nav-arrow-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #334155;
+      font-size: 1.1rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      &:hover { border-color: #10b981; color: #059669; }
+    }
+
+    .status-badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 16px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 1px solid #d1fae5;
+      color: #065f46;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(16, 185, 129, 0.08);
+
+      .dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: #10b981;
+      }
+
+      &.offline {
+        border-color: #fecaca;
+        color: #991b1b;
+        .dot { background: #ef4444; }
+      }
+    }
+
+    /* ══════════════ 3. MAIN 2-COLUMN GRID ══════════════ */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 310px;
+      gap: 18px;
+      align-items: start;
+    }
+
+    /* Calendar Card */
+    .calendar-card {
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 18px 20px;
+      border: 1px solid #eef2f6;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+    }
+
+    .cal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .cal-month-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      h2 {
+        font-size: 1.05rem;
+        font-weight: 800;
+        color: #091e3a;
+        margin: 0;
+        text-transform: capitalize;
+      }
+    }
+
+    .cal-chevron {
+      background: none;
+      border: none;
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: #475569;
+      cursor: pointer;
+      padding: 2px 8px;
+      border-radius: 6px;
+      &:hover { background: #f1f5f9; color: #059669; }
+    }
+
+    .granularity-tabs {
+      display: inline-flex;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 3px;
+      button {
+        border: none;
+        background: transparent;
+        padding: 5px 14px;
+        border-radius: 8px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #475569;
+        cursor: pointer;
+        &.active {
+          background: #0d9468;
+          color: #ffffff;
+        }
+      }
+    }
+
+    .calendar-grid-wrap {
+      overflow-x: auto;
+    }
+
+    .cal-grid-head {
+      display: grid;
+      grid-template-columns: 52px repeat(7, 1fr);
+      border-bottom: 1px solid #edf2f7;
+
+      &.day-mode {
+        grid-template-columns: 52px 1fr;
+      }
+    }
+
+    .day-col-head {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 8px 4px;
+      border-radius: 10px 10px 0 0;
+
+      .day-name {
+        font-size: 0.75rem;
+        color: #64748b;
+        font-weight: 600;
+      }
+      .day-num {
+        font-size: 0.92rem;
+        font-weight: 800;
+        color: #091e3a;
+        margin-top: 2px;
+      }
+
+      &.is-today {
+        background: #dcf5ea;
+        .day-name, .day-num { color: #065f46; }
+      }
+    }
+
+    .cal-grid-body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .cal-hour-row {
+      display: grid;
+      grid-template-columns: 52px repeat(7, 1fr);
+      min-height: 46px;
+      border-bottom: 1px solid #f1f5f9;
+
+      &.day-mode {
+        grid-template-columns: 52px 1fr;
+      }
+    }
+
+    .time-label {
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: #64748b;
+      padding: 6px 8px 0 0;
+      text-align: right;
+    }
+
+    .cal-cell {
+      border-left: 1px solid #f1f5f9;
+      padding: 2px 4px;
+      position: relative;
+
+      &.is-today-col {
+        background: rgba(209, 250, 229, 0.25);
+      }
+    }
+
+    .appt-block {
+      border-radius: 10px;
+      padding: 5px 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+      position: relative;
+      z-index: 2;
+
+      &.theme-mint { background: #bcf0d9; color: #064e3b; }
+      &.theme-blue { background: #cfe4ff; color: #1e3a8a; }
+      &.theme-indigo { background: #d9d6fe; color: #312e81; }
+    }
+
+    .appt-block-title {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.76rem;
+      font-weight: 800;
+    }
+
+    .appt-block-sub {
+      font-size: 0.68rem;
+      font-weight: 600;
+      opacity: 0.85;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Vue liste */
+    .list-view-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 8px 0;
+    }
+
+    .list-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #f8fafc;
+      border: 1px solid #eef2f6;
+    }
+
+    .list-time {
+      padding: 5px 12px;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      &.theme-mint { background: #dcf5ea; color: #065f46; }
+      &.theme-blue { background: #dbeafe; color: #1e40af; }
+      &.theme-indigo { background: #e0e7ff; color: #3730a3; }
+    }
+
+    .list-info {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      strong { font-size: 0.9rem; color: #091e3a; }
+      span { font-size: 0.76rem; color: #64748b; }
+    }
+
+    .list-status {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: #059669;
+    }
+
+    .list-empty {
+      text-align: center;
+      color: #94a3b8;
+      padding: 36px 16px;
+      font-size: 0.9rem;
+    }
+
+    /* Right: Mes disponibilités */
+    .availability-card {
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 18px 20px;
+      border: 1px solid #eef2f6;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .avail-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .avail-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      h3 {
+        font-size: 1rem;
+        font-weight: 800;
+        color: #091e3a;
+        margin: 0;
+      }
+    }
+
+    .avail-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: #e3f8ee;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .avail-subtitle {
+      font-size: 0.78rem;
+      color: #64748b;
+      margin: -4px 0 4px 0;
+    }
+
+    .avail-days-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .avail-day-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-radius: 10px;
+
+      &.highlight-day {
+        background: #e3f8ee;
+      }
+
+      .day-label {
+        font-size: 0.84rem;
+        font-weight: 700;
+        color: #091e3a;
+      }
+    }
+
+    .range-select {
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #091e3a;
+      background: #ffffff;
+      cursor: pointer;
+    }
+
+    /* Toggle Switch */
+    .toggle-switch {
+      position: relative;
+      display: inline-block;
+      width: 42px;
+      height: 24px;
+      cursor: pointer;
+
+      input { opacity: 0; width: 0; height: 0; }
+
+      .slider {
+        position: absolute;
+        inset: 0;
+        background: #cbd5e1;
+        border-radius: 9999px;
+        transition: 0.25s;
+        &::before {
+          content: "";
+          position: absolute;
+          height: 18px;
+          width: 18px;
+          left: 3px;
+          bottom: 3px;
+          background: #ffffff;
+          border-radius: 50%;
+          transition: 0.25s;
+        }
+      }
+
+      input:checked + .slider {
+        background: #0d9468;
+        &::before { transform: translateX(18px); }
+      }
+
+      &.small {
+        width: 38px;
+        height: 20px;
+        .slider::before { height: 14px; width: 14px; }
+        input:checked + .slider::before { transform: translateX(18px); }
+      }
+    }
+
+    .btn-save-avail {
+      margin-top: 6px;
+      width: 100%;
+      background: #0d9468;
+      color: #ffffff;
+      border: none;
+      border-radius: 12px;
+      padding: 11px 16px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(13, 148, 104, 0.28);
+      transition: all 0.2s;
+      &:hover:not(:disabled) { background: #0a7b55; }
+      &:disabled { opacity: 0.65; cursor: not-allowed; }
+    }
+
+    /* ══════════════ 4. RÉCAPITULATIF DE LA SEMAINE ══════════════ */
+    .summary-card {
+      position: relative;
+      background: linear-gradient(180deg, #ffffff 0%, #ebf9f2 100%);
+      border-radius: 20px;
+      padding: 16px 22px 20px 22px;
+      border: 1px solid #e6f4ed;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+      overflow: hidden;
+    }
+
+    .summary-deco-paw {
+      position: absolute;
+      right: 18px;
+      top: 12px;
+      width: 26px;
+      height: 26px;
+      opacity: 0.25;
+      pointer-events: none;
+      svg { width: 100%; height: 100%; }
+    }
+
+    .summary-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+      h3 {
+        font-size: 1rem;
+        font-weight: 800;
+        color: #091e3a;
+        margin: 0;
+      }
+    }
+
+    .summary-kpis {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+
+    .sum-tile {
+      background: #ffffff;
+      border: 1px solid #eef2f6;
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.025);
+    }
+
+    .sum-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      &.mint { background: #e3f8ee; }
+      &.amber { background: #fef3c7; }
+    }
+
+    .sum-num {
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: #091e3a;
+      line-height: 1.1;
+    }
+
+    .sum-lbl {
+      font-size: 0.78rem;
+      color: #64748b;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+
+    @media (max-width: 1100px) {
+      .main-grid { grid-template-columns: 1fr; }
+      .summary-kpis { grid-template-columns: repeat(2, 1fr); }
+      .hero-right { margin-right: 12px; }
+    }
+  `]
+})
+export class VetScheduleComponent implements OnInit {
+  private readonly http = inject(HttpClient);
+  private readonly authService = inject(AuthService);
+  private readonly vetService = inject(VetService);
+  private readonly toast = inject(ToastService);
+
+  readonly hours = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+  readonly displayMode = signal<'calendar' | 'list'>('calendar');
+  readonly granularity = signal<'week' | 'month' | 'day'>('week');
+  readonly masterAvailable = signal(true);
+  readonly savingSlots = signal(false);
+  readonly currentVetId = signal<number | null>(null);
+  readonly vetRating = signal<number | null>(null);
+
+  /* ── Semaine affichée (démarre au lundi de la semaine courante) ── */
+  readonly weekStart = signal<Date>(this.getMonday(new Date()));
+
+  readonly weekDayCols = computed<WeekDayCol[]>(() => {
+    const start = this.weekStart();
+    const todayIso = this.toIsoDate(new Date());
+    const names = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+    return names.map((shortLabel, idx) => {
+      const d = new Date(start);
+      d.setDate(start.getDate() + idx);
+      const isoDate = this.toIsoDate(d);
+      return {
+        index: idx,
+        shortLabel,
+        dayNum: d.getDate(),
+        isoDate,
+        isToday: isoDate === todayIso,
+      };
+    });
+  });
+
+  readonly visibleDayCols = computed(() => {
+    const cols = this.weekDayCols();
+    if (this.granularity() === 'day') {
+      return cols.filter(c => c.isToday).length ? cols.filter(c => c.isToday) : [cols[0]];
+    }
+    return cols;
+  });
+
+  readonly currentMonthLabel = computed(() => {
+    const mid = new Date(this.weekStart());
+    mid.setDate(mid.getDate() + 3);
+    return mid.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  });
+
+  readonly todayWeekdayIndex = computed(() => {
+    const jsDay = new Date().getDay(); // 0=Sun..6=Sat
+    return jsDay === 0 ? 6 : jsDay - 1;
+  });
+
+  /* ── Rendez-vous réels depuis PostgreSQL ── */
+  readonly allAppointments = signal<any[]>([]);
+  readonly animalsMap = signal<Map<number, any>>(new Map());
+  readonly slotsList = signal<any[]>([]);
+
+  readonly weekEvents = computed<ScheduleEvent[]>(() => {
+    const cols = this.weekDayCols();
+    const dateToIdx = new Map(cols.map(c => [c.isoDate, c.index]));
+    const animals = this.animalsMap();
+    const themes: Array<'mint' | 'blue' | 'indigo'> = ['mint', 'blue', 'indigo'];
+
+    return this.allAppointments()
+      .map((a, idx) => {
+        const startStr: string = a.slotStartTime || '';
+        const datePart = startStr.split('T')[0];
+        const dayIndex = dateToIdx.get(datePart);
+        if (dayIndex === undefined) return null;
+
+        const timePart = startStr.includes('T') ? startStr.split('T')[1].slice(0, 5) : '09:00';
+        const startHour = parseInt(timePart.split(':')[0], 10) || 9;
+        const pet = a.petId ? animals.get(a.petId) : null;
+
+        return {
+          id: a.id,
+          petName: pet?.name || a.patientName || `Patient #${a.petId || a.id}`,
+          reason: a.consultationType || a.notes || 'Consultation',
+          dayIndex,
+          startHour: Math.max(8, Math.min(17, startHour)),
+          durationHours: 1,
+          timeLabel: timePart,
+          dateLabel: datePart,
+          status: a.status || 'CONFIRMED',
+          theme: themes[idx % 3],
+        } as ScheduleEvent;
+      })
+      .filter((e): e is ScheduleEvent => e !== null);
+  });
+
+  /* ── Récapitulatif de la semaine (calculé uniquement depuis PostgreSQL) ── */
+  readonly weekStats = computed(() => {
+    const events = this.weekEvents();
+    const totalAppointments = events.length;
+    const consultations = events.filter(e =>
+      (e.status || '').toUpperCase() !== 'CANCELLED' && (e.status || '').toUpperCase() !== 'LATE_CANCELLED'
+    ).length;
+    const workedHours = events.reduce((acc, e) => acc + e.durationHours, 0);
+    const rating = this.vetRating();
+    return {
+      totalAppointments,
+      consultations,
+      workedHours,
+      satisfaction: rating !== null && rating > 0 ? `${Math.round(rating * 20)}%` : '--',
+    };
+  });
+
+  /* ── Disponibilités (config hebdomadaire) ── */
+  readonly availabilities = signal<DayAvailability[]>([
+    { dayIndex: 0, label: 'Lundi',    enabled: true,  range: '08:00 - 17:00' },
+    { dayIndex: 1, label: 'Mardi',    enabled: true,  range: '08:00 - 17:00' },
+    { dayIndex: 2, label: 'Mercredi', enabled: true,  range: '08:00 - 17:00' },
+    { dayIndex: 3, label: 'Jeudi',    enabled: true,  range: '08:00 - 17:00' },
+    { dayIndex: 4, label: 'Vendredi', enabled: true,  range: '08:00 - 16:00' },
+    { dayIndex: 5, label: 'Samedi',   enabled: false, range: '09:00 - 13:00' },
+    { dayIndex: 6, label: 'Dimanche', enabled: false, range: '09:00 - 13:00' },
+  ]);
+
+  ngOnInit(): void {
+    const userId = this.authService.currentUser()?.id;
+    const userEmail = (this.authService.userEmail() || '').toLowerCase();
+
+    forkJoin({
+      vets: this.vetService.getVets().pipe(catchError(() => of([]))),
+      animals: this.http.get<any[]>('/api/v1/animals').pipe(catchError(() => of([]))),
+      ownerAppts: userId
+        ? this.vetService.getAppointmentsByOwner(userId).pipe(catchError(() => of([])))
+        : of([]),
+    }).subscribe(({ vets, animals, ownerAppts }) => {
+      this.animalsMap.set(new Map((animals as any[]).map(a => [a.id, a])));
+
+      const matchedVet = (vets as any[]).find(v => (v.email || '').toLowerCase() === userEmail) || (vets as any[])[0];
+      if (matchedVet?.id) {
+        this.currentVetId.set(matchedVet.id);
+        if (matchedVet.rating) this.vetRating.set(Number(matchedVet.rating));
+
+        forkJoin({
+          vetAppts: this.http.get<any[]>(`/api/v1/appointments/vet/${matchedVet.id}`).pipe(catchError(() => of([]))),
+          slots: this.vetService.getAllSlots(matchedVet.id).pipe(catchError(() => of([]))),
+        }).subscribe(({ vetAppts, slots }) => {
+          const merged = (vetAppts && vetAppts.length > 0) ? vetAppts : (ownerAppts as any[]);
+          this.allAppointments.set(merged);
+          this.slotsList.set(slots as any[]);
+        });
+      } else {
+        this.allAppointments.set(ownerAppts as any[]);
+      }
+    });
+  }
+
+  eventsForCell(dayIndex: number, hour: number): ScheduleEvent[] {
+    return this.weekEvents().filter(e => e.dayIndex === dayIndex && e.startHour === hour);
+  }
+
+  formatHour(h: number): string {
+    return `${h < 10 ? '0' : ''}${h}:00`;
+  }
+
+  shiftWeek(delta: number): void {
+    const next = new Date(this.weekStart());
+    next.setDate(next.getDate() + delta * 7);
+    this.weekStart.set(next);
+  }
+
+  goToToday(): void {
+    this.weekStart.set(this.getMonday(new Date()));
+  }
+
+  saveAvailabilities(): void {
+    const vetId = this.currentVetId();
+    if (!vetId) {
+      this.toast.show('Aucun profil vétérinaire trouvé dans PostgreSQL', 'error');
+      return;
+    }
+
+    const cols = this.weekDayCols();
+    const requests = this.availabilities()
+      .filter(d => d.enabled)
+      .map(d => {
+        const isoDate = cols[d.dayIndex]?.isoDate;
+        const [start, end] = d.range.split(' - ').map(s => s.trim());
+        return this.vetService.createSlot(vetId, {
+          startTime: `${isoDate}T${start}:00`,
+          endTime: `${isoDate}T${end}:00`,
+        }).pipe(catchError(() => of(null)));
+      });
+
+    if (requests.length === 0) {
+      this.toast.show('Aucun jour sélectionné', 'error');
+      return;
+    }
+
+    this.savingSlots.set(true);
+    forkJoin(requests).subscribe(results => {
+      this.savingSlots.set(false);
+      const created = results.filter(Boolean).length;
+      this.toast.show(
+        created > 0
+          ? `${created} créneau(x) enregistré(s) dans PostgreSQL !`
+          : 'Créneaux déjà existants ou non modifiés.',
+        created > 0 ? 'success' : 'info'
+      );
+    });
+  }
+
+  onHeroImgErr(event: Event): void {
+    (event.target as HTMLImageElement).src = 'assets/images/dogcat.png';
+  }
+
+  private getMonday(date: Date): Date {
+    const d = new Date(date);
+    const day = d.getDay();
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+    d.setDate(diff);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }
+
+  private toIsoDate(date: Date): string {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+}

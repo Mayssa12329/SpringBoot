@@ -1,0 +1,14 @@
+# Tests : PostgreSQL reel via Testcontainers (aucune base en memoire), serveur gRPC sur un port libre.
+spring:
+  datasource:
+    url: jdbc:tc:postgresql:16-alpine:///rescue_test
+    driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
+    username: test
+    password: test
+
+rescue:
+  grpc:
+    port: 0
+  reassignment:
+    # La verification RM05 est declenchee a la main dans les tests
+    check-interval-ms: 3600000

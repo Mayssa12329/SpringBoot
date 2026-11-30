@@ -1,0 +1,65 @@
+server:
+  port: ${SERVER_PORT:8089}
+
+spring:
+  application:
+    name: admin-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5440/admin_db}
+    username: ${SPRING_DATASOURCE_USERNAME:admin_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:admin_password}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: admin_schema
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:medivet}
+    password: ${SPRING_RABBITMQ_PASSWORD:medivet_password}
+  flyway:
+    enabled: true
+    schemas: admin_schema
+    default-schema: admin_schema
+    create-schemas: true
+
+# Audit centralise (RM15) : AdminService recoit sur le bus les actions sensibles des services metier.
+medivet:
+  events:
+    enabled: ${MEDIVET_EVENTS_ENABLED:false}
+    exchange: ${MEDIVET_EVENTS_EXCHANGE:medivet.events}
+    audit-queue: ${MEDIVET_AUDIT_QUEUE:admin.audit.events}
+
+jwt:
+  secret: ${JWT_SECRET:MedivetSecretKey2024SuperLongueClePourLaSecuriteJWT!}
+
+services:
+  auth:
+    url: ${AUTH_SERVICE_URL:http://localhost:8081}
+  helpanimal:
+    url: ${HELPANIMAL_SERVICE_URL:http://localhost:8084}
+  adoption:
+    url: ${ADOPTANIMAL_SERVICE_URL:http://localhost:8085}
+    internal-token: ${ADMIN_INTERNAL_TOKEN:local-admin-service-token}
+  rescue:
+    url: ${RESCUE_SERVICE_URL:http://localhost:8086}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
