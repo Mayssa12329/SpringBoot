@@ -35,8 +35,6 @@ export class AdoptAnimalComponent implements OnInit {
     { label: 'All', value: null }, { label: 'Up to 1 year', value: 1 }, { label: 'Up to 2 years', value: 2 },
     { label: 'Up to 5 years', value: 5 }, { label: 'Up to 10 years', value: 10 }
   ];
-  private readonly baseLocations = ['Tunis', 'Sfax', 'Sousse', 'Gabès', 'Bizerte', 'Nabeul'];
-
   protected readonly category = signal<Category>('all');
   protected readonly ageMax = signal<number | null>(null);
   protected readonly location = signal('');
@@ -48,7 +46,7 @@ export class AdoptAnimalComponent implements OnInit {
   private readonly seenLocations = signal<string[]>([]);
 
   protected readonly locations = computed(() =>
-    [...new Set([...this.baseLocations, ...this.seenLocations()])].sort((a, b) => a.localeCompare(b)));
+    [...new Set(this.seenLocations())].sort((a, b) => a.localeCompare(b)));
 
   /** Filtres non gérés par l'API : "Others" et recherche textuelle. */
   protected readonly visible = computed(() => {
@@ -61,6 +59,7 @@ export class AdoptAnimalComponent implements OnInit {
   });
 
   private request?: Subscription;
+  private detailRequest?: Subscription;
 
   ngOnInit(): void {
     this.load();
@@ -107,6 +106,16 @@ export class AdoptAnimalComponent implements OnInit {
     });
   }
 
-  protected open(a: Annonce): void { this.selected.set(a); }
+  /** Étape 6 : ouvre le détail via GET /api/v1/annonces/{id} (repli sur l'élément de liste en cas d'échec). */
+  protected open(a: Annonce): void {
+    this.detailRequest?.unsubscribe();
+    this.detailRequest = this.api.trouver(a.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: detail => this.selected.set(detail),
+        error: () => this.selected.set(a)
+      });
+  }
+
   protected closeDialog(): void { this.selected.set(null); }
 }

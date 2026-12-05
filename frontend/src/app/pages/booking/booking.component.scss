@@ -239,8 +239,8 @@ $radius: 14px;
   border-radius: $radius;
   padding: 16px;
   display: flex;
-  align-items: center;
-  gap: 14px;
+  flex-direction: column;
+  gap: 12px;
   border: 2px solid transparent;
   cursor: pointer;
   transition: all .2s;
@@ -257,6 +257,23 @@ $radius: 14px;
   }
 }
 
+.vet-card-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.vet-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+}
+
 // Avatar
 .vet-avatar {
   position: relative;
@@ -264,8 +281,8 @@ $radius: 14px;
 }
 
 .avatar-circle {
-  width: 52px;
-  height: 52px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   background: linear-gradient(135deg, $green, #00cec9);
   display: flex;
@@ -298,45 +315,25 @@ $radius: 14px;
 }
 
 .vet-name {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   color: $text;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  flex-wrap: wrap;
 
   .verified {
     width: 16px;
     height: 16px;
+    flex-shrink: 0;
   }
 }
 
 .vet-specialty {
-  font-size: 12px;
+  font-size: 12.5px;
   color: $muted;
-  margin: 2px 0 4px;
-}
-
-.vet-rating {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 13px;
-
-  .stars {
-    color: #f59e0b;
-  }
-
-  .rating-num {
-    font-weight: 700;
-    color: $text;
-    margin-left: 2px;
-  }
-
-  .review-count {
-    color: $muted;
-    font-size: 11px;
-  }
+  margin-top: 3px;
 }
 
 // Meta
@@ -344,7 +341,8 @@ $radius: 14px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 120px;
+  min-width: 0;
+  flex: 1 1 180px;
 }
 
 .meta-row {
@@ -353,19 +351,21 @@ $radius: 14px;
   gap: 5px;
   font-size: 12px;
   color: $muted;
+  word-break: break-word;
 
   .meta-icon {
     font-size: 14px;
+    flex-shrink: 0;
   }
 }
 
 .avail-badge {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 5px;
   font-size: 11px;
   font-weight: 600;
-  padding: 3px 8px;
+  padding: 3px 9px;
   border-radius: 50px;
   width: fit-content;
   margin-top: 2px;
@@ -388,8 +388,13 @@ $radius: 14px;
   }
 
   &.avail-later {
-    color: #f59e0b;
+    color: #d97706;
     background: #fffbeb;
+  }
+
+  &.avail-unconfigured {
+    color: #64748b;
+    background: #f1f5f9;
   }
 }
 
@@ -399,16 +404,22 @@ $radius: 14px;
   color: #fff;
   border: none;
   border-radius: 50px;
-  padding: 10px 16px;
-  font-size: 13px;
+  padding: 9px 16px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: background .2s;
   flex-shrink: 0;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: $green-dark;
+  }
+
+  &:disabled {
+    background: #e2e8f0;
+    color: #64748b;
+    cursor: not-allowed;
   }
 }
 
@@ -601,13 +612,50 @@ $radius: 14px;
     border-color: $green;
   }
 
-  &.booked,
+  &.booked {
+    background: #fef2f2;
+    color: #dc2626;
+    cursor: pointer;
+    border-color: #fecaca;
+    &.active {
+      background: #dc2626;
+      color: #fff;
+      border-color: #dc2626;
+    }
+  }
   &:disabled {
     background: #f3f4f6;
     color: #d1d5db;
     cursor: not-allowed;
     border-color: #f3f4f6;
   }
+}
+
+.waitlist-banner {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #9a3412;
+  font-weight: 600;
+}
+
+.btn-waitlist-join {
+  background: #ea580c;
+  color: #fff;
+  border: none;
+  border-radius: 9999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  &:hover:not(:disabled) { background: #c2410c; }
 }
 
 .no-slots {
@@ -761,4 +809,126 @@ $radius: 14px;
   .btn-book {
     flex: 0 0 auto;
   }
+}
+
+.owner-activity-grid {
+  margin-top: 24px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 18px;
+}
+
+.activity-card {
+  background: #fff;
+  border-radius: 18px;
+  padding: 20px;
+  border: 1px solid $border;
+}
+
+.activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.activity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.activity-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  color: $muted;
+  strong { color: $text; font-size: 13.5px; }
+}
+
+.activity-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.badge-status {
+  padding: 3px 8px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #334155;
+  &.offered { background: #dcfce7; color: #166534; }
+}
+
+.btn-mini-edit, .btn-mini-accept {
+  padding: 5px 10px;
+  border-radius: 9999px;
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-mini-cancel {
+  padding: 5px 10px;
+  border-radius: 9999px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.booking-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.5);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.booking-modal-card {
+  background: #fff;
+  border-radius: 18px;
+  padding: 22px;
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  h3 { margin: 0 0 6px; font-size: 16px; color: $text; }
+  label { font-size: 12.5px; font-weight: 700; color: $text; }
+  input, textarea {
+    padding: 8px 10px;
+    border: 1px solid $border;
+    border-radius: 10px;
+    font: inherit;
+  }
+}
+
+.modify-slots-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.booking-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
 }

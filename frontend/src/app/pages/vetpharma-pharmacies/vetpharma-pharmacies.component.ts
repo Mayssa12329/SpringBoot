@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { SearchService } from '../../services/search.service';
@@ -13,6 +13,7 @@ interface CatalogueItem {
   description: string;
   categorie: string;
   unite: string;
+  prix: number | null;
   pharmacieId: number;
   pharmacieNom: string;
   pharmacieAdresse: string;
@@ -28,6 +29,11 @@ interface PharmacieItem {
   adresse: string;
   ville: string;
   telephone: string;
+}
+
+interface AnimalOption {
+  id: number;
+  name: string;
 }
 
 interface ReservationResp {
@@ -110,6 +116,20 @@ interface PharmacyOfferRow {
         <!-- Filter & Refresh Bar -->
         <div class="filter-bar">
           <div class="filter-pills">
+            @if (animals().length > 0) {
+              <div class="filter-pill">
+                <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16">
+                  <path d="M12 11c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+                </svg>
+                <select class="filter-select" [(ngModel)]="selectedAnimalId">
+                  <option value="">Animal concerné</option>
+                  @for (animal of animals(); track animal.id) {
+                    <option [value]="animal.id">{{ animal.name }}</option>
+                  }
+                </select>
+              </div>
+            }
+
             <!-- Pharmacie active green pill -->
             <div class="filter-pill active-green">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="16" height="16">
@@ -260,7 +280,7 @@ interface PharmacyOfferRow {
 
                     <!-- Prix (DT) -->
                     <td class="center">
-                      <span class="price-pill">{{ row.prixDt }} DT</span>
+                      <span class="price-pill">{{ row.prixDt }}</span>
                     </td>
 
                     <!-- Action -->
@@ -636,10 +656,12 @@ export class VetPharmaPharmaciesComponent implements OnInit {
   loading = signal(true);
   offers = signal<PharmacyOfferRow[]>([]);
   pharmacies = signal<PharmacieItem[]>([]);
+  animals = signal<AnimalOption[]>([]);
 
   selectedPharmacieId = '';
   selectedStatut = '';
   priceSort = '';
+  selectedAnimalId = '';
 
   toastMsg = signal('');
   toastError = signal(false);
@@ -673,20 +695,24 @@ export class VetPharmaPharmaciesComponent implements OnInit {
 
   loadData(): void {
     this.loading.set(true);
+    const token = this.auth.token();
+    const headers = token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
     forkJoin({
       catalogue: this.http.get<CatalogueItem[]>('/api/v1/produits/catalogue').pipe(catchError(() => of([]))),
-      pharmacies: this.http.get<PharmacieItem[]>('/api/v1/produits/pharmacies').pipe(catchError(() => of([])))
-    }).subscribe(({ catalogue, pharmacies }) => {
+      pharmacies: this.http.get<PharmacieItem[]>('/api/v1/produits/pharmacies').pipe(catchError(() => of([]))),
+      animals: this.http.get<AnimalOption[]>('/api/v1/animals/my-pets', { headers }).pipe(catchError(() => of([])))
+    }).subscribe(({ catalogue, pharmacies, animals }) => {
       this.pharmacies.set(pharmacies);
+      this.animals.set(animals);
       const icons: ('green-cross' | 'blue-heart' | 'blue-paw')[] = ['green-cross', 'blue-heart', 'blue-paw'];
 
       const mapped: PharmacyOfferRow[] = catalogue.map((item, idx) => {
-        const price = this.computePrice(item.categorie, item.nom);
         const statut: 'DISPONIBLE' | 'FAIBLE' | 'RUPTURE' = (item.statut === 'RUPTURE' || item.quantiteDispo === 0)
           ? 'RUPTURE'
           : (item.statut === 'FAIBLE' || item.quantiteDispo <= 15)
             ? 'FAIBLE'
             : 'DISPONIBLE';
+        const prix = (item.prix === null || item.prix === undefined) ? null : Number(item.prix);
         return {
           key: `${item.stockId}-${item.produitId}`,
           stockId: item.stockId,
@@ -694,11 +720,11 @@ export class VetPharmaPharmaciesComponent implements OnInit {
           produitNom: item.nom,
           pharmacieId: item.pharmacieId,
           pharmacieNom: item.pharmacieNom,
-          location: `${item.pharmacieVille}, Tunisie`,
+          location: item.pharmacieVille || item.pharmacieAdresse || '—',
           quantiteDispo: item.quantiteDispo,
           statut,
-          unitPrice: price,
-          prixDt: price.toFixed(3),
+          unitPrice: prix === null ? Number.POSITIVE_INFINITY : prix,
+          prixDt: prix === null ? '—' : `${prix.toFixed(2)} DT`,
           iconStyle: icons[idx % icons.length],
           reserving: false
         };
@@ -710,13 +736,23 @@ export class VetPharmaPharmaciesComponent implements OnInit {
   }
 
   reserve(row: PharmacyOfferRow): void {
+    const user = this.auth.currentUser();
+    const patientId = user?.id != null ? String(user.id) : this.auth.userEmail();
+    if (!patientId) {
+      this.toast('Connectez-vous pour réserver', true);
+      return;
+    }
+    if (this.animals().length > 0 && !this.selectedAnimalId) {
+      this.toast('Sélectionnez l’animal concerné par la réservation', true);
+      return;
+    }
     row.reserving = true;
-    const patientId = this.auth.userEmail() || 'guest';
     this.http.post<ReservationResp>('/api/v1/produits/reservations', {
       produitId: row.produitId,
       pharmacieId: row.pharmacieId,
       quantite: 1,
-      patientId
+      patientId,
+      animalId: this.selectedAnimalId || null
     }).pipe(catchError(() => {
       row.reserving = false;
       this.toast('Erreur lors de la réservation', true);
@@ -730,18 +766,6 @@ export class VetPharmaPharmaciesComponent implements OnInit {
         this.toast(`Réservation #${res.reservationId} confirmée chez ${row.pharmacieNom} (15 min)`, false);
       }
     });
-  }
-
-  private computePrice(categorie: string, nom: string): number {
-    const c = (categorie || '').toLowerCase();
-    const n = (nom || '').toLowerCase();
-    if (n.includes('amoxicilline')) return 18.5;
-    if (n.includes('vermifuge') || n.includes('milbemax') || n.includes('praziquantel')) return 12.0;
-    if (n.includes('frontline') || n.includes('nexgard') || c.includes('antiparasitaire')) return 20.0;
-    if (n.includes('shampooing') || n.includes('douxo') || c.includes('hygiène')) return 32.0;
-    if (c.includes('vaccin')) return 38.0;
-    if (c.includes('ains')) return 19.0;
-    return 18.5;
   }
 
   private toast(msg: string, isError: boolean): void {

@@ -332,6 +332,15 @@
           </div>
 
           <div class="form-group">
+            <label>Espèce</label>
+            <select [(ngModel)]="newMission.species" name="species" class="form-input">
+              <option value="Chien">Chien</option>
+              <option value="Chat">Chat</option>
+              <option value="Autre">Autre</option>
+            </select>
+          </div>
+
+          <div class="form-group">
             <label>Assigner à un sauveteur</label>
             <select [(ngModel)]="newMission.responderId" name="responderId" class="form-input">
               <option [ngValue]="null">Aucun (En attente)</option>

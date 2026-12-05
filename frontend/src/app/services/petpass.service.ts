@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, tap, catchError, of } from 'rxjs';
+import { Observable, tap, catchError, of, throwError, finalize } from 'rxjs';
 import { Animal, AnimalResponse, CreateAnimalRequest, Species } from '../models/animal.model';
 import {
   MedicalRecord,
@@ -37,6 +37,8 @@ export class PetPassService {
   // État réactif par Signals (Données 100% réelles issues de PostgreSQL)
   readonly animals = signal<Animal[]>([]);
   readonly selectedAnimal = signal<Animal | null>(null);
+  // Demande d'ouverture directe du formulaire d'édition de l'animal sélectionné (ex. depuis une carte d'accueil)
+  readonly pendingEdit = signal<boolean>(false);
   readonly currentHistory = signal<MedicalHistoryResponse | null>(null);
   readonly currentMedications = signal<Medication[]>([]);
   readonly allHistories = signal<Map<number, MedicalHistoryResponse>>(new Map());
@@ -68,16 +70,73 @@ export class PetPassService {
    */
   private getHeaders(customUserId?: number): HttpHeaders {
     const current = this.authService.currentUser();
-    const userId = customUserId ?? (current?.id || 7);
+    const userId = customUserId ?? current?.id;
+    const role = this.authService.userRole();
+    const email = this.authService.userEmail();
     const token = this.authService.token() || localStorage.getItem('medivet_token') || localStorage.getItem('auth_token') || '';
     let headers = new HttpHeaders({
-      'Content-Type': 'application/json',
-      'X-User-Id': String(userId)
+      'Content-Type': 'application/json'
     });
+    if (userId != null) {
+      headers = headers.set('X-User-Id', String(userId));
+    }
+    if (role) {
+      headers = headers.set('X-User-Role', String(role));
+    }
+    if (email) {
+      headers = headers.set('X-User-Email', String(email));
+    }
     if (token) {
       headers = headers.set('Authorization', `Bearer ${token}`);
     }
     return headers;
+  }
+
+  private mapApiAnimal(a: any, fallbackOwnerId: number = 0): Animal {
+    let cleanPhoto = a.photoUrl || '';
+    let parsedGender: 'M' | 'F' = a.gender ? (String(a.gender).toUpperCase() === 'F' ? 'F' : 'M') : 'M';
+    const parsedWeight: number = a.weight ?? a.weightKg ?? 0;
+
+    if (cleanPhoto.includes('#gender=')) {
+      const hashParts = cleanPhoto.split('#gender=');
+      cleanPhoto = hashParts[0];
+      parsedGender = hashParts[1].toUpperCase() === 'M' ? 'M' : 'F';
+    }
+    cleanPhoto = cleanPhoto.trim();
+
+    if (!cleanPhoto) {
+      if (a.species === 'CHIEN') {
+        cleanPhoto = 'assets/images/buddy-avatar.png';
+      } else if (a.species === 'RONGEUR' || a.species === 'NAC') {
+        cleanPhoto = 'assets/images/milo-avatar.png';
+      } else {
+        cleanPhoto = 'assets/images/luna-pet-avatar.png';
+      }
+    }
+
+    return {
+      id: a.id,
+      ownerId: a.ownerId || fallbackOwnerId,
+      name: a.name,
+      species: a.species,
+      breed: a.breed || '',
+      birthDate: a.birthDate,
+      microchipNumber: a.microchipId || a.microchipNumber || '',
+      microchipStatus: (a.microchipStatus || '') as any,
+      photoUrl: cleanPhoto,
+      weightKg: parsedWeight,
+      gender: parsedGender,
+      isEligibleForAdoption: a.isEligibleForAdoption ?? a.eligibleForAdoption ?? false,
+      description: a.description || '',
+      isSterilized: a.isSterilized ?? undefined,
+      vaccinationStatus: a.vaccinationStatus || '',
+      declaredVaccines: a.declaredVaccines || '',
+      healthStatus: a.healthStatus || '',
+      healthConditions: a.healthConditions || '',
+      allergies: a.allergies || '',
+      currentMedications: a.currentMedications || '',
+      additionalNotes: a.additionalNotes || ''
+    };
   }
 
   /**
@@ -87,7 +146,18 @@ export class PetPassService {
     this.isLoading.set(true);
     this.error.set(null);
     const current = this.authService.currentUser();
-    const userId = current?.id || 7;
+    const userId = current?.id;
+    if (userId == null) {
+      this.animals.set([]);
+      this.selectedAnimal.set(null as any);
+      this.currentHistory.set(null);
+      this.currentMedications.set([]);
+      this.allHistories.set(new Map());
+      this.allVaccinations.set(new Map());
+      this.allMedicalRecords.set(new Map());
+      this.isLoading.set(false);
+      return;
+    }
 
     this.http.get<any[]>(`${this.baseUrl}/my-pets?ownerId=${userId}`, { headers: this.getHeaders(userId) })
       .pipe(
@@ -102,42 +172,7 @@ export class PetPassService {
       )
       .subscribe({
         next: (data) => {
-          const mapped: Animal[] = (data || []).map((a: any) => {
-            let cleanPhoto = a.photoUrl || '';
-            let parsedGender: 'M' | 'F' = a.gender ? (String(a.gender).toUpperCase() === 'F' ? 'F' : 'M') : 'M';
-            let parsedWeight: number = a.weight || a.weightKg || (a.species === 'CHIEN' ? 28 : 4.5);
-
-            if (cleanPhoto.includes('#gender=')) {
-              const hashParts = cleanPhoto.split('#gender=');
-              cleanPhoto = hashParts[0];
-              parsedGender = hashParts[1].toUpperCase() === 'M' ? 'M' : 'F';
-            }
-
-            if (!cleanPhoto) {
-              if (a.species === 'CHIEN') {
-                cleanPhoto = 'assets/images/buddy-avatar.png';
-              } else if (a.species === 'RONGEUR' || a.species === 'NAC') {
-                cleanPhoto = 'assets/images/milo-avatar.png';
-              } else {
-                cleanPhoto = 'assets/images/luna-pet-avatar.png';
-              }
-            }
-
-            return {
-              id: a.id,
-              ownerId: a.ownerId || userId,
-              name: a.name,
-              species: a.species,
-              breed: a.breed || (a.species === 'CHIEN' ? 'Golden Retriever' : 'Chat Européen'),
-              birthDate: a.birthDate,
-              microchipNumber: a.microchipId || a.microchipNumber || '',
-              microchipStatus: a.microchipStatus || 'VERIFIED',
-              photoUrl: cleanPhoto,
-              weightKg: parsedWeight,
-              gender: parsedGender,
-              isEligibleForAdoption: true
-            };
-          });
+          const mapped: Animal[] = (data || []).map((a: any) => this.mapApiAnimal(a, userId));
 
           // Uniquement les animaux réels de PostgreSQL (aucun mock)
           this.animals.set(mapped);
@@ -146,12 +181,15 @@ export class PetPassService {
 
           const currentSel = this.selectedAnimal();
           const stillExists = currentSel ? mapped.find(a => a.id === currentSel.id) : null;
+          const isVet = (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
           if (stillExists) {
             this.selectAnimal(stillExists);
           } else if (mapped.length > 0) {
             this.selectAnimal(mapped[0]);
-          } else {
+          } else if (!(isVet && currentSel && currentSel.id > 0)) {
             this.selectedAnimal.set(null as any);
+            this.currentHistory.set(null);
+            this.currentMedications.set([]);
           }
         },
         error: (err) => {
@@ -167,10 +205,11 @@ export class PetPassService {
    * Sélectionne un animal pour voir son carnet PetPass complet
    */
   selectAnimal(animal: Animal): void {
+    const isVet = (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
     this.selectedAnimal.set(animal);
     this.currentHistory.set(null);
     this.currentMedications.set([]);
-    this.loadMedicalHistory(animal.id);
+    this.loadMedicalHistory(animal.id, isVet);
     this.loadMedications(animal.id);
     this.loadAuthorizations(animal.id);
     this.loadEligibility(animal.id);
@@ -183,7 +222,11 @@ export class PetPassService {
     this.isLoading.set(true);
 
     const current = this.authService.currentUser();
-    const userId = current?.id || 7;
+    const userId = current?.id;
+    if (userId == null) {
+      this.isLoading.set(false);
+      return throwError(() => new Error('Utilisateur non authentifié'));
+    }
 
     let defaultPhoto = 'assets/images/buddy-avatar.png';
     if (request.species === 'CHAT') {
@@ -191,39 +234,38 @@ export class PetPassService {
     } else if (request.species === 'RONGEUR' || request.species === 'NAC') {
       defaultPhoto = 'assets/images/milo-avatar.png';
     }
-    const basePhoto = (request.photoUrl && request.photoUrl.length < 450) ? request.photoUrl : defaultPhoto;
-    // Store gender in photo_url hash so the backend can persist it without schema change
-    const photoWithGender = `${basePhoto}#gender=${request.gender || 'M'}`;
-    const chipNum = request.microchipNumber?.trim() || `${Math.floor(100000000000000 + Math.random() * 900000000000000)}`;
+    const basePhoto = (request.photoUrl && request.photoUrl.trim().length > 0)
+      ? request.photoUrl.split('#')[0].trim()
+      : defaultPhoto;
+    const chipNum = request.microchipNumber?.trim() || '';
 
     const payload = {
       ownerId: userId,
       name: request.name.trim(),
-      species: (request.species && String(request.species).trim()) ? (String(request.species).toUpperCase() as Species) : 'CHIEN',
+      species: (request.species ? String(request.species).toUpperCase() : '') as Species,
       breed: request.breed?.trim() || '',
-      birthDate: request.birthDate || new Date().toISOString().slice(0, 10),
+      birthDate: request.birthDate || null,
       microchipId: chipNum,
-      microchipNumber: chipNum,
-      photoUrl: photoWithGender,
-      gender: request.gender || 'M',
-      weight: request.weightKg || 4.5,
-      weightKg: request.weightKg || 4.5,
-      vaccinationStatus: request.vaccinationStatus || 'UP_TO_DATE',
-      currentMedications: request.currentMedications,
-      healthConditions: request.healthConditions,
-      allergies: request.allergies,
-      additionalNotes: request.additionalNotes
+      photoUrl: basePhoto,
+      gender: request.gender || '',
+      weight: request.weightKg ?? null,
+      vaccinationStatus: request.vaccinationStatus || null,
+      declaredVaccines: request.declaredVaccines?.trim() || '',
+      currentMedications: request.currentMedications?.trim() || '',
+      healthConditions: request.healthConditions?.trim() || '',
+      allergies: request.allergies?.trim() || '',
+      additionalNotes: request.additionalNotes?.trim() || ''
     };
 
     return this.http.post<AnimalResponse>(this.baseUrl, payload, { headers: this.getHeaders(userId) })
       .pipe(
-        catchError((err) => {
-          console.warn('Backend createAnimal failed, falling back to port 8082:', err);
-          return this.http.post<AnimalResponse>('http://localhost:8082/api/v1/animals', payload, { headers: this.getHeaders(userId) });
-        }),
-        tap(() => {
-          this.isLoading.set(false);
+        tap((created) => {
+          const mapped = this.mapApiAnimal(created, userId);
+          this.selectedAnimal.set(mapped);
           this.loadAnimals();
+        }),
+        finalize(() => {
+          this.isLoading.set(false);
         })
       );
   }
@@ -237,7 +279,7 @@ export class PetPassService {
     })
     .pipe(
       catchError(() => {
-        return this.http.get<MedicalHistoryResponse>(`http://localhost:8082/api/v1/animals/${animalId}/medical-history`);
+        return this.http.get<MedicalHistoryResponse>(`http://localhost:8082/api/v1/animals/${animalId}/medical-history`, { headers: this.getHeaders() });
       })
     )
     .subscribe({
@@ -264,7 +306,12 @@ export class PetPassService {
    * Charge l'historique médical, les vaccinations et les consultations réelles depuis PostgreSQL
    */
   loadAllHistories(animals: Animal[]): void {
-    if (!animals || animals.length === 0) return;
+    if (!animals || animals.length === 0) {
+      this.allHistories.set(new Map());
+      this.allVaccinations.set(new Map());
+      this.allMedicalRecords.set(new Map());
+      return;
+    }
     animals.forEach(a => {
       // 1. Medical history
       this.http.get<MedicalHistoryResponse>(`${this.baseUrl}/${a.id}/medical-history?isVet=false`, {
@@ -272,7 +319,7 @@ export class PetPassService {
       })
       .pipe(
         catchError(() => {
-          return this.http.get<MedicalHistoryResponse>(`http://localhost:8082/api/v1/animals/${a.id}/medical-history`);
+          return this.http.get<MedicalHistoryResponse>(`http://localhost:8082/api/v1/animals/${a.id}/medical-history`, { headers: this.getHeaders() });
         }),
         catchError(() => of(null))
       )
@@ -347,23 +394,67 @@ export class PetPassService {
    * US09 : Ajouter une consultation médicale dans le dossier réel
    */
   addConsultation(animalId: number, req: AddConsultationRequest): Observable<MedicalRecord> {
+    const current = this.authService.currentUser();
     const payload = {
       diagnosis: req.diagnosis.trim(),
       treatment: req.treatment ? req.treatment.trim() : '',
-      consultationDate: req.consultationDate || new Date().toISOString()
+      notes: req.notes,
+      consultationDate: req.consultationDate || new Date().toISOString(),
+      veterinarianName: current ? `${current.prenom} ${current.nom}`.trim() : ''
     };
 
-    // Header X-User-Id: 10 correspond au vétérinaire ayant l'autorisation active FULL_ACCESS dans la base
-    const vetHeaders = this.getHeaders(10);
+    const vetHeaders = this.getHeaders();
 
-    return this.http.post<MedicalRecord>(`${this.baseUrl}/${animalId}/consultations`, payload, {
+    const isVet = (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
+    return this.http.post<MedicalRecord>(`${this.baseUrl}/${animalId}/medical-records`, payload, {
       headers: vetHeaders
     })
     .pipe(
       catchError(() => {
-        return this.http.post<MedicalRecord>(`http://localhost:8082/api/v1/animals/${animalId}/consultations`, payload);
+        return this.http.post<MedicalRecord>(`http://localhost:8082/api/v1/animals/${animalId}/medical-records`, payload, { headers: vetHeaders });
       }),
-      tap(() => this.loadMedicalHistory(animalId, false))
+      tap(() => {
+        this.loadMedicalHistory(animalId, isVet);
+        this.loadAnimalMedicalRecords(animalId);
+      })
+    );
+  }
+
+  /**
+   * US09 : Modifier une consultation / acte médical existant
+   */
+  updateConsultation(animalId: number, recordId: number, req: AddConsultationRequest): Observable<MedicalRecord> {
+    const current = this.authService.currentUser();
+    const isVet = (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
+    const payload = {
+      diagnosis: req.diagnosis.trim(),
+      treatment: req.treatment ? req.treatment.trim() : '',
+      notes: req.notes || '',
+      consultationDate: req.consultationDate || new Date().toISOString(),
+      veterinarianName: current ? `${current.prenom} ${current.nom}`.trim() : ''
+    };
+    const headers = this.getHeaders();
+    return this.http.put<MedicalRecord>(`${this.baseUrl}/${animalId}/medical-records/${recordId}`, payload, { headers }).pipe(
+      catchError(() => this.http.put<MedicalRecord>(`http://localhost:8082/api/v1/animals/${animalId}/medical-records/${recordId}`, payload, { headers })),
+      tap(() => {
+        this.loadMedicalHistory(animalId, isVet);
+        this.loadAnimalMedicalRecords(animalId);
+      })
+    );
+  }
+
+  /**
+   * US09 : Supprimer un acte médical / consultation
+   */
+  deleteConsultation(animalId: number, recordId: number): Observable<void> {
+    const isVet = (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
+    const headers = this.getHeaders();
+    return this.http.delete<void>(`${this.baseUrl}/${animalId}/medical-records/${recordId}`, { headers }).pipe(
+      catchError(() => this.http.delete<void>(`http://localhost:8082/api/v1/animals/${animalId}/medical-records/${recordId}`, { headers })),
+      tap(() => {
+        this.loadMedicalHistory(animalId, isVet);
+        this.loadAnimalMedicalRecords(animalId);
+      })
     );
   }
 
@@ -371,24 +462,77 @@ export class PetPassService {
    * US10 : Ajouter une vaccination réelle dans le dossier
    */
   addVaccination(animalId: number, req: AddVaccinationRequest): Observable<Vaccination> {
+    const current = this.authService.currentUser();
+    const isVet = (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
+    const rawName = current ? `${current.prenom} ${current.nom}`.trim() : '';
+    const vetName = isVet
+      ? (rawName ? (/^dr\.?\s/i.test(rawName) ? rawName : `Dr. ${rawName}`) : 'Vétérinaire')
+      : 'Déclaré par le propriétaire';
     const payload = {
       vaccineName: req.vaccineName.trim(),
-      batchNumber: req.batchNumber || `LOT-${Date.now().toString().slice(-5)}`,
-      injectionDate: req.injectionDate || req.administeredDate || new Date().toISOString().slice(0, 10),
-      nextDueDate: req.nextDueDate || req.nextBoosterDate || new Date(Date.now() + 365*24*3600*1000).toISOString().slice(0, 10)
+      batchNumber: req.batchNumber || '',
+      dateAdministered: req.injectionDate || req.administeredDate || null,
+      nextDueDate: req.nextDueDate || req.nextBoosterDate || null,
+      veterinarianName: vetName,
+      status: 'À jour'
     };
 
-    // Header X-User-Id: 10 correspond au vétérinaire ayant l'autorisation active FULL_ACCESS dans la base
-    const vetHeaders = this.getHeaders(10);
+    const vetHeaders = this.getHeaders();
 
     return this.http.post<Vaccination>(`${this.baseUrl}/${animalId}/vaccinations`, payload, {
       headers: vetHeaders
     })
     .pipe(
       catchError(() => {
-        return this.http.post<Vaccination>(`http://localhost:8082/api/v1/animals/${animalId}/vaccinations`, payload);
+        return this.http.post<Vaccination>(`http://localhost:8082/api/v1/animals/${animalId}/vaccinations`, payload, { headers: vetHeaders });
       }),
-      tap(() => this.loadMedicalHistory(animalId, false))
+      tap(() => {
+        this.loadMedicalHistory(animalId, isVet);
+        this.loadAnimalVaccinations(animalId);
+      })
+    );
+  }
+
+  /**
+   * US10 : Modifier une vaccination existante
+   */
+  updateVaccination(animalId: number, vaccinationId: number, req: AddVaccinationRequest): Observable<Vaccination> {
+    const current = this.authService.currentUser();
+    const isVet = (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
+    const rawName = current ? `${current.prenom} ${current.nom}`.trim() : '';
+    const vetName = isVet
+      ? (rawName ? (/^dr\.?\s/i.test(rawName) ? rawName : `Dr. ${rawName}`) : 'Vétérinaire')
+      : 'Déclaré par le propriétaire';
+    const payload = {
+      vaccineName: req.vaccineName.trim(),
+      batchNumber: req.batchNumber || '',
+      dateAdministered: req.injectionDate || req.administeredDate || null,
+      nextDueDate: req.nextDueDate || req.nextBoosterDate || null,
+      veterinarianName: vetName,
+      status: 'À jour'
+    };
+    const headers = this.getHeaders();
+    return this.http.put<Vaccination>(`${this.baseUrl}/${animalId}/vaccinations/${vaccinationId}`, payload, { headers }).pipe(
+      catchError(() => this.http.put<Vaccination>(`http://localhost:8082/api/v1/animals/${animalId}/vaccinations/${vaccinationId}`, payload, { headers })),
+      tap(() => {
+        this.loadMedicalHistory(animalId, isVet);
+        this.loadAnimalVaccinations(animalId);
+      })
+    );
+  }
+
+  /**
+   * US10 : Supprimer une vaccination
+   */
+  deleteVaccination(animalId: number, vaccinationId: number): Observable<void> {
+    const isVet = (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
+    const headers = this.getHeaders();
+    return this.http.delete<void>(`${this.baseUrl}/${animalId}/vaccinations/${vaccinationId}`, { headers }).pipe(
+      catchError(() => this.http.delete<void>(`http://localhost:8082/api/v1/animals/${animalId}/vaccinations/${vaccinationId}`, { headers })),
+      tap(() => {
+        this.loadMedicalHistory(animalId, isVet);
+        this.loadAnimalVaccinations(animalId);
+      })
     );
   }
 
@@ -396,12 +540,11 @@ export class PetPassService {
    * US10 : Vérifier l'éligibilité pour l'adoption
    */
   loadEligibility(animalId: number): void {
-    this.http.get<MedicalEligibilityResponse>(`${this.baseUrl}/${animalId}/eligibility`, {
-      headers: this.getHeaders()
-    })
+    const headers = this.getHeaders();
+    this.http.get<MedicalEligibilityResponse>(`${this.baseUrl}/${animalId}/eligibility`, { headers })
     .pipe(
       catchError(() => {
-        return this.http.get<MedicalEligibilityResponse>(`http://localhost:8082/api/v1/animals/${animalId}/eligibility`);
+        return this.http.get<MedicalEligibilityResponse>(`http://localhost:8082/api/v1/animals/${animalId}/eligibility`, { headers });
       })
     )
     .subscribe({
@@ -436,7 +579,28 @@ export class PetPassService {
     )
     .subscribe({
       next: (auths) => {
-        this.currentAuthorizations.set(auths || []);
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const mapped = (auths || []).map((a: any) => {
+          const status = String(a.status || '').toUpperCase();
+          const revoked = a.isRevoked === true || status.includes('VOQU') || status === 'REVOKED';
+          const expiryRaw = a.expiresAt || a.expiryDate || '';
+          const expiryDatePart = expiryRaw ? String(expiryRaw).split('T')[0] : '';
+          const expired = a.expired === true || (expiryDatePart !== '' && expiryDatePart < todayIso);
+          const pending = status === 'PENDING' || status === 'EN_ATTENTE';
+          const isActive = a.active !== undefined ? Boolean(a.active) && !expired && !revoked : (!revoked && !expired && !pending);
+          return {
+            ...a,
+            veterinarianEmail: a.veterinarianEmail || '',
+            accessScope: (a.accessScope || a.scope || 'FULL_ACCESS') as any,
+            grantedAt: a.grantedAt || a.grantedDate || a.createdAt || null,
+            expiresAt: expiryRaw || null,
+            status: revoked ? 'Révoqué' : (expired ? 'Expiré' : (a.status || 'Actif')),
+            isRevoked: revoked,
+            expired,
+            active: isActive
+          };
+        });
+        this.currentAuthorizations.set(mapped);
       },
       error: (err) => {
         console.error(`Erreur autorisations animal ${animalId}:`, err);
@@ -451,8 +615,12 @@ export class PetPassService {
   grantAccess(animalId: number, req: GrantAccessRequest): Observable<VetAuthorization> {
     const payload = {
       veterinarianId: req.veterinarianId,
+      veterinarianName: req.veterinarianName,
+      veterinarianEmail: req.veterinarianEmail || '',
       accessScope: req.accessScope || req.scope || 'FULL_ACCESS',
-      expiresAt: req.expiresAt
+      grantedDate: req.grantedDate || new Date().toISOString().slice(0, 10),
+      expiryDate: req.expiresAt ? req.expiresAt.split('T')[0] : null,
+      status: req.status || 'Actif'
     };
 
     return this.http.post<VetAuthorization>(`${this.baseUrl}/${animalId}/authorizations`, payload, {
@@ -489,16 +657,20 @@ export class PetPassService {
    * Charge les médicaments réels d'un animal depuis PostgreSQL
    */
   loadMedications(animalId: number): void {
-    this.http.get<Medication[]>(`http://localhost:8082/api/v1/animals/${animalId}/medications`)
+    const headers = this.getHeaders();
+    this.http.get<Medication[]>(`${this.baseUrl}/${animalId}/medications`, { headers })
       .pipe(
-        catchError(() => this.http.get<Medication[]>(`/api/v1/animals/${animalId}/medications`))
+        catchError(() => this.http.get<Medication[]>(`http://localhost:8082/api/v1/animals/${animalId}/medications`, { headers })),
+        catchError(() => of([]))
       )
       .subscribe({
         next: (meds) => {
-          this.currentMedications.set(meds || []);
+          this.currentMedications.set((meds || []).map((m: any) => ({
+            ...m,
+            name: m.name || m.medicationName || ''
+          })));
         },
-        error: (err) => {
-          console.error(`Erreur chargement médicaments animal ${animalId}:`, err);
+        error: () => {
           this.currentMedications.set([]);
         }
       });
@@ -508,11 +680,73 @@ export class PetPassService {
    * Enregistre un nouveau médicament dans la base PostgreSQL pour l'animal
    */
   addMedication(animalId: number, med: Partial<Medication>): Observable<Medication> {
-    return this.http.post<Medication>(`http://localhost:8082/api/v1/animals/${animalId}/medications`, med)
+    const current = this.authService.currentUser();
+    const isVet = (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
+    const defaultSource = isVet
+      ? (current ? `Dr. ${current.prenom} ${current.nom}`.trim() : 'Vétérinaire')
+      : 'Déclaré par le propriétaire';
+    const payload = {
+      medicationName: med.name,
+      dosage: med.dosage,
+      startDate: med.startDate,
+      nextDoseDate: med.nextDoseDate || null,
+      status: med.status || 'En cours',
+      veterinarianName: med.veterinarianName?.trim() || defaultSource
+    };
+    const headers = this.getHeaders();
+    return this.http.post<Medication>(`${this.baseUrl}/${animalId}/medications`, payload, { headers })
       .pipe(
-        catchError(() => this.http.post<Medication>(`/api/v1/animals/${animalId}/medications`, med)),
+        catchError(() => this.http.post<Medication>(`http://localhost:8082/api/v1/animals/${animalId}/medications`, payload, { headers })),
         tap(() => this.loadMedications(animalId))
       );
+  }
+
+  /**
+   * Modifier un médicament existant dans PostgreSQL
+   */
+  updateMedication(animalId: number, medicationId: number, med: Partial<Medication>): Observable<Medication> {
+    const current = this.authService.currentUser();
+    const isVet = (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
+    const defaultSource = isVet
+      ? (current ? `Dr. ${current.prenom} ${current.nom}`.trim() : 'Vétérinaire')
+      : 'Déclaré par le propriétaire';
+    const payload = {
+      medicationName: med.name,
+      dosage: med.dosage,
+      startDate: med.startDate,
+      nextDoseDate: med.nextDoseDate || null,
+      status: med.status || 'En cours',
+      veterinarianName: med.veterinarianName?.trim() || defaultSource
+    };
+    const headers = this.getHeaders();
+    return this.http.put<Medication>(`${this.baseUrl}/${animalId}/medications/${medicationId}`, payload, { headers })
+      .pipe(
+        catchError(() => this.http.put<Medication>(`http://localhost:8082/api/v1/animals/${animalId}/medications/${medicationId}`, payload, { headers })),
+        tap(() => this.loadMedications(animalId))
+      );
+  }
+
+  /**
+   * Supprimer un médicament dans PostgreSQL
+   */
+  deleteMedication(animalId: number, medicationId: number): Observable<void> {
+    const headers = this.getHeaders();
+    return this.http.delete<void>(`${this.baseUrl}/${animalId}/medications/${medicationId}`, { headers })
+      .pipe(
+        catchError(() => this.http.delete<void>(`http://localhost:8082/api/v1/animals/${animalId}/medications/${medicationId}`, { headers })),
+        tap(() => this.loadMedications(animalId))
+      );
+  }
+
+  /**
+   * Vérifier la disponibilité d'un numéro de puce (GET /api/v1/animals/check-microchip)
+   */
+  checkMicrochip(microchipId: string): Observable<{ exists: boolean }> {
+    const chip = encodeURIComponent((microchipId || '').trim());
+    const headers = this.getHeaders();
+    return this.http.get<{ exists: boolean }>(`${this.baseUrl}/check-microchip?microchipId=${chip}`, { headers }).pipe(
+      catchError(() => this.http.get<{ exists: boolean }>(`http://localhost:8082/api/v1/animals/check-microchip?microchipId=${chip}`, { headers }))
+    );
   }
 
   /**
@@ -520,14 +754,17 @@ export class PetPassService {
    */
   updateAnimalPhoto(animalId: number, base64Data: string, gender: string = 'F'): Observable<{ success: boolean; photoUrl: string; cleanUrl?: string }> {
     const payload = { base64Data, gender };
+    const headers = this.getHeaders();
     return this.http.post<{ success: boolean; photoUrl: string; cleanUrl?: string }>(
-      `http://localhost:8082/api/v1/animals/${animalId}/photo`,
-      payload
+      `${this.baseUrl}/${animalId}/photo`,
+      payload,
+      { headers }
     ).pipe(
       catchError(() => {
         return this.http.post<{ success: boolean; photoUrl: string; cleanUrl?: string }>(
-          `/api/v1/animals/${animalId}/photo`,
-          payload
+          `http://localhost:8082/api/v1/animals/${animalId}/photo`,
+          payload,
+          { headers }
         );
       }),
       tap(res => {
@@ -545,25 +782,34 @@ export class PetPassService {
    */
   updateAnimalDetails(animalId: number, details: any): Observable<any> {
     const current = this.authService.currentUser();
-    const userId = details.ownerId || current?.id || 7;
-    const basePhoto = (details.photoUrl && details.photoUrl.length < 450) ? details.photoUrl : '';
-    const cleanPhotoBase = basePhoto ? basePhoto.split('#')[0] : '';
-    const photoWithGender = details.gender ? `${cleanPhotoBase}#gender=${details.gender}` : cleanPhotoBase;
+    const userId = details.ownerId || current?.id;
+    if (userId == null) {
+      return throwError(() => new Error('Utilisateur non authentifié'));
+    }
+    const cleanPhotoBase = (details.photoUrl && details.photoUrl.trim().length > 0)
+      ? details.photoUrl.split('#')[0].trim()
+      : '';
+    const weightRaw = details.weightKg ?? details.weight;
 
     const payload = {
       ownerId: userId,
       name: (details.name || '').trim(),
-      species: details.species || 'CHIEN',
+      species: details.species || '',
       breed: (details.breed || '').trim(),
-      birthDate: details.birthDate || new Date().toISOString().slice(0, 10),
-      gender: details.gender || 'M',
-      weight: Number(details.weightKg || details.weight || 4.5),
+      birthDate: details.birthDate || null,
+      gender: details.gender || '',
+      weight: weightRaw != null ? Number(weightRaw) : null,
       microchipId: details.microchipNumber || details.microchipId || '',
-      photoUrl: photoWithGender,
+      photoUrl: cleanPhotoBase,
       description: details.description || '',
-      isSterilized: details.isSterilized ?? false,
-      vaccinationStatus: details.vaccinationStatus || 'A_JOUR',
-      healthStatus: details.healthStatus || 'BON'
+      isSterilized: details.isSterilized ?? null,
+      vaccinationStatus: details.vaccinationStatus || null,
+      declaredVaccines: details.declaredVaccines ?? null,
+      healthStatus: details.healthStatus || null,
+      healthConditions: details.healthConditions ?? null,
+      allergies: details.allergies ?? null,
+      currentMedications: details.currentMedications ?? null,
+      additionalNotes: details.additionalNotes ?? null
     };
 
     return this.http.put<any>(
@@ -574,6 +820,23 @@ export class PetPassService {
       catchError(() => this.http.put<any>(`http://localhost:8082/api/v1/animals/${animalId}`, payload, { headers: this.getHeaders(userId) })),
       tap(() => {
         this.loadAnimals();
+      })
+    );
+  }
+
+  /**
+   * Supprimer un animal et ses données associées dans PostgreSQL
+   */
+  deleteAnimal(animalId: number): Observable<void> {
+    const headers = this.getHeaders();
+    return this.http.delete<void>(`${this.baseUrl}/${animalId}`, { headers }).pipe(
+      catchError(() => this.http.delete<void>(`http://localhost:8082/api/v1/animals/${animalId}`, { headers })),
+      tap(() => {
+        const remaining = this.animals().filter(a => a.id !== animalId);
+        this.animals.set(remaining);
+        if (this.selectedAnimal()?.id === animalId) {
+          this.selectedAnimal.set((remaining[0] ?? null) as any);
+        }
       })
     );
   }

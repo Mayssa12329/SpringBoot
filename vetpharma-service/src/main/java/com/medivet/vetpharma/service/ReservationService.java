@@ -54,7 +54,8 @@ public class ReservationService {
                              Long   produitId,
                              Long   pharmacieId,
                              int    quantite,
-                             String patientId) {
+                             String patientId,
+                             String animalId) {
 
         // RM11 : clé déjà connue → renvoie la réservation existante sans retoucher le stock
         Optional<Reservation> existante = reservationRepo.findByIdempotencyKey(idempotencyKey);
@@ -73,7 +74,7 @@ public class ReservationService {
         // Décrémente le stock de façon atomique (lève StockIndisponibleException si insuffisant)
         stockService.reserver(produitId, pharmacieId, quantite);
 
-        Reservation reservation = new Reservation(idempotencyKey, produit, pharmacie, quantite, patientId);
+        Reservation reservation = new Reservation(idempotencyKey, produit, pharmacie, quantite, patientId, animalId);
         return reservationRepo.save(reservation);
     }
 
@@ -126,6 +127,42 @@ public class ReservationService {
 
         r.confirmer();
         log.info("Réservation {} confirmée par la pharmacie {}",
+                 reservationId, r.getPharmacie().getPharmacieId());
+        return reservationRepo.save(r);
+    }
+
+    // ── US38 : Refuser la réservation côté pharmacie ──────────────────────
+
+    /**
+     * La pharmacie refuse d'honorer la réservation.
+     * Seules les réservations EN_ATTENTE peuvent être refusées ; le stock
+     * réservé est alors restitué.
+     */
+    @Transactional
+    public Reservation refuser(Long reservationId) {
+        Reservation r = findOrThrow(reservationId);
+
+        if (r.getStatut() == StatutReservation.EXPIREE) {
+            throw new ReservationExpireeException(
+                    "Impossible de refuser : la réservation " + reservationId + " est expirée.");
+        }
+        if (r.getStatut() == StatutReservation.ANNULEE) {
+            throw new IllegalStateException(
+                    "Impossible de refuser : la réservation " + reservationId + " est annulée.");
+        }
+        if (r.getStatut() == StatutReservation.CONFIRMEE) {
+            throw new IllegalStateException(
+                    "Impossible de refuser : la réservation " + reservationId + " est déjà confirmée.");
+        }
+        if (r.getStatut() == StatutReservation.REFUSEE) {
+            return r; // idempotent : déjà refusée
+        }
+
+        stockService.liberer(r.getProduit().getProduitId(),
+                             r.getPharmacie().getPharmacieId(),
+                             r.getQuantite());
+        r.refuser();
+        log.info("Réservation {} refusée par la pharmacie {}",
                  reservationId, r.getPharmacie().getPharmacieId());
         return reservationRepo.save(r);
     }

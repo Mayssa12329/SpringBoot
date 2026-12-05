@@ -52,8 +52,23 @@ public class Animal {
     @Column(name = "vaccination_status", length = 50)
     private String vaccinationStatus;
 
+    @Column(name = "declared_vaccines", columnDefinition = "TEXT")
+    private String declaredVaccines;
+
     @Column(name = "health_status", length = 50)
     private String healthStatus;
+
+    @Column(name = "health_conditions", columnDefinition = "TEXT")
+    private String healthConditions;
+
+    @Column(name = "allergies", columnDefinition = "TEXT")
+    private String allergies;
+
+    @Column(name = "current_medications", columnDefinition = "TEXT")
+    private String currentMedications;
+
+    @Column(name = "additional_notes", columnDefinition = "TEXT")
+    private String additionalNotes;
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;
@@ -115,8 +130,23 @@ public class Animal {
     public String getVaccinationStatus() { return vaccinationStatus; }
     public void setVaccinationStatus(String vaccinationStatus) { this.vaccinationStatus = vaccinationStatus; }
 
+    public String getDeclaredVaccines() { return declaredVaccines; }
+    public void setDeclaredVaccines(String declaredVaccines) { this.declaredVaccines = declaredVaccines; }
+
     public String getHealthStatus() { return healthStatus; }
     public void setHealthStatus(String healthStatus) { this.healthStatus = healthStatus; }
+
+    public String getHealthConditions() { return healthConditions; }
+    public void setHealthConditions(String healthConditions) { this.healthConditions = healthConditions; }
+
+    public String getAllergies() { return allergies; }
+    public void setAllergies(String allergies) { this.allergies = allergies; }
+
+    public String getCurrentMedications() { return currentMedications; }
+    public void setCurrentMedications(String currentMedications) { this.currentMedications = currentMedications; }
+
+    public String getAdditionalNotes() { return additionalNotes; }
+    public void setAdditionalNotes(String additionalNotes) { this.additionalNotes = additionalNotes; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

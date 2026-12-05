@@ -1,12 +1,14 @@
-import { Component, OnInit, afterNextRender, effect } from '@angular/core';
+import { Component, OnInit, afterNextRender, effect, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { Observable, of } from 'rxjs';
-import { shareReplay, tap, finalize, catchError } from 'rxjs/operators';
+import { Observable, of, forkJoin } from 'rxjs';
+import { shareReplay, tap, finalize, catchError, map } from 'rxjs/operators';
 import { VetService } from '../../services/vet.service';
 import { Vet, ConsultationType } from '../../models/vet.model';
 import { Slot } from '../../models/slot.model';
+import { AppointmentResponse } from '../../models/appointment.model';
+import { WaitingListEntry } from '../../models/waiting-list.model';
 import { AuthService } from '../../services/auth.service';
 import { SearchService } from '../../services/search.service';
 import { PetPassService } from '../../services/petpass.service';
@@ -47,6 +49,7 @@ export class BookingComponent implements OnInit {
    * availability instantly instead of waiting for a network round-trip.
    */
   private slotCache = new Map<string, Slot[]>();
+  private vetAllSlots = new Map<number, Slot[]>();
 
   /**
    * In-flight slot requests keyed by `${vetId}-${date}`.
@@ -86,7 +89,18 @@ export class BookingComponent implements OnInit {
   selectedVet: Vet | null = null;
   selectedDate: Date = new Date(new Date().setHours(0, 0, 0, 0));
   selectedSlot: Slot | null = null;
+  selectedFullSlot: Slot | null = null;
   selectedPetId: number | null = null;
+  myAppointments: AppointmentResponse[] = [];
+  myWaitingList: WaitingListEntry[] = [];
+  waitingListLoading = false;
+  waitingListSuccess = '';
+  editingAppt: AppointmentResponse | null = null;
+  modifyDate = new Date().toISOString().slice(0, 10);
+  modifySlots: Slot[] = [];
+  modifySlotId: number | null = null;
+  modifyNotes = '';
+  modifySaving = false;
 
   get pets(): Animal[] {
     return this.petPassService.animals();
@@ -110,13 +124,17 @@ export class BookingComponent implements OnInit {
     private authService: AuthService,
     private router: Router,
     private searchService: SearchService,
-    private petPassService: PetPassService
+    private petPassService: PetPassService,
+    private cdr: ChangeDetectorRef
   ) {
     effect(() => {
       this.searchService.query();
       this.applyFilter();
     });
-    afterNextRender(() => this.loadVets());
+    afterNextRender(() => {
+      this.loadVets();
+      this.loadOwnerActivity();
+    });
   }
 
   ngOnInit(): void {
@@ -126,26 +144,49 @@ export class BookingComponent implements OnInit {
     }
   }
 
+  loadOwnerActivity(): void {
+    const user = this.authService.currentUser();
+    if (!user?.id) return;
+    forkJoin({
+      appts: this.vetService.getAppointmentsByOwner(user.id).pipe(catchError(() => of([]))),
+      waiting: this.vetService.getWaitingListByOwner(user.id).pipe(catchError(() => of([])))
+    }).subscribe(({ appts, waiting }) => {
+      this.myAppointments = (appts || []).filter(a => a.status === 'CONFIRMED' || a.status === 'PENDING');
+      this.myWaitingList = waiting || [];
+      this.cdr.detectChanges();
+    });
+  }
+
   // ── Load vets ─────────────────────────────────────────────────────────────
 
-  loadVets(): void {
+  loadVets(consultationType?: ConsultationType): void {
     this.loading = true;
     this.loadError = '';
 
-    // Charge tous les vétérinaires depuis PostgreSQL et applique les filtres en direct
-    this.vetService.getVets().subscribe({
+    // Charge tous les vétérinaires depuis vetbooking-service (+ auth-service si ALL)
+    const vets$ = consultationType
+      ? this.vetService.getVets(undefined, consultationType).pipe(
+          map(list => (list || []).map(v => ({ ...v, hasBookingProfile: true })))
+        )
+      : this.vetService.getAllAvailableVets();
+
+    vets$.subscribe({
       next: vets => {
         this.vets = vets;
         this.refreshCities();
         this.applyFilter();
         this.loading = false;
-        if (!this.selectedVet || !vets.some(vet => vet.id === this.selectedVet?.id)) {
-          this.selectedVet = this.filteredVets[0] ?? null;
+        if (!this.selectedVet || !vets.some(vet => vet.id === this.selectedVet?.id && vet.email === this.selectedVet?.email)) {
+          this.selectedVet = this.filteredVets.find(v => v.hasBookingProfile !== false) ?? this.filteredVets[0] ?? null;
         }
-        // Load the selected vet's slots FIRST (priority) so they appear fast.
-        if (this.selectedVet) this.loadSlots(this.selectedVet.id);
-        // Prefetch the rest in the background (deduped, deferred).
+        if (this.selectedVet && this.selectedVet.hasBookingProfile !== false) {
+          this.loadSlots(this.selectedVet.id);
+        } else {
+          this.slots = [];
+          this.slotsLoading = false;
+        }
         this.prefetchAllSlots();
+        this.cdr.detectChanges();
       },
       error: (err) => {
         this.loading = false;
@@ -154,6 +195,7 @@ export class BookingComponent implements OnInit {
         this.loadError = err.status === 0
           ? 'Impossible de joindre le serveur. Vérifiez que le backend est démarré.'
           : `Erreur ${err.status}: ${err.error?.message || 'Échec du chargement des vétérinaires.'}`;
+        this.cdr.detectChanges();
       }
     });
   }
@@ -175,7 +217,7 @@ export class BookingComponent implements OnInit {
     this.filteredVets = this.vets.filter(v => {
       const matchType = this.activeFilter === 'ALL' || v.consultationType === this.activeFilter;
       const matchCity = !this.selectedCity || this.selectedCity === 'All Cities' || v.city === this.selectedCity;
-      const searchableText = `${v.firstName} ${v.lastName} ${v.city ?? ''} ${v.clinicName} ${this.getSpecialtyLabel(v.consultationType)}`.toLowerCase();
+      const searchableText = `${v.firstName} ${v.lastName} ${v.city ?? ''} ${v.clinicName ?? ''} ${this.getSpecialtyLabel(v.consultationType)}`.toLowerCase();
       const matchSearch = !query || searchableText.includes(query);
       return matchType && matchCity && matchSearch;
     });
@@ -183,15 +225,7 @@ export class BookingComponent implements OnInit {
 
   setFilter(value: ConsultationType | 'ALL'): void {
     this.activeFilter = value;
-    this.applyFilter();
-    if (!this.selectedVet || !this.filteredVets.some(v => v.id === this.selectedVet?.id)) {
-      this.selectedVet = this.filteredVets[0] ?? null;
-      if (this.selectedVet) {
-        this.loadSlots(this.selectedVet.id);
-      } else {
-        this.slots = [];
-      }
-    }
+    this.loadVets(value === 'ALL' ? undefined : value);
   }
 
 setCity(city: string): void {
@@ -205,9 +239,24 @@ setCity(city: string): void {
   selectVet(vet: Vet): void {
     this.selectedVet = vet;
     this.selectedSlot = null;
+    this.selectedFullSlot = null;
+    if (vet.hasBookingProfile === false) {
+      this.slots = [];
+      this.slotsLoading = false;
+      this.cdr.detectChanges();
+      return;
+    }
     this.loadSlots(vet.id);
   }
 loadSlots(vetId: number, forceRefresh = false): void {
+  const vet = this.vets.find(v => v.id === vetId && v.hasBookingProfile !== false);
+  if (!vet && this.selectedVet?.hasBookingProfile === false) {
+    this.slots = [];
+    this.selectedSlot = null;
+    this.selectedFullSlot = null;
+    this.slotsLoading = false;
+    return;
+  }
   const dateKey = this.formatDateForApi(this.selectedDate);
   const cacheKey = `${vetId}-${dateKey}`;
 
@@ -218,30 +267,27 @@ loadSlots(vetId: number, forceRefresh = false): void {
 
   this.slots = [];
   this.selectedSlot = null;
+  this.selectedFullSlot = null;
   this.slotsLoading = true;
 
   this.getSlotsFor(vetId, dateKey).subscribe({
     next: slots => {
-      // Only apply to the view if this is still the selected vet.
       if (this.selectedVet?.id === vetId) {
         this.slots = slots;
         this.slotsLoading = false;
+        this.cdr.detectChanges();
       }
     },
     error: () => {
       if (this.selectedVet?.id === vetId) {
         this.slots = [];
         this.slotsLoading = false;
+        this.cdr.detectChanges();
       }
     }
   });
 }
 
-/**
- * Returns an Observable of available slots for the given vet + date.
- * Reuses a cached result or an already in-flight request so the same
- * vet+date is never fetched twice (e.g. prefetch right after loadSlots).
- */
 private getSlotsFor(vetId: number, dateKey: string): Observable<Slot[]> {
   const cacheKey = `${vetId}-${dateKey}`;
 
@@ -255,7 +301,23 @@ private getSlotsFor(vetId: number, dateKey: string): Observable<Slot[]> {
     return inflight;
   }
 
-  const req = this.vetService.getAvailableSlots(vetId, dateKey).pipe(
+  const req = forkJoin({
+    avail: this.vetService.getAvailableSlots(vetId, dateKey).pipe(catchError(() => of([] as Slot[]))),
+    all: this.vetService.getAllSlots(vetId).pipe(catchError(() => of([] as Slot[])))
+  }).pipe(
+    map(({ avail, all }) => {
+      this.vetAllSlots.set(vetId, all || []);
+      const byId = new Map<number, Slot>();
+      for (const s of (all || [])) {
+        if ((s.startTime || '').startsWith(dateKey) && (s.status === 'AVAILABLE' || s.status === 'BOOKED')) {
+          byId.set(s.id, s);
+        }
+      }
+      for (const s of (avail || [])) {
+        byId.set(s.id, s);
+      }
+      return Array.from(byId.values()).sort((a, b) => a.startTime.localeCompare(b.startTime));
+    }),
     shareReplay(1),
     tap(slots => this.slotCache.set(cacheKey, slots)),
     catchError(() => {
@@ -281,7 +343,7 @@ private prefetchAllSlots(): void {
 
   setTimeout(() => {
     for (const vet of this.vets) {
-      if (vet.id === selectedId) continue; // already loaded / loading via loadSlots
+      if (vet.id === selectedId || vet.hasBookingProfile === false) continue; // already loaded / no VetBooking profile
       this.getSlotsFor(vet.id, dateKey).subscribe();
     }
   }, 50);
@@ -296,7 +358,12 @@ formatDateForApi(date: Date): string {
   selectSlot(slot: Slot): void {
     if (slot.status === 'AVAILABLE') {
       this.selectedSlot = slot;
+      this.selectedFullSlot = null;
+    } else if (slot.status === 'BOOKED') {
+      this.selectedFullSlot = slot;
+      this.selectedSlot = null;
     }
+    this.cdr.detectChanges();
   }
 
  formatSlotTime(isoTime: string): string {
@@ -412,7 +479,7 @@ selectDay(day: CalendarDay): void {
   // ── Book ──────────────────────────────────────────────────────────────────
 
   confirmBooking(): void {
-    if (!this.selectedVet || !this.selectedSlot || this.selectedPetId === null || this.bookingLoading) return;
+    if (!this.selectedVet || this.selectedVet.hasBookingProfile === false || !this.selectedVet.consultationType || !this.selectedSlot || this.selectedPetId === null || this.bookingLoading) return;
     const user = this.authService.currentUser();
     if (!user) {
       this.bookingError = 'Veuillez vous reconnecter avant de confirmer votre rendez-vous.';
@@ -433,13 +500,139 @@ selectDay(day: CalendarDay): void {
         this.bookingError = '';
         this.bookingLoading = false;
         this.selectedSlot = null;
-        setTimeout(() => this.bookingSuccess = false, 4000);
+        this.selectedFullSlot = null;
         if (this.selectedVet) this.loadSlots(this.selectedVet.id, true);
+        this.loadOwnerActivity();
+        this.cdr.detectChanges();
+        setTimeout(() => { this.bookingSuccess = false; this.cdr.detectChanges(); }, 4000);
       },
       error: err => {
         this.bookingLoading = false;
         this.bookingError = err.error?.message || 'Échec de la réservation. Veuillez réessayer.';
-        setTimeout(() => this.bookingError = '', 4000);
+        this.cdr.detectChanges();
+        setTimeout(() => { this.bookingError = ''; this.cdr.detectChanges(); }, 4000);
+      }
+    });
+  }
+
+  joinSelectedWaitingList(): void {
+    if (!this.selectedVet || this.selectedVet.hasBookingProfile === false || !this.selectedVet.consultationType || !this.selectedFullSlot || this.waitingListLoading) return;
+    const user = this.authService.currentUser();
+    if (!user) return;
+    this.waitingListLoading = true;
+    this.bookingError = '';
+    this.cdr.detectChanges();
+
+    this.vetService.joinWaitingList({
+      slotId: this.selectedFullSlot.id,
+      ownerId: user.id,
+      petId: this.selectedPetId ?? undefined,
+      consultationType: this.selectedVet.consultationType
+    }).subscribe({
+      next: () => {
+        this.waitingListLoading = false;
+        this.selectedFullSlot = null;
+        this.waitingListSuccess = 'Vous êtes inscrit sur la liste d’attente pour ce créneau.';
+        this.loadOwnerActivity();
+        this.cdr.detectChanges();
+        setTimeout(() => { this.waitingListSuccess = ''; this.cdr.detectChanges(); }, 4000);
+      },
+      error: err => {
+        this.waitingListLoading = false;
+        this.bookingError = err?.error?.message || 'Impossible de rejoindre la liste d’attente.';
+        this.cdr.detectChanges();
+        setTimeout(() => { this.bookingError = ''; this.cdr.detectChanges(); }, 4000);
+      }
+    });
+  }
+
+  acceptWaitingOffer(entry: WaitingListEntry): void {
+    this.vetService.acceptWaitingListOffer(entry.id).subscribe({
+      next: () => {
+        this.waitingListSuccess = 'Créneau accepté et rendez-vous confirmé !';
+        this.loadOwnerActivity();
+        if (this.selectedVet) this.loadSlots(this.selectedVet.id, true);
+        this.cdr.detectChanges();
+        setTimeout(() => { this.waitingListSuccess = ''; this.cdr.detectChanges(); }, 4000);
+      },
+      error: err => {
+        this.bookingError = err?.error?.message || 'Offre expirée ou indisponible.';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  cancelWaitingEntry(entry: WaitingListEntry): void {
+    this.vetService.cancelWaitingListEntry(entry.id).subscribe({
+      next: () => {
+        this.loadOwnerActivity();
+        this.cdr.detectChanges();
+      },
+      error: err => {
+        this.bookingError = err?.error?.message || 'Erreur lors de l’annulation.';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  openModifyAppt(appt: AppointmentResponse): void {
+    this.editingAppt = appt;
+    this.modifyDate = (appt.slotStartTime || '').slice(0, 10) || this.formatDateForApi(new Date());
+    this.modifySlotId = null;
+    this.modifyNotes = appt.notes || '';
+    this.loadModifyApptSlots();
+  }
+
+  loadModifyApptSlots(): void {
+    if (!this.editingAppt || !this.modifyDate) return;
+    const currentSlotId = this.editingAppt.slotId;
+    this.vetService.getAvailableSlots(this.editingAppt.vetId, this.modifyDate).subscribe({
+      next: slots => {
+        this.modifySlots = (slots || []).filter(s => s.id !== currentSlotId && s.status === 'AVAILABLE');
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.modifySlots = [];
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  saveModifiedAppt(): void {
+    if (!this.editingAppt || this.modifySaving) return;
+    this.modifySaving = true;
+    const payload: { newSlotId?: number; notes?: string } = { notes: this.modifyNotes };
+    if (this.modifySlotId != null) payload.newSlotId = this.modifySlotId;
+    this.vetService.modifyAppointment(this.editingAppt.id, payload).subscribe({
+      next: () => {
+        this.modifySaving = false;
+        this.editingAppt = null;
+        this.waitingListSuccess = 'Rendez-vous modifié avec succès !';
+        this.loadOwnerActivity();
+        if (this.selectedVet) this.loadSlots(this.selectedVet.id, true);
+        this.cdr.detectChanges();
+        setTimeout(() => { this.waitingListSuccess = ''; this.cdr.detectChanges(); }, 4000);
+      },
+      error: err => {
+        this.modifySaving = false;
+        this.bookingError = err?.error?.message || 'Impossible de modifier ce rendez-vous.';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  cancelOwnerAppt(appt: AppointmentResponse): void {
+    this.vetService.cancelAppointment(appt.id).subscribe({
+      next: () => {
+        this.waitingListSuccess = 'Rendez-vous annulé et créneau libéré.';
+        this.loadOwnerActivity();
+        if (this.selectedVet) this.loadSlots(this.selectedVet.id, true);
+        this.cdr.detectChanges();
+        setTimeout(() => { this.waitingListSuccess = ''; this.cdr.detectChanges(); }, 4000);
+      },
+      error: err => {
+        this.bookingError = err?.error?.message || 'Impossible d’annuler ce rendez-vous.';
+        this.cdr.detectChanges();
       }
     });
   }
@@ -450,19 +643,51 @@ selectDay(day: CalendarDay): void {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
+  hasAvailableToday(v: Vet): boolean {
+    if (v.hasBookingProfile === false) return false;
+    const allSlots = this.vetAllSlots.get(v.id);
+    if (!allSlots) return false;
+    const todayStr = this.formatDateForApi(new Date());
+    const now = Date.now();
+    return allSlots.some(s => s.status === 'AVAILABLE' && (s.startTime || '').startsWith(todayStr) && new Date(s.startTime).getTime() >= now);
+  }
+
   getAvailabilityLabel(v: Vet): string {
-    if (v.availability === 'today')    return 'Disponible aujourd\'hui';
-    if (v.availability === 'tomorrow') return 'Disponible demain';
-    return 'Disponible dans 2 jours';
+    if (v.hasBookingProfile === false) return 'Agenda non configuré';
+    const allSlots = this.vetAllSlots.get(v.id);
+    if (!allSlots) return 'Vérification des créneaux…';
+
+    const now = new Date();
+    const todayStr = this.formatDateForApi(now);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const tomorrowStr = this.formatDateForApi(tomorrow);
+
+    const available = allSlots.filter(s => s.status === 'AVAILABLE' && new Date(s.startTime).getTime() >= now.getTime());
+    if (available.some(s => (s.startTime || '').startsWith(todayStr))) return 'Disponible aujourd\'hui';
+    if (available.some(s => (s.startTime || '').startsWith(tomorrowStr))) return 'Disponible demain';
+    if (available.length > 0) return `${available.length} créneau(x) disponible(s)`;
+    return 'Aucun créneau disponible';
   }
 
   getAvailabilityClass(v: Vet): string {
-    if (v.availability === 'today')    return 'avail-today';
-    if (v.availability === 'tomorrow') return 'avail-tomorrow';
-    return 'avail-later';
+    if (v.hasBookingProfile === false) return 'avail-unconfigured';
+    const allSlots = this.vetAllSlots.get(v.id);
+    if (!allSlots) return 'avail-later';
+
+    const now = new Date();
+    const todayStr = this.formatDateForApi(now);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const tomorrowStr = this.formatDateForApi(tomorrow);
+
+    const available = allSlots.filter(s => s.status === 'AVAILABLE' && new Date(s.startTime).getTime() >= now.getTime());
+    if (available.some(s => (s.startTime || '').startsWith(todayStr))) return 'avail-today';
+    if (available.some(s => (s.startTime || '').startsWith(tomorrowStr))) return 'avail-tomorrow';
+    if (available.length > 0) return 'avail-later';
+    return 'avail-unconfigured';
   }
 
-  getSpecialtyLabel(type: ConsultationType): string {
+  getSpecialtyLabel(type?: ConsultationType | null): string {
+    if (!type) return 'Profil vétérinaire (agenda non activé)';
     const map: Record<ConsultationType, string> = {
       GENERAL: 'Vétérinaire généraliste', SURGERY: 'Chirurgien vétérinaire',
       DERMATOLOGY: 'Dermatologue',    CARDIOLOGY: 'Cardiologue',
@@ -470,10 +695,6 @@ selectDay(day: CalendarDay): void {
       DENTISTRY: 'Dentiste',            EMERGENCY: 'Vétérinaire urgentiste'
     };
     return map[type] ?? type;
-  }
-
-  getStars(rating: number = 0): string[] {
-    return Array(5).fill('').map((_, i) => i < Math.round(rating) ? '★' : '☆');
   }
 
   scrollToBooking(): void {

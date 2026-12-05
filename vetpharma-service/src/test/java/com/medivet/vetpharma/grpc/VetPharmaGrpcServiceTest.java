@@ -147,7 +147,7 @@ class VetPharmaGrpcServiceTest {
         @Test
         @DisplayName("CreerProduit – crée et retourne le nouveau produit")
         void creerProduit_ok() {
-            when(produitService.creer("Vaccin Rage", "Antirabique", "Vaccin", "dose"))
+            when(produitService.creer("Vaccin Rage", "Antirabique", "Vaccin", "dose", null))
                     .thenReturn(new Produit("Vaccin Rage", "Antirabique", "Vaccin", "dose"));
 
             ProduitResponse resp = stub.creerProduit(
@@ -163,7 +163,7 @@ class VetPharmaGrpcServiceTest {
         @Test
         @DisplayName("CreerProduit – INVALID_ARGUMENT si nom vide")
         void creerProduit_nom_vide_leve_invalid_argument() {
-            when(produitService.creer("", "desc", "cat", "mg"))
+            when(produitService.creer("", "desc", "cat", "mg", null))
                     .thenThrow(new IllegalArgumentException("Le nom du produit est obligatoire."));
 
             assertThatThrownBy(() ->
@@ -178,7 +178,7 @@ class VetPharmaGrpcServiceTest {
         @DisplayName("ModifierProduit – met à jour et retourne le produit modifié")
         void modifierProduit_ok() {
             Produit modifie = new Produit("Amoxicilline 1g", "Antibiotique fort", "Antibiotique", "comprimé");
-            when(produitService.modifier(1L, "Amoxicilline 1g", "Antibiotique fort", "Antibiotique", "comprimé"))
+            when(produitService.modifier(1L, "Amoxicilline 1g", "Antibiotique fort", "Antibiotique", "comprimé", null))
                     .thenReturn(modifie);
 
             ProduitResponse resp = stub.modifierProduit(
@@ -194,7 +194,7 @@ class VetPharmaGrpcServiceTest {
         @Test
         @DisplayName("ModifierProduit – NOT_FOUND si produit inexistant")
         void modifierProduit_inexistant_leve_not_found() {
-            when(produitService.modifier(eq(99L), any(), any(), any(), any()))
+            when(produitService.modifier(eq(99L), any(), any(), any(), any(), any()))
                     .thenThrow(new ResourceNotFoundException("Produit introuvable : id=99"));
 
             assertThatThrownBy(() ->
@@ -435,7 +435,7 @@ class VetPharmaGrpcServiceTest {
         void creerReservation_ok() {
             String key = UUID.randomUUID().toString();
             Reservation r = new Reservation(key, produit, pharmacie, 3, "user-42");
-            when(reservationService.creer(key, 1L, 1L, 3, "user-42")).thenReturn(r);
+            when(reservationService.creer(key, 1L, 1L, 3, "user-42", null)).thenReturn(r);
 
             ReservationResponse resp = stub.creerReservation(
                     CreerReservationRequest.newBuilder()
@@ -456,7 +456,7 @@ class VetPharmaGrpcServiceTest {
             Reservation existante = new Reservation(key, produit, pharmacie, 3, "user-42");
 
             // Deux appels avec la même clé retournent le même objet
-            when(reservationService.creer(key, 1L, 1L, 3, "user-42")).thenReturn(existante);
+            when(reservationService.creer(key, 1L, 1L, 3, "user-42", null)).thenReturn(existante);
 
             ReservationResponse r1 = stub.creerReservation(
                     CreerReservationRequest.newBuilder()
@@ -472,14 +472,14 @@ class VetPharmaGrpcServiceTest {
             assertThat(r1.getIdempotencyKey()).isEqualTo(r2.getIdempotencyKey());
             assertThat(r1.getStatut()).isEqualTo(r2.getStatut());
             // Le service n'est appelé que 2 fois (pas de doublon côté stock)
-            verify(reservationService, times(2)).creer(eq(key), any(), any(), anyInt(), any());
+            verify(reservationService, times(2)).creer(eq(key), any(), any(), anyInt(), any(), any());
         }
 
         @Test
         @DisplayName("CreerReservation – FAILED_PRECONDITION si stock insuffisant")
         void creerReservation_stock_insuffisant() {
             String key = UUID.randomUUID().toString();
-            when(reservationService.creer(key, 1L, 1L, 999, "user-42"))
+            when(reservationService.creer(key, 1L, 1L, 999, "user-42", null))
                     .thenThrow(new StockIndisponibleException("Stock insuffisant : demandé=999"));
 
             assertThatThrownBy(() ->

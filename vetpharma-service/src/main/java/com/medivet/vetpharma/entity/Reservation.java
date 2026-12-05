@@ -33,6 +33,10 @@ public class Reservation {
     @Column(nullable = false, length = 100)
     private String patientId;
 
+    /** Animal concerné par la réservation — optionnel (Flyway V3). */
+    @Column(name = "animal_id", length = 100)
+    private String animalId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private StatutReservation statut;
@@ -50,11 +54,21 @@ public class Reservation {
                        Pharmacie pharmacie,
                        int quantite,
                        String patientId) {
+        this(idempotencyKey, produit, pharmacie, quantite, patientId, null);
+    }
+
+    public Reservation(String idempotencyKey,
+                       Produit produit,
+                       Pharmacie pharmacie,
+                       int quantite,
+                       String patientId,
+                       String animalId) {
         this.idempotencyKey = idempotencyKey;
         this.produit        = produit;
         this.pharmacie      = pharmacie;
         this.quantite       = quantite;
         this.patientId      = patientId;
+        this.animalId       = animalId;
         this.statut         = StatutReservation.EN_ATTENTE;
         this.createdAt      = LocalDateTime.now();
         this.expirationAt   = this.createdAt.plusMinutes(TTL_MINUTES);
@@ -64,6 +78,10 @@ public class Reservation {
 
     public void confirmer() {
         this.statut = StatutReservation.CONFIRMEE;
+    }
+
+    public void refuser() {
+        this.statut = StatutReservation.REFUSEE;
     }
 
     public void annuler() {
@@ -85,6 +103,7 @@ public class Reservation {
     public Pharmacie         getPharmacie()      { return pharmacie; }
     public int               getQuantite()       { return quantite; }
     public String            getPatientId()      { return patientId; }
+    public String            getAnimalId()       { return animalId; }
     public StatutReservation getStatut()         { return statut; }
     public LocalDateTime     getCreatedAt()      { return createdAt; }
     public LocalDateTime     getExpirationAt()   { return expirationAt; }

@@ -2,8 +2,9 @@ import { Component, inject, signal, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { AuthService, AppNotification } from '../../../services/auth.service';
+import { AuthService } from '../../../services/auth.service';
 import { SearchService } from '../../../services/search.service';
+import { AppNotification } from '../../../models/user.model';
 
 @Component({
   selector: 'app-header',
@@ -33,62 +34,57 @@ import { SearchService } from '../../../services/search.service';
 
       <!-- Right Actions: Notifications + User Profile Pill -->
       <div class="top-header-right">
-        <!-- Notification Bell with Dropdown -->
+        <!-- Notifications Bell & Dropdown -->
         <div class="notifications-container" (click)="$event.stopPropagation()">
-          <button 
-            type="button" 
-            class="btn-notif-bell" 
-            (click)="toggleNotifications()" 
+          <button
+            type="button"
+            class="btn-notif-bell"
             [class.active]="isNotificationsOpen()"
-            title="Notifications"
+            (click)="toggleNotifications()"
+            [attr.aria-label]="'Notifications (' + unreadCount() + ' non lues)'"
           >
             <svg class="bell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
               <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
             </svg>
             @if (unreadCount() > 0) {
-              <span class="bell-badge">{{ unreadCount() }}</span>
+              <span class="bell-badge">{{ unreadCount() > 9 ? '9+' : unreadCount() }}</span>
             }
           </button>
 
-          <!-- Notifications Dropdown Menu -->
           @if (isNotificationsOpen()) {
             <div class="notifications-dropdown-menu">
               <div class="notif-dropdown-header">
                 <div class="header-left">
                   <span class="header-title">Notifications</span>
                   @if (unreadCount() > 0) {
-                    <span class="unread-pill">{{ unreadCount() }} nouvelle{{ unreadCount() > 1 ? 's' : '' }}</span>
+                    <span class="unread-pill">{{ unreadCount() }} non lue{{ unreadCount() > 1 ? 's' : '' }}</span>
                   }
                 </div>
                 @if (unreadCount() > 0) {
-                  <button type="button" class="btn-mark-all-read" (click)="markAllAsRead()">
-                    Tout marquer comme lu
-                  </button>
+                  <button type="button" class="btn-mark-all-read" (click)="markAllRead()">Tout marquer comme lu</button>
                 }
               </div>
 
               <div class="notif-list">
                 @if (notifications().length === 0) {
                   <div class="notif-empty">
-                    <span class="empty-icon">🐾</span>
+                    <span class="empty-icon">🔔</span>
                     <p class="empty-text">Aucune notification pour le moment</p>
                   </div>
                 } @else {
-                  @for (n of notifications(); track n.id) {
-                    <div class="notif-item" [class.unread]="!n.lu" (click)="markAsRead(n)">
-                      <div class="notif-icon-wrap" [ngClass]="getNotifIconClass(n.type)">
-                        <span>{{ getNotifIcon(n.type) }}</span>
-                      </div>
+                  @for (notif of notifications(); track notif.id) {
+                    <div class="notif-item" [class.unread]="!notif.lu" (click)="openNotification(notif)">
+                      <div class="notif-icon-wrap" [ngClass]="getNotifIconClass(notif.type)">{{ getNotifIcon(notif.type) }}</div>
                       <div class="notif-content">
                         <div class="notif-title-row">
-                          <span class="notif-item-title">{{ n.titre }}</span>
-                          @if (!n.lu) {
-                            <span class="unread-dot" title="Non lu"></span>
+                          <span class="notif-item-title">{{ notif.titre }}</span>
+                          @if (!notif.lu) {
+                            <span class="unread-dot"></span>
                           }
                         </div>
-                        <p class="notif-item-message">{{ n.message }}</p>
-                        <span class="notif-item-date">{{ formatNotifDate(n.dateCreation) }}</span>
+                        <p class="notif-item-message">{{ notif.message }}</p>
+                        <span class="notif-item-date">{{ formatNotifDate(notif.dateCreation) }}</span>
                       </div>
                     </div>
                   }
@@ -96,7 +92,7 @@ import { SearchService } from '../../../services/search.service';
               </div>
 
               <div class="notif-dropdown-footer">
-                <span>MediVet Connect • Alertes en temps réel</span>
+                <span>Vos notifications personnelles</span>
               </div>
             </div>
           }
@@ -638,13 +634,70 @@ export class HeaderComponent {
   }
 
   toggleDropdown(): void {
-    this.isNotificationsOpen.set(false);
     this.isDropdownOpen.update(v => !v);
+    this.isNotificationsOpen.set(false);
   }
 
   toggleNotifications(): void {
+    const opening = !this.isNotificationsOpen();
+    this.isNotificationsOpen.set(opening);
     this.isDropdownOpen.set(false);
-    this.isNotificationsOpen.update(v => !v);
+    if (opening) {
+      // Rafraîchit la liste à l'ouverture pour voir les notifications reçues récemment.
+      this.authService.loadNotifications();
+    }
+  }
+
+  openNotification(notif: AppNotification): void {
+    if (!notif.lu) {
+      this.authService.markNotificationAsRead(notif.id);
+    }
+    // Redirige l'utilisateur vers l'événement qui a déclenché la notification
+    // (ex. un rappel de vaccination ouvre la page des vaccinations de l'animal).
+    const target = this.resolveNotificationTarget(notif);
+    if (target) {
+      this.isNotificationsOpen.set(false);
+      this.router.navigateByUrl(target);
+    }
+  }
+
+  /**
+   * Associe une notification à la page de l'événement correspondant,
+   * selon son type métier et le rôle de l'utilisateur connecté.
+   */
+  private resolveNotificationTarget(notif: AppNotification): string | null {
+    const type = (notif.type || '').toUpperCase();
+    const role = this.authService.userRole();
+    const isVet = role === 'VETERINAIRE';
+    const isAdmin = role === 'ADMINISTRATEUR';
+    const isPharmacien = role === 'PHARMACIE';
+
+    if (type.startsWith('VACCINATION')) {
+      return isVet ? '/vet-patients' : '/pets?view=vaccinations';
+    }
+    if (type === 'RENDEZ_VOUS' || type.startsWith('APPOINTMENT') || type === 'WAITING_LIST_OFFER') {
+      return isVet ? '/vet-schedule' : '/pets?view=consultations';
+    }
+    if (type.startsWith('ADOPTION') || type.startsWith('CANDIDATURE')) {
+      return isAdmin ? '/admin/dashboard' : '/adoptanimal';
+    }
+    if (type.startsWith('MISSION')) {
+      return '/rescuecoordination';
+    }
+    if (type.startsWith('SAUVETAGE')) {
+      return '/helpanimal';
+    }
+    if (type.startsWith('PHARMACIE')) {
+      return isPharmacien ? '/vetpharma/stocks' : '/vetpharma';
+    }
+    if (type.startsWith('ADMIN')) {
+      return isAdmin ? '/admin/dashboard' : '/profile';
+    }
+    return null;
+  }
+
+  markAllRead(): void {
+    this.authService.markAllNotificationsAsRead();
   }
 
   @HostListener('document:click')
@@ -653,19 +706,8 @@ export class HeaderComponent {
     this.isNotificationsOpen.set(false);
   }
 
-  markAsRead(notif: AppNotification): void {
-    if (!notif.lu) {
-      this.authService.markNotificationAsRead(notif.id);
-    }
-  }
-
-  markAllAsRead(): void {
-    this.authService.markAllNotificationsAsRead();
-  }
-
   goToProfile(): void {
     this.isDropdownOpen.set(false);
-    this.isNotificationsOpen.set(false);
     this.router.navigate(['/profile']);
   }
 
@@ -688,7 +730,6 @@ export class HeaderComponent {
 
   logout(): void {
     this.isDropdownOpen.set(false);
-    this.isNotificationsOpen.set(false);
     this.authService.logout();
     this.router.navigate(['/login']);
   }

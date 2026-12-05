@@ -44,14 +44,15 @@ public class AuthController {
     }
 
     // ================================================================
-    // US01 - Inscription professionnelle pour les Vétérinaires (avec diplôme)
-    // POST /api/auth/inscription-pro (multipart/form-data)
+    // Inscription professionnelle vétérinaire/pharmacie (multipart/form-data)
+    // POST /api/v1/auth/inscription-pro
     // ================================================================
     @PostMapping(value = "/inscription-pro", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "Inscription professionnelle Vétérinaire avec diplôme (US01)", description = "Téléversement du diplôme officiel pour vérification")
+    @Operation(summary = "Inscription professionnelle (vétérinaire ou pharmacie)",
+            description = "Enregistre le rôle demandé et le justificatif en attente de validation administrative.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Inscription réussie en attente de validation admin"),
-            @ApiResponse(responseCode = "400", description = "Diplôme manquant ou formulaire invalide"),
+            @ApiResponse(responseCode = "400", description = "Justificatif manquant ou formulaire invalide"),
             @ApiResponse(responseCode = "409", description = "Email déjà existant")
     })
     public ResponseEntity<String> inscriptionProfessionnelle(
@@ -60,10 +61,16 @@ public class AuthController {
             @RequestParam("email") String email,
             @RequestParam("motDePasse") String motDePasse,
             @RequestParam("telephone") String telephone,
-            @RequestParam("diplome") MultipartFile diplome) {
-        userService.inscrireProfessionnel(nom, prenom, email, motDePasse, telephone, diplome);
+            @RequestParam(value = "adresse", required = false) String adresse,
+            @RequestParam(value = "roleDemande", required = false) String roleDemande,
+            @RequestParam(value = "justificatif", required = false) MultipartFile justificatif,
+            @RequestParam(value = "diplome", required = false) MultipartFile diplome) {
+        String requestedRole = roleDemande == null || roleDemande.isBlank() ? "VETERINAIRE" : roleDemande;
+        MultipartFile document = justificatif != null ? justificatif : diplome;
+        userService.inscrireProfessionnel(
+                nom, prenom, email, motDePasse, telephone, adresse, requestedRole, document);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body("Inscription professionnelle réussie ! Votre compte a été créé en attente de vérification de votre diplôme par un administrateur.");
+                .body("Votre demande professionnelle a été enregistrée. Le compte restera en attente de validation administrative.");
     }
 
     // ================================================================

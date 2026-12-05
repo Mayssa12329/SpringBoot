@@ -22,4 +22,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     @Query("SELECT r FROM Reservation r JOIN FETCH r.produit JOIN FETCH r.pharmacie ORDER BY r.createdAt DESC")
     List<Reservation> findAllWithDetails();
+
+    @Query("SELECT r FROM Reservation r JOIN FETCH r.produit JOIN FETCH r.pharmacie " +
+           "WHERE r.patientId IN :patientIds ORDER BY r.createdAt DESC")
+    List<Reservation> findByPatientIdsWithDetails(@Param("patientIds") List<String> patientIds);
 }

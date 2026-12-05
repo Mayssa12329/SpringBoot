@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,6 +29,9 @@ import java.util.UUID;
  * GET  /api/v1/produits/catalogue    → liste les stocks enrichis (produit + pharmacie + quantité)
  * GET  /api/v1/produits/pharmacies   → liste toutes les pharmacies
  * POST /api/v1/produits/reservations → crée une réservation (TTL 15 min)
+ * PATCH /api/v1/produits/reservations/{id}/confirm → confirme (pharmacie)
+ * PATCH /api/v1/produits/reservations/{id}/refuse  → refuse (pharmacie, restitue le stock)
+ * PATCH /api/v1/produits/reservations/{id}/cancel  → annule (propriétaire, restitue le stock)
  */
 @RestController
 @RequestMapping("/api/v1/produits")
@@ -62,6 +66,7 @@ public class ProduitRestController {
             String description,
             String categorie,
             String unite,
+            BigDecimal prix,
             Long pharmacieId,
             String pharmacieNom,
             String pharmacieAdresse,
@@ -76,7 +81,8 @@ public class ProduitRestController {
             Long produitId,
             Long pharmacieId,
             Integer quantite,
-            String patientId
+            String patientId,
+            String animalId
     ) {}
 
     public record ReservationItemDto(
@@ -85,10 +91,12 @@ public class ProduitRestController {
             String produitNom,
             String produitCategorie,
             String produitUnite,
+            BigDecimal prixUnitaire,
             Long pharmacieId,
             String pharmacieNom,
             int quantite,
             String patientId,
+            String animalId,
             String statut,
             String createdAt,
             String expirationAt
@@ -132,6 +140,7 @@ public class ProduitRestController {
                         s.getProduit().getDescription(),
                         s.getProduit().getCategorie(),
                         s.getProduit().getUnite(),
+                        s.getProduit().getPrix(),
                         s.getPharmacie().getPharmacieId(),
                         s.getPharmacie().getNom(),
                         s.getPharmacie().getAdresse(),
@@ -144,6 +153,13 @@ public class ProduitRestController {
         return ResponseEntity.ok(items);
     }
 
+    public record CreatePharmacieRequest(
+            String nom,
+            String adresse,
+            String ville,
+            String telephone
+    ) {}
+
     @GetMapping("/pharmacies")
     public ResponseEntity<List<PharmacieDto>> getPharmacies(
             @RequestParam(required = false) String ville) {
@@ -154,6 +170,17 @@ public class ProduitRestController {
                 .map(PharmacieDto::from)
                 .toList();
         return ResponseEntity.ok(pharmacies);
+    }
+
+    @PostMapping("/pharmacies")
+    public ResponseEntity<PharmacieDto> createPharmacie(@RequestBody CreatePharmacieRequest req) {
+        Pharmacie created = pharmacieService.creer(
+                req.nom(),
+                req.adresse(),
+                req.ville(),
+                req.telephone()
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(PharmacieDto.from(created));
     }
 
     @PostMapping("/reservations")
@@ -169,14 +196,26 @@ public class ProduitRestController {
                 req.produitId(),
                 req.pharmacieId(),
                 qte,
-                patientId
+                patientId,
+                req.animalId()
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(ReservationDto.from(created));
     }
 
     @GetMapping("/reservations")
-    public ResponseEntity<List<ReservationItemDto>> listReservations() {
-        List<ReservationItemDto> items = reservationRepository.findAllWithDetails()
+    public ResponseEntity<List<ReservationItemDto>> listReservations(
+            @RequestParam(required = false) String patientId) {
+        List<Reservation> source;
+        if (patientId != null && !patientId.isBlank()) {
+            List<String> keys = java.util.Arrays.stream(patientId.split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+            source = keys.isEmpty() ? List.of() : reservationRepository.findByPatientIdsWithDetails(keys);
+        } else {
+            source = reservationRepository.findAllWithDetails();
+        }
+        List<ReservationItemDto> items = source
                 .stream()
                 .map(r -> new ReservationItemDto(
                         r.getReservationId(),
@@ -184,10 +223,12 @@ public class ProduitRestController {
                         r.getProduit().getNom(),
                         r.getProduit().getCategorie(),
                         r.getProduit().getUnite(),
+                        r.getProduit().getPrix(),
                         r.getPharmacie().getPharmacieId(),
                         r.getPharmacie().getNom(),
                         r.getQuantite(),
                         r.getPatientId(),
+                        r.getAnimalId(),
                         r.getStatut().name(),
                         r.getCreatedAt().toString(),
                         r.getExpirationAt().toString()
@@ -199,6 +240,11 @@ public class ProduitRestController {
     @PatchMapping("/reservations/{id}/confirm")
     public ResponseEntity<ReservationDto> confirmReservation(@PathVariable Long id) {
         return ResponseEntity.ok(ReservationDto.from(reservationService.confirmer(id)));
+    }
+
+    @PatchMapping("/reservations/{id}/refuse")
+    public ResponseEntity<ReservationDto> refuseReservation(@PathVariable Long id) {
+        return ResponseEntity.ok(ReservationDto.from(reservationService.refuser(id)));
     }
 
     @PatchMapping("/reservations/{id}/cancel")
@@ -213,6 +259,7 @@ public class ProduitRestController {
             String description,
             String categorie,
             String unite,
+            BigDecimal prix,
             Long pharmacieId,
             Integer quantiteDispo
     ) {}
@@ -256,6 +303,7 @@ public class ProduitRestController {
                 updated.getProduit().getDescription(),
                 updated.getProduit().getCategorie(),
                 updated.getProduit().getUnite(),
+                updated.getProduit().getPrix(),
                 updated.getPharmacie().getPharmacieId(),
                 updated.getPharmacie().getNom(),
                 updated.getPharmacie().getAdresse(),
@@ -272,7 +320,8 @@ public class ProduitRestController {
                 req.nom(),
                 req.description(),
                 req.categorie(),
-                req.unite()
+                req.unite(),
+                req.prix()
         );
         Pharmacie pharmacie = (req.pharmacieId() != null)
                 ? pharmacieService.obtenirParId(req.pharmacieId())
@@ -288,6 +337,7 @@ public class ProduitRestController {
                 produit.getDescription(),
                 produit.getCategorie(),
                 produit.getUnite(),
+                produit.getPrix(),
                 pharmacie.getPharmacieId(),
                 pharmacie.getNom(),
                 pharmacie.getAdresse(),

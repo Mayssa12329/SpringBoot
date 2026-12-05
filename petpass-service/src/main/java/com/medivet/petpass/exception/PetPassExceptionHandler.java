@@ -4,8 +4,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -38,6 +40,21 @@ public class PetPassExceptionHandler {
         return buildResponse(HttpStatus.CONFLICT, ex.getMessage(), request.getRequestURI(), null);
     }
 
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrity(
+            DataIntegrityViolationException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.CONFLICT,
+                "Conflit de données : ce numéro de puce ou cette ressource existe déjà.",
+                request.getRequestURI(), null);
+    }
+
+    // ── 400 - Requête SOAP invalide (XSD / contrat VetInterop) ───────────────
+    @ExceptionHandler(RequeteSoapInvalideException.class)
+    public ResponseEntity<ErrorResponse> handleSoapInvalid(
+            RequeteSoapInvalideException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request.getRequestURI(), null);
+    }
+
     // ── 400 - Validation Bean Validation (@Valid) ───────────────────────────
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(
@@ -47,6 +64,20 @@ public class PetPassExceptionHandler {
             fieldErrors.put(fe.getField(), fe.getDefaultMessage());
         }
         return buildResponse(HttpStatus.BAD_REQUEST, "Validation des données échouée", request.getRequestURI(), fieldErrors);
+    }
+
+    // ── 403 - Accès vétérinaire refusé / expiré / lecture seule ──────────────
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(
+            AccessDeniedException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.FORBIDDEN, ex.getMessage(), request.getRequestURI(), null);
+    }
+
+    // ── 400 - Argument métier invalide ──────────────────────────────────────
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalArg(
+            IllegalArgumentException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request.getRequestURI(), null);
     }
 
     // ── 500 - Erreur inattendue ──────────────────────────────────────────────

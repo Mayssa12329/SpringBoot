@@ -2,9 +2,10 @@ import { Component, computed, inject, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PetPassService } from '../../services/petpass.service';
+import { AuthService } from '../../services/auth.service';
 import { SearchService } from '../../services/search.service';
 import { Animal } from '../../models/animal.model';
-import { Vaccination } from '../../models/medical-record.model';
+import { Vaccination, AddVaccinationRequest } from '../../models/medical-record.model';
 
 export interface DisplayVaccination {
   id: number;
@@ -16,6 +17,8 @@ export interface DisplayVaccination {
   iconType: 'shield' | 'syringe';
   batchNumber?: string;
   veterinarianName?: string;
+  isoDateAdministered?: string;
+  isoNextDueDate?: string;
 }
 
 @Component({
@@ -171,7 +174,7 @@ export interface DisplayVaccination {
                       class="gender-icon-img" 
                     />
                   </div>
-                  <p class="pet-breed">{{ pet.breed || (pet.species === 'CHIEN' ? 'Golden Retriever' : 'Chat Européen') }}</p>
+                  <p class="pet-breed">{{ pet.breed || '—' }}</p>
                 </div>
 
                 <button type="button" class="btn-voir-profil" (click)="onOpenCarnet(pet)">
@@ -194,11 +197,22 @@ export interface DisplayVaccination {
                     <span class="header-title">Vaccinations ({{ getVaccinationsForPet(pet).length }})</span>
                   </div>
 
-                  <button type="button" class="btn-collapse" [class.rotated]="isCollapsed(pet.id)">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                      <polyline points="18 15 12 9 6 15"></polyline>
-                    </svg>
-                  </button>
+                  <div class="header-right">
+                    @if (canManageVaccinations(pet)) {
+                      <button type="button" class="btn-add-vaccine" (click)="$event.stopPropagation(); openAddVaccine(pet)" title="Ajouter un vaccin">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">
+                          <line x1="12" y1="5" x2="12" y2="19"></line>
+                          <line x1="5" y1="12" x2="19" y2="12"></line>
+                        </svg>
+                        <span>Ajouter</span>
+                      </button>
+                    }
+                    <button type="button" class="btn-collapse" [class.rotated]="isCollapsed(pet.id)">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <polyline points="18 15 12 9 6 15"></polyline>
+                      </svg>
+                    </button>
+                  </div>
                 </div>
 
                 <!-- Table Content -->
@@ -260,6 +274,21 @@ export interface DisplayVaccination {
                                 </svg>
                                 <span>Voir</span>
                               </button>
+                              @if (canManageVaccinations(pet)) {
+                                <button type="button" class="btn-action-edit" (click)="openEditVaccine(pet, vac)" title="Modifier">
+                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                    <path d="M12 20h9"></path>
+                                    <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+                                  </svg>
+                                </button>
+                                <button type="button" class="btn-action-delete" (click)="deleteVaccine(pet, vac)" title="Supprimer">
+                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                    <polyline points="3 6 5 6 21 6"></polyline>
+                                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                                    <path d="M10 11v6M14 11v6"></path>
+                                  </svg>
+                                </button>
+                              }
                             </td>
                           </tr>
                         }
@@ -338,11 +367,11 @@ export interface DisplayVaccination {
               </div>
               <div class="detail-row">
                 <span class="detail-label">Numéro de lot :</span>
-                <span class="detail-value">{{ selectedDetailVaccine.vac.batchNumber || 'VAC-2025-0982' }}</span>
+                <span class="detail-value">{{ selectedDetailVaccine.vac.batchNumber || '—' }}</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">Vétérinaire praticien :</span>
-                <span class="detail-value">{{ selectedDetailVaccine.vac.veterinarianName || 'Dr. Thomas Laurent (Clinique MediVet)' }}</span>
+                <span class="detail-value">{{ selectedDetailVaccine.vac.veterinarianName || '—' }}</span>
               </div>
             </div>
 
@@ -352,6 +381,57 @@ export interface DisplayVaccination {
               </button>
               <button type="button" class="btn-modal-close" (click)="closeVaccineDetail()">
                 Fermer
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- 6. MODAL: AJOUT / MODIFICATION D'UN VACCIN -->
+      @if (showVaccineForm()) {
+        <div class="modal-backdrop" (click)="closeVaccineForm()">
+          <div class="modal-card" (click)="$event.stopPropagation()">
+            <div class="modal-header">
+              <div class="modal-title-wrap">
+                <span class="modal-vac-icon">💉</span>
+                <div>
+                  <h3 class="modal-title">{{ vaccineFormEditingId != null ? 'Modifier la vaccination' : 'Ajouter une vaccination' }}</h3>
+                  <p class="modal-sub">Animal : <strong>{{ vaccineFormPet?.name }}</strong></p>
+                </div>
+              </div>
+              <button type="button" class="btn-close-modal" (click)="closeVaccineForm()">✕</button>
+            </div>
+
+            <div class="modal-body form-body">
+              @if (vaccineFormError) {
+                <div class="form-error">{{ vaccineFormError }}</div>
+              }
+
+              <label class="form-field">
+                <span class="form-label">Nom du vaccin *</span>
+                <input type="text" class="form-input" name="vaccineName" [(ngModel)]="vaccineForm.vaccineName" maxlength="150" placeholder="Ex. Rage, Typhus…" />
+              </label>
+
+              <label class="form-field">
+                <span class="form-label">Date d'administration *</span>
+                <input type="date" class="form-input" name="injectionDate" [(ngModel)]="vaccineForm.injectionDate" />
+              </label>
+
+              <label class="form-field">
+                <span class="form-label">Prochaine dose (rappel)</span>
+                <input type="date" class="form-input" name="nextDueDate" [(ngModel)]="vaccineForm.nextDueDate" />
+              </label>
+
+              <label class="form-field">
+                <span class="form-label">Numéro de lot</span>
+                <input type="text" class="form-input" name="batchNumber" [(ngModel)]="vaccineForm.batchNumber" maxlength="50" placeholder="Facultatif" />
+              </label>
+            </div>
+
+            <div class="modal-footer">
+              <button type="button" class="btn-modal-close" (click)="closeVaccineForm()" [disabled]="savingVaccine">Annuler</button>
+              <button type="button" class="btn-modal-carnet" (click)="saveVaccineForm()" [disabled]="savingVaccine">
+                {{ savingVaccine ? 'Enregistrement…' : 'Enregistrer' }}
               </button>
             </div>
           </div>
@@ -707,6 +787,32 @@ export interface DisplayVaccination {
         }
       }
 
+      .header-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .btn-add-vaccine {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 14px;
+        background: #059669;
+        color: #ffffff;
+        border: none;
+        border-radius: 9999px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.15s;
+
+        &:hover {
+          background: #047857;
+          transform: translateY(-1px);
+        }
+      }
+
       .btn-collapse {
         background: transparent;
         border: none;
@@ -816,6 +922,7 @@ export interface DisplayVaccination {
 
       .td-actions {
         text-align: center;
+        white-space: nowrap;
 
         .btn-action-voir {
           display: inline-flex;
@@ -836,6 +943,34 @@ export interface DisplayVaccination {
             border-color: #044e3f;
             color: #ffffff;
           }
+        }
+
+        .btn-action-edit,
+        .btn-action-delete {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          margin-left: 6px;
+          padding: 6px;
+          background: transparent;
+          border: 1px solid #cbd5e1;
+          border-radius: 9999px;
+          color: #475569;
+          cursor: pointer;
+          transition: all 0.15s;
+          vertical-align: middle;
+        }
+
+        .btn-action-edit:hover {
+          background: #ecfdf5;
+          border-color: #a7f3d0;
+          color: #059669;
+        }
+
+        .btn-action-delete:hover {
+          background: #fef2f2;
+          border-color: #fecaca;
+          color: #dc2626;
         }
       }
 
@@ -1097,11 +1232,62 @@ export interface DisplayVaccination {
         padding-bottom: 20px;
       }
     }
+
+    /* 6. FORM MODAL */
+    .form-body {
+      gap: 16px;
+    }
+
+    .form-error {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #b91c1c;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+
+      .form-label {
+        font-size: 0.85rem;
+        font-weight: 700;
+        color: #334155;
+      }
+
+      .form-input {
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1.5px solid #e2e8f0;
+        background: #f8fafc;
+        font-size: 0.9rem;
+        color: #0f172a;
+        outline: none;
+        transition: all 0.15s;
+
+        &:focus {
+          border-color: #059669;
+          background: #ffffff;
+          box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12);
+        }
+      }
+    }
+
+    .btn-modal-carnet:disabled,
+    .btn-modal-close:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
   `]
 })
 export class PetPassVaccinationsComponent {
   private readonly petPassService = inject(PetPassService);
   private readonly searchService = inject(SearchService);
+  private readonly auth = inject(AuthService);
 
   back = output<void>();
   openCarnet = output<Animal>();
@@ -1113,6 +1299,14 @@ export class PetPassVaccinationsComponent {
 
   collapsedMap = signal<Map<number, boolean>>(new Map());
   selectedDetailVaccine: { pet: Animal; vac: DisplayVaccination } | null = null;
+
+  // P05 : formulaire d'ajout / modification d'un vaccin
+  readonly showVaccineForm = signal<boolean>(false);
+  vaccineFormPet: Animal | null = null;
+  vaccineFormEditingId: number | null = null;
+  vaccineForm = { vaccineName: '', injectionDate: '', nextDueDate: '', batchNumber: '' };
+  savingVaccine = false;
+  vaccineFormError: string | null = null;
 
   // Real pets from PostgreSQL
   readonly myPets = computed<Animal[]>(() => {
@@ -1214,36 +1408,158 @@ export class PetPassVaccinationsComponent {
     this.selectedDetailVaccine = null;
   }
 
+  /**
+   * P05 : le propriétaire peut gérer les vaccins de ses propres animaux (déclaration d'un
+   * vaccin reçu à l'extérieur) ; les administrateurs peuvent tout gérer. Le vétérinaire
+   * autorisé passe par le carnet (PetPassViewComponent). Le contrôle serveur reste seul juge.
+   */
+  canManageVaccinations(pet: Animal): boolean {
+    const role = (this.auth.userRole() || '').toUpperCase();
+    if (role === 'ADMINISTRATEUR') return true;
+    const uid = this.auth.currentUser()?.id;
+    return uid != null && Number(pet.ownerId) === Number(uid);
+  }
+
+  openAddVaccine(pet: Animal): void {
+    this.vaccineFormPet = pet;
+    this.vaccineFormEditingId = null;
+    this.vaccineFormError = null;
+    this.vaccineForm = { vaccineName: '', injectionDate: this.todayIso(), nextDueDate: '', batchNumber: '' };
+    this.showVaccineForm.set(true);
+  }
+
+  openEditVaccine(pet: Animal, vac: DisplayVaccination): void {
+    this.vaccineFormPet = pet;
+    this.vaccineFormEditingId = vac.id;
+    this.vaccineFormError = null;
+    this.vaccineForm = {
+      vaccineName: vac.vaccineName,
+      injectionDate: vac.isoDateAdministered || '',
+      nextDueDate: vac.isoNextDueDate || '',
+      batchNumber: vac.batchNumber || ''
+    };
+    this.showVaccineForm.set(true);
+  }
+
+  closeVaccineForm(): void {
+    if (this.savingVaccine) return;
+    this.showVaccineForm.set(false);
+    this.vaccineFormPet = null;
+    this.vaccineFormEditingId = null;
+    this.vaccineFormError = null;
+  }
+
+  saveVaccineForm(): void {
+    const pet = this.vaccineFormPet;
+    if (!pet || this.savingVaccine) return;
+
+    const name = (this.vaccineForm.vaccineName || '').trim();
+    if (!name) {
+      this.vaccineFormError = 'Le nom du vaccin est obligatoire.';
+      return;
+    }
+    if (!this.vaccineForm.injectionDate) {
+      this.vaccineFormError = "La date d'administration est obligatoire.";
+      return;
+    }
+    if (this.vaccineForm.nextDueDate && this.vaccineForm.nextDueDate < this.vaccineForm.injectionDate) {
+      this.vaccineFormError = "La date de prochaine dose doit être postérieure ou égale à la date d'administration.";
+      return;
+    }
+
+    this.savingVaccine = true;
+    this.vaccineFormError = null;
+
+    const req: AddVaccinationRequest = {
+      vaccineName: name,
+      injectionDate: this.vaccineForm.injectionDate,
+      nextDueDate: this.vaccineForm.nextDueDate,
+      batchNumber: this.vaccineForm.batchNumber || ''
+    };
+
+    const action$ = this.vaccineFormEditingId != null
+      ? this.petPassService.updateVaccination(pet.id, this.vaccineFormEditingId, req)
+      : this.petPassService.addVaccination(pet.id, req);
+
+    action$.subscribe({
+      next: () => {
+        this.savingVaccine = false;
+        this.showVaccineForm.set(false);
+        this.vaccineFormPet = null;
+        this.vaccineFormEditingId = null;
+      },
+      error: (err) => {
+        this.savingVaccine = false;
+        this.vaccineFormError = this.extractApiError(err);
+      }
+    });
+  }
+
+  deleteVaccine(pet: Animal, vac: DisplayVaccination): void {
+    if (!confirm(`Supprimer la vaccination « ${vac.vaccineName} » ?`)) return;
+    this.petPassService.deleteVaccination(pet.id, vac.id).subscribe({
+      error: (err) => alert(this.extractApiError(err))
+    });
+  }
+
+  private todayIso(): string {
+    const d = new Date();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${month}-${day}`;
+  }
+
+  private extractApiError(err: any): string {
+    if (err?.status === 403) {
+      return "Accès refusé : vous n'êtes pas autorisé à modifier les vaccinations de cet animal.";
+    }
+    if (err?.status === 404) {
+      return 'Animal ou vaccination introuvable.';
+    }
+    const msg = err?.error?.message || err?.error?.error || err?.message;
+    return msg || 'Une erreur est survenue lors de l\'enregistrement.';
+  }
+
   getVaccinationsForPet(pet: Animal): DisplayVaccination[] {
     const realVacs = this.petPassService.allVaccinations().get(pet.id);
     let list: DisplayVaccination[] = [];
 
     if (realVacs && realVacs.length > 0) {
-      list = realVacs.map(v => ({
-        id: v.id,
-        animalId: v.animalId || pet.id,
-        vaccineName: v.vaccineName,
-        injectionDate: this.formatDate(v.dateAdministered || v.injectionDate || '2025-03-15'),
-        nextDueDate: this.formatDate(v.nextDueDate || v.nextBoosterDate || '2026-03-15'),
-        status: (v.status || 'À jour') as any,
-        iconType: (v.vaccineName.toLowerCase().includes('rage') || v.vaccineName.toLowerCase().includes('typhus')) ? 'shield' : 'syringe',
-        batchNumber: v.batchNumber || 'LOT-8472',
-        veterinarianName: v.veterinarianName || 'Vétérinaire'
-      }));
-    } else {
-      const hist = this.petPassService.allHistories().get(pet.id);
-      if (hist && hist.vaccinations && hist.vaccinations.length > 0) {
-        list = hist.vaccinations.map(v => ({
+      list = realVacs.map(v => {
+        const dueRaw = v.nextDueDate || v.nextBoosterDate || '';
+        return {
           id: v.id,
           animalId: v.animalId || pet.id,
           vaccineName: v.vaccineName,
-          injectionDate: this.formatDate(v.injectionDate || v.administeredDate || '2025-03-15'),
-          nextDueDate: this.formatDate(v.nextDueDate || v.nextBoosterDate || '2026-03-15'),
-          status: 'À jour' as const,
-          iconType: v.vaccineName.toLowerCase().includes('rage') || v.vaccineName.toLowerCase().includes('typhus') ? 'shield' : 'syringe',
-          batchNumber: v.batchNumber,
-          veterinarianName: v.veterinarianName || 'Vétérinaire'
-        }));
+          injectionDate: this.formatDate(v.dateAdministered || v.injectionDate || ''),
+          nextDueDate: this.formatDate(dueRaw),
+          status: (v.status || this.vaccinationStatus(dueRaw)) as any,
+          iconType: (v.vaccineName.toLowerCase().includes('rage') || v.vaccineName.toLowerCase().includes('typhus')) ? 'shield' : 'syringe',
+          batchNumber: v.batchNumber || '',
+          veterinarianName: v.veterinarianName || '',
+          isoDateAdministered: v.dateAdministered || v.injectionDate || '',
+          isoNextDueDate: dueRaw
+        };
+      });
+    } else {
+      const hist = this.petPassService.allHistories().get(pet.id);
+      if (hist && hist.vaccinations && hist.vaccinations.length > 0) {
+        list = hist.vaccinations.map(v => {
+          const dueRaw = v.nextDueDate || v.nextBoosterDate || '';
+          return {
+            id: v.id,
+            animalId: v.animalId || pet.id,
+            vaccineName: v.vaccineName,
+            injectionDate: this.formatDate(v.injectionDate || v.administeredDate || ''),
+            nextDueDate: this.formatDate(dueRaw),
+            status: this.vaccinationStatus(dueRaw) as any,
+            iconType: v.vaccineName.toLowerCase().includes('rage') || v.vaccineName.toLowerCase().includes('typhus') ? 'shield' : 'syringe',
+            batchNumber: v.batchNumber || '',
+            veterinarianName: v.veterinarianName || '',
+            isoDateAdministered: v.injectionDate || v.administeredDate || '',
+            isoNextDueDate: dueRaw
+          };
+        });
       }
     }
 
@@ -1302,8 +1618,15 @@ export class PetPassVaccinationsComponent {
     return 'assets/images/luna-pet-avatar.png';
   }
 
+  private vaccinationStatus(dueRaw?: string): string {
+    if (!dueRaw) return '—';
+    const d = new Date(dueRaw);
+    if (isNaN(d.getTime())) return '—';
+    return d.getTime() < Date.now() ? 'En retard' : 'À jour';
+  }
+
   private formatDate(isoOrFr: string): string {
-    if (!isoOrFr) return '15/03/2025';
+    if (!isoOrFr) return '—';
     if (isoOrFr.includes('/')) return isoOrFr;
     try {
       const parts = isoOrFr.split('-');

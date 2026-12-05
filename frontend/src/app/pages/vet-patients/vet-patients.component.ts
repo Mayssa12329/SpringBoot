@@ -1,8 +1,8 @@
-import { Component, inject, OnInit, signal, computed } from '@angular/core';
+import { Component, inject, OnInit, signal, computed, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { PetPassService } from '../../services/petpass.service';
@@ -141,12 +141,49 @@ import { Animal } from '../../models/animal.model';
                     </svg>
                     Sélectionner un animal *
                   </label>
-                  <select class="field-select" [(ngModel)]="selectedAnimalId">
-                    <option [ngValue]="null">— Choisir un animal —</option>
-                    @for (a of allAnimals(); track a.id) {
-                      <option [ngValue]="a.id">{{ a.name }} – {{ a.species }} – {{ getAge(a) }} ans</option>
+                  <div class="animal-select" [class.open]="animalDropdownOpen()">
+                    <button type="button" class="animal-select-trigger" (click)="toggleAnimalDropdown()">
+                      @if (selectedAnimal) {
+                        <img
+                          class="animal-opt-avatar"
+                          [src]="selectedAnimal.photoUrl || 'assets/images/buddy-avatar.png'"
+                          [alt]="selectedAnimal.name"
+                          (error)="onAvatarErr($event)"
+                        />
+                        <span class="animal-opt-name">{{ selectedAnimal.name }}</span>
+                        <span class="animal-opt-meta">{{ selectedAnimal.species }} – {{ getAge(selectedAnimal) }} ans</span>
+                      } @else {
+                        <span class="animal-select-placeholder">— Choisir un animal —</span>
+                      }
+                      <svg class="animal-select-chevron" [class.rotated]="animalDropdownOpen()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                        <polyline points="6 9 12 15 18 9"/>
+                      </svg>
+                    </button>
+                    @if (animalDropdownOpen()) {
+                      <div class="animal-select-menu">
+                        @for (a of allAnimals(); track a.id) {
+                          <button
+                            type="button"
+                            class="animal-opt"
+                            [class.selected]="Number(a.id) === Number(selectedAnimalId)"
+                            (click)="selectAnimal(a)"
+                          >
+                            <img
+                              class="animal-opt-avatar"
+                              [src]="a.photoUrl || 'assets/images/buddy-avatar.png'"
+                              [alt]="a.name"
+                              (error)="onAvatarErr($event)"
+                            />
+                            <span class="animal-opt-name">{{ a.name }}</span>
+                            <span class="animal-opt-meta">{{ a.species }} – {{ getAge(a) }} ans</span>
+                          </button>
+                        }
+                        @if (allAnimals().length === 0) {
+                          <div class="animal-select-empty">Aucun animal disponible</div>
+                        }
+                      </div>
                     }
-                  </select>
+                  </div>
                 </div>
                 <div class="field-group">
                   <label class="field-label">
@@ -161,7 +198,7 @@ import { Animal } from '../../models/animal.model';
                         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
                       </svg>
                     </div>
-                    <span class="owner-name">{{ selectedOwnerName() }}</span>
+                    <span class="owner-name">{{ selectedOwnerName }}</span>
                   </div>
                 </div>
               </div>
@@ -188,22 +225,13 @@ import { Animal } from '../../models/animal.model';
                       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                       <polyline points="14 2 14 8 20 8"/>
                     </svg>
-                    Informations médicales souhaitées *
+                    Périmètre d'accès souhaité *
                   </label>
-                  <div class="checkboxes-wrap">
-                    <label class="checkbox-item">
-                      <input type="checkbox" [(ngModel)]="wantsVaccinations" />
-                      <span class="checkbox-label">Vaccinations</span>
-                    </label>
-                    <label class="checkbox-item">
-                      <input type="checkbox" [(ngModel)]="wantsTreatments" />
-                      <span class="checkbox-label">Traitements</span>
-                    </label>
-                    <label class="checkbox-item">
-                      <input type="checkbox" [(ngModel)]="wantsConsultations" />
-                      <span class="checkbox-label">Consultations</span>
-                    </label>
-                  </div>
+                  <select class="field-select" [(ngModel)]="accessScope">
+                    <option value="FULL_ACCESS">Accès complet (lecture + écriture)</option>
+                    <option value="READ_ONLY">Lecture seule</option>
+                    <option value="EMERGENCY_ONLY">Urgence uniquement</option>
+                  </select>
                 </div>
               </div>
 
@@ -289,9 +317,7 @@ import { Animal } from '../../models/animal.model';
                   <div class="history-right">
                     <span class="history-date">{{ formatDate(h.createdAt) }}</span>
                     <span class="history-status" [class]="getStatusClass(h.status)">
-                      @if (h.status === 'APPROVED') { ✓ Approuvée }
-                      @else if (h.status === 'PENDING') { 🕒 En attente }
-                      @else { ✕ Refusée }
+                      {{ getStatusLabel(h.status) }}
                     </span>
                   </div>
                 </div>
@@ -705,6 +731,110 @@ import { Animal } from '../../models/animal.model';
       &:focus { border-color: #059669; background: #fff; }
     }
 
+    .animal-select {
+      position: relative;
+      width: 100%;
+    }
+
+    .animal-select-trigger {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 6px 12px;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      background: #f8fafc;
+      cursor: pointer;
+      text-align: left;
+      min-height: 42px;
+      font-family: inherit;
+      transition: border-color 0.2s, background 0.2s;
+      &:focus { outline: none; border-color: #059669; background: #fff; }
+    }
+
+    .animal-select.open .animal-select-trigger { border-color: #059669; background: #fff; }
+
+    .animal-select-placeholder {
+      font-size: 0.84rem;
+      color: #94a3b8;
+    }
+
+    .animal-select-chevron {
+      margin-left: auto;
+      flex-shrink: 0;
+      color: #94a3b8;
+      transition: transform 0.2s;
+      &.rotated { transform: rotate(180deg); }
+    }
+
+    .animal-select-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      z-index: 50;
+      background: #fff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+      padding: 6px;
+      max-height: 260px;
+      overflow-y: auto;
+      animation: animalMenuIn 0.16s ease;
+    }
+
+    @keyframes animalMenuIn {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .animal-opt {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 8px 10px;
+      border: none;
+      background: transparent;
+      border-radius: 8px;
+      cursor: pointer;
+      text-align: left;
+      font-family: inherit;
+      transition: background 0.15s;
+      &:hover { background: #f0fdf4; }
+      &.selected { background: #ecfdf5; }
+    }
+
+    .animal-opt-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      object-fit: cover;
+      flex-shrink: 0;
+      background: #e2e8f0;
+    }
+
+    .animal-opt-name {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: #0f172a;
+    }
+
+    .animal-opt-meta {
+      font-size: 0.76rem;
+      color: #64748b;
+      margin-left: auto;
+      white-space: nowrap;
+    }
+
+    .animal-select-empty {
+      padding: 12px;
+      text-align: center;
+      font-size: 0.82rem;
+      color: #94a3b8;
+    }
+
     .owner-display {
       display: flex;
       align-items: center;
@@ -729,35 +859,6 @@ import { Animal } from '../../models/animal.model';
 
     .owner-name {
       font-size: 0.84rem;
-      color: #374151;
-      font-weight: 500;
-    }
-
-    .checkboxes-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 8px 12px;
-      border: 1.5px solid #e2e8f0;
-      border-radius: 10px;
-      background: #f8fafc;
-    }
-
-    .checkbox-item {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      cursor: pointer;
-      input[type="checkbox"] {
-        accent-color: #059669;
-        width: 15px;
-        height: 15px;
-        cursor: pointer;
-      }
-    }
-
-    .checkbox-label {
-      font-size: 0.82rem;
       color: #374151;
       font-weight: 500;
     }
@@ -1019,10 +1120,9 @@ export class VetPatientsComponent implements OnInit {
   // Form state
   searchQuery = '';
   selectedAnimalId: number | null = null;
+  animalDropdownOpen = signal(false);
   accessDuration = '7';
-  wantsVaccinations = true;
-  wantsTreatments = true;
-  wantsConsultations = false;
+  accessScope = 'FULL_ACCESS';
   motif = '';
   submitting = signal(false);
 
@@ -1042,11 +1142,42 @@ export class VetPatientsComponent implements OnInit {
     );
   });
 
-  readonly selectedOwnerName = computed(() => {
+  // Getter (et non computed) : dépend de selectedAnimalId qui est une propriété simple
+  // et non un signal — un computed ne se recalculerait jamais lors du changement d'animal.
+  get selectedOwnerName(): string {
     if (!this.selectedAnimalId) return '—';
-    const a = this.allAnimals().find(x => x.id === this.selectedAnimalId);
+    const a = this.allAnimals().find(x => Number(x.id) === Number(this.selectedAnimalId));
     return a?.ownerName || '—';
-  });
+  }
+
+  // Getter (et non computed) : dépend de selectedAnimalId (propriété simple).
+  get selectedAnimal(): any | null {
+    if (!this.selectedAnimalId) return null;
+    return this.allAnimals().find(x => Number(x.id) === Number(this.selectedAnimalId)) || null;
+  }
+
+  toggleAnimalDropdown(): void {
+    this.animalDropdownOpen.update(v => !v);
+  }
+
+  selectAnimal(a: any): void {
+    this.selectedAnimalId = a.id;
+    this.animalDropdownOpen.set(false);
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.animalDropdownOpen()) return;
+    const target = event.target as HTMLElement | null;
+    if (!target || !target.closest('.animal-select')) {
+      this.animalDropdownOpen.set(false);
+    }
+  }
+
+  private authHeaders(): HttpHeaders {
+    const token = this.authService.token();
+    return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+  }
 
   ngOnInit(): void {
     const user = this.authService.currentUser();
@@ -1054,37 +1185,52 @@ export class VetPatientsComponent implements OnInit {
     const firstName = user?.prenom || '';
     const lastName = user?.nom || '';
     const fullName = `Dr. ${firstName} ${lastName}`.trim();
+    const headers = this.authHeaders();
 
     forkJoin({
-      vets: this.http.get<any[]>('/api/v1/vets').pipe(catchError(() => of([]))),
-      animals: this.http.get<any[]>('/api/v1/animals').pipe(catchError(() => of([]))),
-    }).subscribe(({ vets, animals }) => {
+      vets: this.http.get<any[]>('/api/v1/vets', { headers }).pipe(catchError(() => of([]))),
+      authVets: this.http.get<any[]>('/api/utilisateurs/veterinaires', { headers }).pipe(catchError(() => of([]))),
+      animals: this.http.get<any[]>('/api/v1/animals', { headers }).pipe(catchError(() => of([]))),
+    }).subscribe(({ vets, authVets, animals }) => {
       this.allAnimals.set(animals);
 
       const matchedVet = (vets as any[]).find(v =>
         (v.email || '').toLowerCase() === userEmail
       ) || null;
+      const matchedAuthVet = (authVets as any[]).find(v =>
+        (v.email || '').toLowerCase() === userEmail
+      ) || null;
 
-      if (matchedVet?.id) {
-        this.currentVetId.set(matchedVet.id);
-        this.currentVetName.set(`Dr. ${matchedVet.firstName || matchedVet.prenom || ''} ${matchedVet.lastName || matchedVet.nom || ''}`.trim());
+      const vetIds: number[] = [];
+      if (matchedVet?.id) vetIds.push(Number(matchedVet.id));
+      if (user?.id && !vetIds.includes(Number(user.id))) vetIds.push(Number(user.id));
+      if (matchedAuthVet?.id && !vetIds.includes(Number(matchedAuthVet.id))) vetIds.push(Number(matchedAuthVet.id));
 
-        // Load authorizations for each animal
-        this.loadAuthorizedAnimals(animals, matchedVet.id);
+      const effectiveId = matchedVet?.id || user?.id || matchedAuthVet?.id || null;
+      if (effectiveId) {
+        this.currentVetId.set(Number(effectiveId));
+        this.currentVetName.set(
+          matchedVet
+            ? `Dr. ${matchedVet.firstName || ''} ${matchedVet.lastName || ''}`.trim()
+            : fullName
+        );
+        this.loadAuthorizedAnimals(animals, vetIds, userEmail);
       } else {
         this.loading.set(false);
       }
     });
   }
 
-  private loadAuthorizedAnimals(animals: any[], vetId: number): void {
+  private loadAuthorizedAnimals(animals: any[], vetIds: number[], vetEmail: string): void {
     if (animals.length === 0) {
       this.loading.set(false);
       return;
     }
 
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const headers = this.authHeaders();
     const checks$ = animals.map(animal =>
-      this.http.get<any[]>(`/api/v1/animals/${animal.id}/authorizations`).pipe(
+      this.http.get<any[]>(`/api/v1/animals/${animal.id}/authorizations`, { headers }).pipe(
         catchError(() => of([]))
       )
     );
@@ -1095,24 +1241,41 @@ export class VetPatientsComponent implements OnInit {
 
       authsPerAnimal.forEach((auths, idx) => {
         const animal = animals[idx];
-        const vetAuths = (auths as any[]).filter(a => a.veterinarianId === vetId);
+        const vetAuths = (auths as any[]).filter(a => {
+          const idMatch = vetIds.includes(Number(a.veterinarianId));
+          const emailMatch = !!vetEmail && !!a.veterinarianEmail && a.veterinarianEmail.trim().toLowerCase() === vetEmail;
+          return idMatch || emailMatch;
+        });
+
+        let hasActiveValidAuth = false;
 
         vetAuths.forEach(auth => {
+          const st = String(auth.status || '').toUpperCase();
+          const expiryRaw = auth.expiryDate || auth.expiresAt || '';
+          const expiryDatePart = expiryRaw ? String(expiryRaw).split('T')[0] : '';
+          const isExpired = auth.expired === true || (expiryDatePart !== '' && expiryDatePart < todayIso);
+          const isRevoked = st.includes('VOQU') || st === 'REVOKED';
+          const isPending = st === 'PENDING' || st === 'EN_ATTENTE';
+          const isActive = !isRevoked && !isExpired && !isPending && (auth.active !== false);
+
+          if (isActive) {
+            hasActiveValidAuth = true;
+          }
+
+          const scope = auth.accessScope || auth.scope || 'FULL_ACCESS';
           history.push({
             id: auth.id,
             petName: animal.name,
             petPhotoUrl: animal.photoUrl,
-            infoTypes: 'Vaccinations + Traitements',
+            infoTypes: expiryDatePart
+              ? `${scope} • Valide jusqu'au ${new Date(expiryDatePart).toLocaleDateString('fr-FR')}`
+              : `${scope}`,
             createdAt: auth.createdAt || auth.grantedDate,
-            status: auth.status,
+            status: isRevoked ? 'REVOKED' : (isExpired ? 'EXPIRED' : auth.status),
           });
         });
 
-        const approved = vetAuths.some(a =>
-          (a.status || '').toUpperCase() === 'APPROVED' ||
-          (a.status || '').toUpperCase() === 'ACTIVE'
-        );
-        if (approved) {
+        if (hasActiveValidAuth) {
           authorized.push(animal);
         }
       });
@@ -1150,10 +1313,20 @@ export class VetPatientsComponent implements OnInit {
     }
   }
 
+  getStatusLabel(status: string): string {
+    const s = (status || '').toUpperCase();
+    if (s === 'EXPIRED' || s === 'EXPIRÉ' || s === 'EXPIRE') return '✕ Expirée';
+    if (s === 'APPROVED' || s === 'ACTIVE' || s === 'ACTIF') return '✓ Approuvée';
+    if (s === 'PENDING' || s === 'EN_ATTENTE') return '🕒 En attente';
+    if (s === 'REVOKED' || s === 'REVOQUE' || s === 'RÉVOQUÉ') return '✕ Révoquée';
+    return status || '—';
+  }
+
   getStatusClass(status: string): string {
     const s = (status || '').toUpperCase();
-    if (s === 'APPROVED' || s === 'ACTIVE') return 'status-approved';
-    if (s === 'PENDING') return 'status-pending';
+    if (s === 'EXPIRED' || s === 'EXPIRÉ' || s === 'EXPIRE') return 'status-rejected';
+    if (s === 'APPROVED' || s === 'ACTIVE' || s === 'ACTIF') return 'status-approved';
+    if (s === 'PENDING' || s === 'EN_ATTENTE') return 'status-pending';
     return 'status-rejected';
   }
 
@@ -1163,10 +1336,33 @@ export class VetPatientsComponent implements OnInit {
 
   /**
    * Ouvre le dossier médical (PetPass) d'un patient autorisé.
-   * Mappe les données de l'animal vers le modèle Animal et navigue vers la vue carnet.
+   * Vérifie d'abord l'autorisation côté serveur, puis mappe l'animal vers la vue carnet.
    */
   openMedicalRecord(patient: any): void {
-    const gender: Animal = {
+    const vetId = this.currentVetId();
+    if (!vetId) {
+      this.showToast('Profil vétérinaire introuvable', 'error');
+      return;
+    }
+    const headers = this.authHeaders();
+    const vetEmail = this.authService.userEmail() || '';
+    this.http.get<{ authorized: boolean; accessScope?: string }>(
+      `/api/v1/animals/${patient.id}/authorizations/check`,
+      { headers, params: { vetId: String(vetId), vetEmail } }
+    ).pipe(
+      catchError(() => of({ authorized: false } as { authorized: boolean; accessScope?: string }))
+    ).subscribe(check => {
+      if (!check?.authorized) {
+        this.showToast('Accès non autorisé : une demande d\'accès est requise', 'error');
+        return;
+      }
+      this.navigateToMedicalRecord(patient);
+    });
+  }
+
+  private navigateToMedicalRecord(patient: any): void {
+    const cleanPhoto = (patient.photoUrl || '').split('#')[0].trim();
+    const mappedAnimal: Animal = {
       id: patient.id,
       ownerId: patient.ownerId || 0,
       name: patient.name,
@@ -1174,22 +1370,29 @@ export class VetPatientsComponent implements OnInit {
       breed: patient.breed || '',
       birthDate: patient.birthDate || new Date().toISOString().slice(0, 10),
       microchipNumber: patient.microchipNumber || patient.microchipId || '',
-      microchipStatus: 'VERIFIED',
-      photoUrl: patient.photoUrl || 'assets/images/buddy-avatar.png',
+      microchipStatus: (patient.microchipStatus || 'VERIFIED') as Animal['microchipStatus'],
+      photoUrl: cleanPhoto || 'assets/images/buddy-avatar.png',
       weightKg: patient.weightKg || patient.weight,
       gender: (patient.gender === 'F' || patient.gender === 'Femelle') ? 'F' : 'M',
-      isEligibleForAdoption: true
+      isEligibleForAdoption: patient.isEligibleForAdoption ?? true,
+      description: patient.description || '',
+      isSterilized: patient.isSterilized ?? undefined,
+      vaccinationStatus: patient.vaccinationStatus || '',
+      declaredVaccines: patient.declaredVaccines || '',
+      healthStatus: patient.healthStatus || '',
+      healthConditions: patient.healthConditions || '',
+      allergies: patient.allergies || '',
+      currentMedications: patient.currentMedications || '',
+      additionalNotes: patient.additionalNotes || ''
     };
-    this.petPassService.selectAnimal(gender);
+    this.petPassService.selectAnimal(mappedAnimal);
     this.router.navigate(['/pets'], { queryParams: { view: 'carnet' } });
   }
 
   resetForm(): void {
     this.selectedAnimalId = null;
     this.accessDuration = '7';
-    this.wantsVaccinations = true;
-    this.wantsTreatments = true;
-    this.wantsConsultations = false;
+    this.accessScope = 'FULL_ACCESS';
     this.motif = '';
   }
 
@@ -1217,12 +1420,14 @@ export class VetPatientsComponent implements OnInit {
     const body = {
       veterinarianId: vetId,
       veterinarianName: this.currentVetName(),
+      veterinarianEmail: this.authService.userEmail(),
+      accessScope: this.accessScope,
       grantedDate: today.toISOString().split('T')[0],
       expiryDate: expiry.toISOString().split('T')[0],
       status: 'PENDING',
     };
 
-    this.http.post(`/api/v1/animals/${this.selectedAnimalId}/authorizations`, body).pipe(
+    this.http.post(`/api/v1/animals/${this.selectedAnimalId}/authorizations`, body, { headers: this.authHeaders() }).pipe(
       catchError(err => {
         this.submitting.set(false);
         this.showToast('Erreur lors de l\'envoi de la demande', 'error');

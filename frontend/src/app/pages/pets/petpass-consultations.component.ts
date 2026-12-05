@@ -1,12 +1,14 @@
-import { Component, computed, inject, OnInit, output, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, output, signal, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PetPassService } from '../../services/petpass.service';
 import { VetService } from '../../services/vet.service';
 import { AuthService } from '../../services/auth.service';
 import { SearchService } from '../../services/search.service';
+import { ToastService } from '../../components/ui/toast/toast.service';
 import { Animal } from '../../models/animal.model';
 import { AppointmentResponse } from '../../models/appointment.model';
+import { Slot } from '../../models/slot.model';
 
 export interface DisplayConsultation {
   id: number;
@@ -27,6 +29,7 @@ export interface DisplayConsultation {
   notes?: string;
   isAppointment?: boolean;
   appointmentStatus?: AppointmentResponse['status'];
+  appointmentRef?: AppointmentResponse;
 }
 
 @Component({
@@ -193,7 +196,9 @@ export interface DisplayConsultation {
             <!-- Col 2: Vétérinaire -->
             <div class="col-vet">
               <div class="vet-avatar-wrap">
-                <img [src]="item.vetAvatarUrl" [alt]="item.veterinarianName" class="vet-avatar-img" />
+                @if (item.vetAvatarUrl) {
+                  <img [src]="item.vetAvatarUrl" [alt]="item.veterinarianName" class="vet-avatar-img" (error)="onVetAvatarErr($event)" />
+                }
               </div>
               <div class="vet-text-wrap">
                 <span class="vet-name">{{ item.veterinarianName }}</span>
@@ -257,7 +262,7 @@ export interface DisplayConsultation {
             </div>
 
             <!-- Col 6: Actions (Never cut off!) -->
-            <div class="col-actions">
+            <div class="col-actions" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
               <button type="button" class="btn-voir-detail" (click)="openDetailModal(item)">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                   <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -265,6 +270,16 @@ export interface DisplayConsultation {
                 </svg>
                 <span>Voir le détail</span>
               </button>
+              @if (item.isAppointment && item.appointmentRef && (item.appointmentStatus === 'CONFIRMED' || item.appointmentStatus === 'PENDING')) {
+                @if (item.appointmentStatus === 'CONFIRMED') {
+                  <button type="button" class="btn-appt-edit" (click)="openModifyAppointmentModal(item.appointmentRef!)">
+                    Modifier
+                  </button>
+                }
+                <button type="button" class="btn-appt-cancel" (click)="cancelAppointment(item.appointmentRef!)">
+                  Annuler
+                </button>
+              }
             </div>
           </div>
         }
@@ -393,26 +408,89 @@ export interface DisplayConsultation {
                 @if (!selectedConsultation.isAppointment) {
                   <div class="detail-item full-width">
                   <span class="item-label">Traitement prescrit</span>
-                  <span class="item-val">{{ selectedConsultation.treatment || "Aucun traitement spécifique prescrit." }}</span>
+                  <span class="item-val">{{ selectedConsultation.treatment || '—' }}</span>
                   </div>
                 }
                 <div class="detail-item full-width">
                   <span class="item-label">{{ selectedConsultation.isAppointment ? 'Notes du rendez-vous' : 'Notes cliniques' }}</span>
                   <span class="item-val">
-                    {{ selectedConsultation.notes || (selectedConsultation.isAppointment
-                      ? 'Aucune note pour ce rendez-vous.'
-                      : 'Examen clinique satisfaisant.') }}
+                    {{ selectedConsultation.notes || '—' }}
                   </span>
                 </div>
               </div>
             </div>
 
             <div class="modal-footer">
+              @if (selectedConsultation.isAppointment && selectedConsultation.appointmentRef && (selectedConsultation.appointmentStatus === 'CONFIRMED' || selectedConsultation.appointmentStatus === 'PENDING')) {
+                @if (selectedConsultation.appointmentStatus === 'CONFIRMED') {
+                  <button type="button" class="btn-appt-edit" (click)="openModifyAppointmentModal(selectedConsultation.appointmentRef!); closeDetailModal()">
+                    Modifier
+                  </button>
+                }
+                <button type="button" class="btn-appt-cancel" (click)="cancelAppointment(selectedConsultation.appointmentRef!); closeDetailModal()">
+                  Annuler
+                </button>
+              }
               <button type="button" class="btn-open-pet-carnet" (click)="goToAnimalCarnet(selectedConsultation)">
-                Voir dans le carnet de santé
+                Carnet
               </button>
-              <button type="button" class="btn-modal-close" (click)="closeDetailModal()">
-                Fermer
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- 6. MODAL: MODIFIER / REPROGRAMMER RENDEZ-VOUS (PATCH /api/v1/appointments/{id}) -->
+      @if (editingAppointment) {
+        <div class="modal-backdrop" (click)="closeModifyModal()">
+          <div class="modal-card" (click)="$event.stopPropagation()">
+            <div class="modal-header">
+              <div class="modal-header-left">
+                <span class="modal-icon">📅</span>
+                <div>
+                  <h3 class="modal-title">Modifier le rendez-vous</h3>
+                  <p class="modal-subtitle">Dr. {{ editingAppointment.vetFullName }} · Actuellement le {{ formatAppointmentDate(editingAppointment.slotStartTime) }} à {{ formatAppointmentTime(editingAppointment.slotStartTime) }}</p>
+                </div>
+              </div>
+              <button type="button" class="btn-close-modal" (click)="closeModifyModal()">✕</button>
+            </div>
+
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="detail-item">
+                <span class="item-label">Nouvelle date (optionnel)</span>
+                <input type="date" [(ngModel)]="modifyDate" (change)="loadModifySlots()" class="modify-input" />
+              </div>
+
+              @if (modifySlotsLoading) {
+                <p style="margin:0;font-size:0.85rem;color:#64748b;">Chargement des créneaux disponibles...</p>
+              } @else if (modifyAvailableSlots.length > 0) {
+                <div class="detail-item">
+                  <span class="item-label">Choisir un nouveau créneau (optionnel)</span>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    @for (slot of modifyAvailableSlots; track slot.id) {
+                      <button
+                        type="button"
+                        class="btn-slot-chip"
+                        [class.selected]="modifyNewSlotId === slot.id"
+                        (click)="modifyNewSlotId = (modifyNewSlotId === slot.id ? null : slot.id)">
+                        {{ formatAppointmentTime(slot.startTime) }}
+                      </button>
+                    }
+                  </div>
+                </div>
+              } @else {
+                <p style="margin:0;font-size:0.83rem;color:#64748b;">Aucun autre créneau disponible à cette date (vous pouvez modifier uniquement les notes).</p>
+              }
+
+              <div class="detail-item">
+                <span class="item-label">Notes pour le vétérinaire</span>
+                <textarea [(ngModel)]="modifyNotes" rows="3" placeholder="Symptômes, précisions..." class="modify-input"></textarea>
+              </div>
+            </div>
+
+            <div class="modal-footer">
+              <button type="button" class="btn-modal-close" (click)="closeModifyModal()">Annuler</button>
+              <button type="button" class="btn-open-pet-carnet" [disabled]="modifySaving" (click)="saveModifiedAppointment()">
+                {{ modifySaving ? 'Enregistrement...' : 'Enregistrer' }}
               </button>
             </div>
           </div>
@@ -1186,36 +1264,98 @@ export interface DisplayConsultation {
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
 
-      .btn-open-pet-carnet {
-        padding: 9px 18px;
-        background: #044e3f;
-        color: #ffffff;
-        border: none;
+      .btn-appt-edit,
+      .btn-appt-cancel,
+      .btn-open-pet-carnet,
+      .btn-modal-close {
+        min-width: 120px;
+        padding: 10px 16px;
         border-radius: 9999px;
         font-size: 0.88rem;
         font-weight: 700;
         cursor: pointer;
+        text-align: center;
+      }
 
-        &:hover {
-          background: #022c24;
-        }
+      .btn-appt-edit {
+        background: #ecfdf5;
+        color: #047857;
+        border: 1px solid #a7f3d0;
+        &:hover { background: #d1fae5; }
+      }
+
+      .btn-appt-cancel {
+        background: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fecaca;
+        &:hover { background: #fee2e2; }
+      }
+
+      .btn-open-pet-carnet {
+        background: #044e3f;
+        color: #ffffff;
+        border: 1px solid #044e3f;
+        &:hover { background: #022c24; }
       }
 
       .btn-modal-close {
-        padding: 9px 18px;
         background: #ffffff;
         color: #64748b;
         border: 1px solid #cbd5e1;
-        border-radius: 9999px;
-        font-size: 0.88rem;
-        font-weight: 700;
-        cursor: pointer;
+        &:hover { background: #f1f5f9; }
+      }
+    }
 
-        &:hover {
-          background: #f1f5f9;
-        }
+    .btn-appt-edit {
+      padding: 7px 14px;
+      background: #ecfdf5;
+      color: #047857;
+      border: 1px solid #a7f3d0;
+      border-radius: 9999px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      &:hover { background: #d1fae5; }
+    }
+
+    .btn-appt-cancel {
+      padding: 7px 14px;
+      background: #fef2f2;
+      color: #dc2626;
+      border: 1px solid #fecaca;
+      border-radius: 9999px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      &:hover { background: #fee2e2; }
+    }
+
+    .modify-input {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font: inherit;
+      font-size: 0.9rem;
+      box-sizing: border-box;
+    }
+
+    .btn-slot-chip {
+      padding: 6px 12px;
+      border-radius: 9999px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #334155;
+      cursor: pointer;
+      &.selected {
+        background: #059669;
+        border-color: #059669;
+        color: #ffffff;
       }
     }
 
@@ -1244,6 +1384,8 @@ export class PetPassConsultationsComponent implements OnInit {
   private readonly vetService = inject(VetService);
   private readonly authService = inject(AuthService);
   private readonly searchService = inject(SearchService);
+  private readonly toast = inject(ToastService);
+  private readonly cdr = inject(ChangeDetectorRef);
 
   readonly appointments = signal<AppointmentResponse[]>([]);
   readonly appointmentsError = signal('');
@@ -1256,10 +1398,69 @@ export class PetPassConsultationsComponent implements OnInit {
   readonly filterPeriod = signal<string>('ALL');
   readonly filterType = signal<string>('ALL');
 
+  // Avatars de profil des vétérinaires, résolus dynamiquement depuis PostgreSQL (auth_db)
+  private readonly vetPhotoById = signal<Map<number, string>>(new Map());
+  private readonly vetPhotoByName = signal<Map<string, string>>(new Map());
+
   selectedConsultation: DisplayConsultation | null = null;
+  editingAppointment: AppointmentResponse | null = null;
+  modifyDate = new Date().toISOString().slice(0, 10);
+  modifyAvailableSlots: Slot[] = [];
+  modifySlotsLoading = false;
+  modifyNewSlotId: number | null = null;
+  modifyNotes = '';
+  modifySaving = false;
 
   ngOnInit(): void {
     this.loadAppointments();
+    this.loadVetPhotos();
+  }
+
+  /**
+   * Charge les avatars de profil des vétérinaires depuis PostgreSQL (auth_db)
+   * et les indexe par identifiant et par nom complet pour la résolution des consultations.
+   */
+  private loadVetPhotos(): void {
+    this.vetService.getVetProfiles().subscribe(vets => {
+      const byId = new Map<number, string>();
+      const byName = new Map<string, string>();
+      (vets || []).forEach(v => {
+        const pic = (v.avatarUrl || '').trim();
+        if (!pic) return;
+        if (v.id != null) byId.set(Number(v.id), pic);
+        const key = this.normalizeVetName(`${v.prenom || ''} ${v.nom || ''}`);
+        if (key) byName.set(key, pic);
+      });
+      this.vetPhotoById.set(byId);
+      this.vetPhotoByName.set(byName);
+    });
+  }
+
+  /** Résout la photo de profil d'un vétérinaire via PostgreSQL ; chaîne vide si aucune photo. */
+  private resolveVetPhoto(vetId: number | null | undefined, vetName: string): string {
+    if (vetId != null) {
+      const byId = this.vetPhotoById().get(Number(vetId));
+      if (byId) return byId;
+    }
+    const key = this.normalizeVetName(vetName);
+    return key ? (this.vetPhotoByName().get(key) || '') : '';
+  }
+
+  private normalizeVetName(name: string): string {
+    return (name || '')
+      .replace(/^dr\.?\s+/i, '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /** La photo de profil n'a pas pu être chargée : on laisse l'emplacement vide. */
+  onVetAvatarErr(e: Event): void {
+    const img = e.target as HTMLImageElement;
+    img.style.display = 'none';
+    img.removeAttribute('src');
   }
 
   private loadAppointments(): void {
@@ -1297,8 +1498,8 @@ export class PetPassConsultationsComponent implements OnInit {
       if (recs && recs.length > 0) {
         recs.forEach(r => {
           const dStr = r.consultationDate ? String(r.consultationDate) : '';
-          let dateFormatted = '15/10/2026';
-          let timeFormatted = '10:30 AM';
+          let dateFormatted = '—';
+          let timeFormatted = '—';
           if (dStr.includes('T')) {
             const [dPart, tPart] = dStr.split('T');
             const dArr = dPart.split('-');
@@ -1306,7 +1507,7 @@ export class PetPassConsultationsComponent implements OnInit {
             if (tPart) timeFormatted = tPart.substring(0, 5);
           }
 
-          const diag = r.diagnosis || 'En bonne santé';
+          const diag = r.diagnosis || '—';
           let diagStatus: 'healthy' | 'warning' | 'cured' = 'healthy';
           const diagLower = diag.toLowerCase();
           if (diagLower.includes('allergie') || diagLower.includes('problème') || diagLower.includes('attention')) {
@@ -1315,30 +1516,15 @@ export class PetPassConsultationsComponent implements OnInit {
             diagStatus = 'cured';
           }
 
-          let motif = 'Contrôle général';
+          let motif = diag;
           if (r.notes && r.notes.includes('Motif:')) {
             const mMatch = r.notes.match(/Motif:\s*([^.]+)/);
             if (mMatch) motif = mMatch[1].trim();
-          } else if (diagLower.includes('santé') || diagLower.includes('vaccin')) {
-            motif = 'Vaccin annuel';
-          } else if (diagLower.includes('allergie')) {
-            motif = 'Contrôle général';
-          } else if (diagLower.includes('guérison') || diagLower.includes('cutané')) {
-            motif = 'Problème cutané';
           }
 
-          const vetName = r.veterinarianName || 'Vétérinaire inconnu';
-          const vetLowerRec = vetName.toLowerCase();
-          let vetAvatarRec = 'assets/images/vet-sarah-avatar.png';
-          if (vetLowerRec.includes('sarah') || vetLowerRec.includes('ben ali')) {
-            vetAvatarRec = 'assets/images/vet-sarah-avatar.png';
-          } else if (vetLowerRec.includes('amine') || vetLowerRec.includes('trabelsi')) {
-            vetAvatarRec = 'assets/images/vet-amine-avatar.png';
-          } else if (vetLowerRec.includes('nadia') || vetLowerRec.includes('khelifi')) {
-            vetAvatarRec = 'assets/images/vet-nadia-avatar.png';
-          } else if (vetLowerRec.includes('youssef') || vetLowerRec.includes('mansouri')) {
-            vetAvatarRec = 'assets/images/vet-youssef-avatar.png';
-          }
+          const vetName = r.veterinarianName || '—';
+          // Avatar de profil résolu depuis PostgreSQL ; vide si le vétérinaire n'a pas de photo
+          const vetAvatarRec = this.resolveVetPhoto(r.veterinarianId, vetName);
           // Clinique issue du dossier médical (veterinarianName peut contenir la clinique après " — ")
           const clinicFromRecord = r.notes?.match(/Clinique[^.;]*/i)?.[0]?.trim() || '';
 
@@ -1357,42 +1543,36 @@ export class PetPassConsultationsComponent implements OnInit {
             motif: motif,
             diagnosis: diag,
             diagnosticStatus: diagStatus,
-            treatment: r.treatment || 'Traitement adapté administré',
-            notes: r.notes || 'Examen clinique satisfaisant.'
+            treatment: r.treatment || '—',
+            notes: r.notes || '—'
           });
         });
       }
     }
 
     for (const appointment of this.appointments()) {
-      if (appointment.status !== 'CONFIRMED' && appointment.status !== 'PENDING') continue;
+      if (appointment.status !== 'CONFIRMED' && appointment.status !== 'PENDING' && appointment.status !== 'COMPLETED') continue;
+      if (appointment.status === 'COMPLETED' && list.some(c => (c.notes || '').includes(`Rendez-vous #${appointment.id}`))) continue;
 
       const pet = pets.find(candidate => candidate.id === appointment.petId);
-      const rawVetName = appointment.vetFullName?.trim() || 'Vétérinaire';
-      const veterinarianName = /^dr\.?\s/i.test(rawVetName) ? rawVetName : `Dr. ${rawVetName}`;
+      const rawVetName = appointment.vetFullName?.trim() || '';
+      const veterinarianName = rawVetName
+        ? (/^dr\.?\s/i.test(rawVetName) ? rawVetName : `Dr. ${rawVetName}`)
+        : '—';
 
-      // Déduire la clinique et l'avatar à partir du nom du vétérinaire
-      const vetLower = rawVetName.toLowerCase();
-      let clinicName = appointment.vetClinicName || 'Clinique Vétérinaire';
+      // Clinique issue du rendez-vous
+      let clinicName = appointment.vetClinicName || '';
       // Enrichir avec la ville si disponible
       if (appointment.vetCity && clinicName && !clinicName.includes(appointment.vetCity)) {
         clinicName = `${clinicName} — ${appointment.vetCity}`;
       }
-      let vetAvatarUrl = 'assets/images/vet-sarah-avatar.png';
-      if (vetLower.includes('sarah') || vetLower.includes('ben ali')) {
-        vetAvatarUrl = 'assets/images/vet-sarah-avatar.png';
-      } else if (vetLower.includes('amine') || vetLower.includes('trabelsi')) {
-        vetAvatarUrl = 'assets/images/vet-amine-avatar.png';
-      } else if (vetLower.includes('nadia') || vetLower.includes('khelifi')) {
-        vetAvatarUrl = 'assets/images/vet-nadia-avatar.png';
-      } else if (vetLower.includes('youssef') || vetLower.includes('mansouri')) {
-        vetAvatarUrl = 'assets/images/vet-youssef-avatar.png';
-      }
+      // Avatar de profil résolu depuis PostgreSQL ; vide si le vétérinaire n'a pas de photo
+      const vetAvatarUrl = this.resolveVetPhoto(appointment.vetId, veterinarianName);
 
       list.push({
         id: -appointment.id,
         animalId: pet?.id ?? 0,
-        animalName: pet?.name || 'Animal non précisé',
+        animalName: pet?.name || '—',
         animalGender: pet?.gender || 'M',
         animalBreed: pet?.breed || '—',
         animalPhoto: pet?.photoUrl,
@@ -1405,9 +1585,10 @@ export class PetPassConsultationsComponent implements OnInit {
         diagnosis: '',
         diagnosticStatus: 'scheduled',
         treatment: '',
-        notes: appointment.notes || 'Rendez-vous confirmé.',
+        notes: appointment.notes || '—',
         isAppointment: true,
-        appointmentStatus: appointment.status
+        appointmentStatus: appointment.status,
+        appointmentRef: appointment
       });
     }
 
@@ -1439,6 +1620,7 @@ export class PetPassConsultationsComponent implements OnInit {
   getAppointmentStatusLabel(status?: AppointmentResponse['status']): string {
     if (status === 'PENDING') return 'En attente';
     if (status === 'CONFIRMED') return 'Confirmé';
+    if (status === 'COMPLETED') return 'Effectué';
     return 'Réservé';
   }
 
@@ -1546,5 +1728,75 @@ export class PetPassConsultationsComponent implements OnInit {
       return 'assets/images/buddy-avatar.png';
     }
     return 'assets/images/luna-pet-avatar.png';
+  }
+
+  openModifyAppointmentModal(appt: AppointmentResponse): void {
+    this.editingAppointment = appt;
+    this.modifyDate = (appt.slotStartTime || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+    this.modifyNewSlotId = null;
+    this.modifyNotes = appt.notes || '';
+    this.loadModifySlots();
+  }
+
+  closeModifyModal(): void {
+    if (this.modifySaving) return;
+    this.editingAppointment = null;
+    this.modifyAvailableSlots = [];
+    this.modifyNewSlotId = null;
+  }
+
+  loadModifySlots(): void {
+    if (!this.editingAppointment || !this.modifyDate) return;
+    this.modifySlotsLoading = true;
+    const currentSlotId = this.editingAppointment.slotId;
+    this.vetService.getAvailableSlots(this.editingAppointment.vetId, this.modifyDate).subscribe({
+      next: slots => {
+        this.modifyAvailableSlots = (slots || []).filter(s => s.id !== currentSlotId && s.status === 'AVAILABLE');
+        this.modifySlotsLoading = false;
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.modifyAvailableSlots = [];
+        this.modifySlotsLoading = false;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  saveModifiedAppointment(): void {
+    if (!this.editingAppointment || this.modifySaving) return;
+    this.modifySaving = true;
+    const payload: { newSlotId?: number; notes?: string } = { notes: this.modifyNotes };
+    if (this.modifyNewSlotId != null) {
+      payload.newSlotId = this.modifyNewSlotId;
+    }
+    this.vetService.modifyAppointment(this.editingAppointment.id, payload).subscribe({
+      next: () => {
+        this.modifySaving = false;
+        this.editingAppointment = null;
+        this.toast.show('Rendez-vous mis à jour avec succès !', 'success');
+        this.loadAppointments();
+        this.cdr.detectChanges();
+      },
+      error: (err: any) => {
+        this.modifySaving = false;
+        this.toast.show(err?.error?.message || 'Impossible de modifier ce rendez-vous.', 'error');
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  cancelAppointment(appt: AppointmentResponse): void {
+    this.vetService.cancelAppointment(appt.id).subscribe({
+      next: () => {
+        this.toast.show('Rendez-vous annulé. Le créneau a été libéré.', 'info');
+        this.loadAppointments();
+        this.cdr.detectChanges();
+      },
+      error: (err: any) => {
+        this.toast.show(err?.error?.message || 'Impossible d’annuler ce rendez-vous.', 'error');
+        this.cdr.detectChanges();
+      }
+    });
   }
 }

@@ -10,11 +10,13 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import com.medivet.adoptanimal.dto.CandidatureRequest;
 import com.medivet.adoptanimal.dto.CandidatureResponse;
 import com.medivet.adoptanimal.dto.StatutCandidatureRequest;
+import com.medivet.adoptanimal.dto.SuiviCandidatureResponse;
 import com.medivet.adoptanimal.model.Candidature;
 import com.medivet.adoptanimal.service.CandidatureService;
 
@@ -41,6 +43,12 @@ public class CandidatureController {
     @GetMapping("/annonces/{annonceId}/candidatures")
     public List<CandidatureResponse> lister(@PathVariable Long annonceId) {
         return candidatureService.lister(annonceId).stream().map(CandidatureResponse::from).toList();
+    }
+
+    /** Scénario 3 : suivi des candidatures d'un propriétaire (candidature + historique + rencontre). */
+    @GetMapping("/candidatures")
+    public List<SuiviCandidatureResponse> suivre(@RequestParam Long candidatId) {
+        return candidatureService.suivreParCandidat(candidatId);
     }
 
     @PutMapping("/candidatures/{id}/statut")

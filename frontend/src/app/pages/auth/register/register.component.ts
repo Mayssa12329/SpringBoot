@@ -1,9 +1,10 @@
-import { Component, OnInit, NO_ERRORS_SCHEMA } from '@angular/core';
+import { Component, OnInit, NO_ERRORS_SCHEMA, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { AuthService, LoginResponse } from '../../../services/auth.service';
+import { timeout } from 'rxjs';
 
 @Component({
   selector: 'app-register',
@@ -14,9 +15,10 @@ import { AuthService, LoginResponse } from '../../../services/auth.service';
   styleUrls: ['./register.component.css']
 })
 export class RegisterComponent implements OnInit {
-  public selectedRole: 'PARTICULIER' | 'VETERINAIRE' = 'PARTICULIER';
+  public selectedRole: 'PARTICULIER' | 'VETERINAIRE' | 'PHARMACIE' = 'PARTICULIER';
   public isVet = false;
   public proRegistrationSuccess = false;
+  public proRoleLabel = '';
 
   // Form Fields
   public regNom = '';
@@ -42,7 +44,8 @@ export class RegisterComponent implements OnInit {
   constructor(
     private authService: AuthService,
     private router: Router,
-    private http: HttpClient
+    private http: HttpClient,
+    private cdr: ChangeDetectorRef
   ) {}
 
   ngOnInit(): void {
@@ -50,16 +53,17 @@ export class RegisterComponent implements OnInit {
   }
 
   onRoleChange(): void {
-    this.isVet = (this.selectedRole === 'VETERINAIRE');
+    this.isVet = this.selectedRole !== 'PARTICULIER';
   }
 
   onRegisterSubmit(): void {
-    if (this.selectedRole === 'VETERINAIRE') {
+    if (this.selectedRole !== 'PARTICULIER') {
       this.proNom = this.regNom;
       this.proPrenom = this.regPrenom;
       this.proEmail = this.regEmail;
       this.proPassword = this.regPassword;
       this.proTelephone = this.regTelephone;
+      this.proRoleLabel = this.selectedRole === 'VETERINAIRE' ? 'Vétérinaire' : 'Pharmacie';
       this.onRegisterPro();
     } else {
       this.onRegisterUser();
@@ -69,22 +73,33 @@ export class RegisterComponent implements OnInit {
   showAlert(message: string, type: 'success' | 'error' | 'info' = 'info'): void {
     this.alertMessage = message;
     this.alertType = type;
+    this.cdr.detectChanges();
   }
 
   clearAlert(): void {
     this.alertMessage = null;
+    this.cdr.detectChanges();
   }
 
   onFileSelected(event: any): void {
     const file = event.target.files[0];
-    if (file) {
-      this.selectedDiplomeFile = file;
-      const reader = new FileReader();
-      reader.onload = () => {
-        this.diplomePreviewUrl = reader.result as string;
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+    const allowedExtension = /\.(pdf|png|jpe?g)$/i.test(file.name);
+    if ((!allowedTypes.includes(file.type) && !allowedExtension) || file.size > 10 * 1024 * 1024) {
+      this.selectedDiplomeFile = null;
+      this.diplomePreviewUrl = null;
+      this.showAlert('Choisissez un justificatif PDF, JPG ou PNG de 10 Mo maximum.', 'error');
+      event.target.value = '';
+      return;
     }
+    this.selectedDiplomeFile = file;
+    const reader = new FileReader();
+    reader.onload = () => {
+      this.diplomePreviewUrl = reader.result as string;
+      this.cdr.detectChanges();
+    };
+    reader.readAsDataURL(file);
   }
 
   onRegisterUser(): void {
@@ -103,13 +118,14 @@ export class RegisterComponent implements OnInit {
       email: this.regEmail,
       motDePasse: this.regPassword,
       telephone: this.regTelephone,
-      adresse: this.regAdresse
-    }).subscribe({
+      adresse: this.regAdresse,
+      role: 'UTILISATEUR'
+    }).pipe(timeout(15000)).subscribe({
       next: (response) => {
         console.log('Inscription réussie:', response);
         this.isLoading = false;
         this.showAlert('Compte créé avec succès ! Redirection vers la connexion...', 'success');
-        
+
         // Redirection après 1 seconde
         setTimeout(() => {
           this.router.navigate(['/login'], { queryParams: { email: this.regEmail } });
@@ -118,23 +134,22 @@ export class RegisterComponent implements OnInit {
       error: (err: any) => {
         console.error('Erreur inscription:', err);
         this.isLoading = false;
-        
+
         let msg = 'Erreur lors de la création du compte.';
         if (err?.status === 409) {
           msg = 'Un compte avec cet email existe déjà.';
-        } else if (err?.error) {
-          msg = typeof err.error === 'string' ? err.error : (err?.error?.message || msg);
-        }
-        
-        this.showAlert(msg, 'error');
-      },
-      complete: () => {
-        // S'assurer que isLoading est false même si next/error ne sont pas appelés
-        setTimeout(() => {
-          if (this.isLoading) {
-            this.isLoading = false;
+        } else if (typeof err?.error === 'string' && err.error.trim()) {
+          try {
+            const parsed = JSON.parse(err.error);
+            msg = parsed?.message || err.error;
+          } catch {
+            msg = err.error;
           }
-        }, 5000);
+        } else if (err?.error?.message) {
+          msg = err.error.message;
+        }
+
+        this.showAlert(msg, 'error');
       }
     });
   }
@@ -145,7 +160,7 @@ export class RegisterComponent implements OnInit {
       return;
     }
     if (!this.selectedDiplomeFile) {
-      this.showAlert('Veuillez joindre une image ou un scan de votre diplôme vétérinaire.', 'error');
+      this.showAlert('Veuillez joindre le justificatif professionnel demandé.', 'error');
       return;
     }
     if (this.isLoading) return; // anti double-submit
@@ -157,18 +172,32 @@ export class RegisterComponent implements OnInit {
     formData.append('email', this.proEmail);
     formData.append('motDePasse', this.proPassword);
     formData.append('telephone', this.proTelephone);
-    formData.append('diplome', this.selectedDiplomeFile);
+    formData.append('roleDemande', this.selectedRole);
+    formData.append('justificatif', this.selectedDiplomeFile);
+    if (this.regAdresse.trim()) formData.append('adresse', this.regAdresse.trim());
 
-    this.authService.registerPro(formData).subscribe({
+    this.authService.registerPro(formData).pipe(timeout(15000)).subscribe({
       next: () => {
         this.isLoading = false;
+        this.proRoleLabel = this.selectedRole === 'VETERINAIRE' ? 'Vétérinaire' : 'Pharmacie';
         this.proRegistrationSuccess = true;
         this.clearAlert();
+        this.cdr.detectChanges();
       },
       error: (err: any) => {
         this.isLoading = false;
-        const msg = err?.error?.message || err?.error || 'Erreur lors de l’inscription professionnelle.';
-        this.showAlert(typeof msg === 'string' ? msg : 'Erreur lors de l’inscription professionnelle.', 'error');
+        let msg = 'Erreur lors de l’inscription professionnelle.';
+        if (typeof err?.error === 'string' && err.error.trim()) {
+          try {
+            const parsed = JSON.parse(err.error);
+            msg = parsed?.message || err.error;
+          } catch {
+            msg = err.error;
+          }
+        } else if (err?.error?.message) {
+          msg = err.error.message;
+        }
+        this.showAlert(msg, 'error');
       }
     });
   }

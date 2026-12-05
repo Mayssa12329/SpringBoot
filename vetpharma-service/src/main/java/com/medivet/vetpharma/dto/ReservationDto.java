@@ -10,6 +10,8 @@ public record ReservationDto(
         Long   produitId,
         Long   pharmacieId,
         int    quantite,
+        String patientId,
+        String animalId,
         String statut,
         String expirationAt
 ) {
@@ -22,6 +24,8 @@ public record ReservationDto(
                 r.getProduit().getProduitId(),
                 r.getPharmacie().getPharmacieId(),
                 r.getQuantite(),
+                r.getPatientId(),
+                r.getAnimalId(),
                 r.getStatut().name(),
                 r.getExpirationAt().format(FMT));
     }

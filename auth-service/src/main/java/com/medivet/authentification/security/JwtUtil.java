@@ -36,17 +36,23 @@ public class JwtUtil {
     }
 
     /**
-     * Génère un token JWT contenant l'email de l'utilisateur.
+     * Génère un token JWT contenant l'identité de l'utilisateur, son identifiant et son rôle (autorisations).
      * @param email L'identifiant de l'utilisateur
+     * @param role Le rôle métier (UTILISATEUR, VETERINAIRE, PHARMACIE, ADMINISTRATEUR)
+     * @param userId L'identifiant unique du compte (auth_db.utilisateurs.id)
      * @return Le token JWT sous forme de String
      */
-    public String genererToken(String email) {
-        return Jwts.builder()
+    public String genererToken(String email, String role, Long userId) {
+        io.jsonwebtoken.JwtBuilder builder = Jwts.builder()
                 .subject(email)                                    // Qui est l'utilisateur
+                .claim("role", role)                               // Autorisation associée au compte
                 .issuedAt(new Date())                              // Quand le token a été créé
                 .expiration(new Date(System.currentTimeMillis() + expiration)) // Quand il expire
-                .signWith(getCle())                                // Signature pour l'authenticité
-                .compact();
+                .signWith(getCle());                               // Signature pour l'authenticité
+        if (userId != null) {
+            builder.claim("userId", userId);                       // Identité fiable pour les services de données (PetPass/VetBooking)
+        }
+        return builder.compact();
     }
 
     /**

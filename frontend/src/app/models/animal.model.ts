@@ -15,6 +15,15 @@ export interface Animal {
   weightKg?: number;
   gender?: 'M' | 'F';
   isEligibleForAdoption?: boolean;
+  description?: string;
+  isSterilized?: boolean;
+  vaccinationStatus?: string;
+  declaredVaccines?: string;
+  healthStatus?: string;
+  healthConditions?: string;
+  allergies?: string;
+  currentMedications?: string;
+  additionalNotes?: string;
 }
 
 export interface CreateAnimalRequest {
@@ -27,6 +36,7 @@ export interface CreateAnimalRequest {
   weightKg?: number;
   gender?: 'M' | 'F';
   vaccinationStatus?: 'UP_TO_DATE' | 'PARTIALLY' | 'NOT_VACCINATED' | string;
+  declaredVaccines?: string;
   currentMedications?: string;
   healthConditions?: string;
   allergies?: string;
@@ -45,4 +55,13 @@ export interface AnimalResponse {
   photoUrl?: string;
   weightKg?: number;
   gender?: 'M' | 'F';
+  description?: string;
+  isSterilized?: boolean;
+  vaccinationStatus?: string;
+  declaredVaccines?: string;
+  healthStatus?: string;
+  healthConditions?: string;
+  allergies?: string;
+  currentMedications?: string;
+  additionalNotes?: string;
 }

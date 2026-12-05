@@ -10,6 +10,7 @@ public class AnimalResponse {
 
     private Long id;
     private Long ownerId;
+    private String ownerName;
     private String name;
     private String species;
     private String breed;
@@ -22,7 +23,12 @@ public class AnimalResponse {
     private String description;
     private Boolean isSterilized;
     private String vaccinationStatus;
+    private String declaredVaccines;
     private String healthStatus;
+    private String healthConditions;
+    private String allergies;
+    private String currentMedications;
+    private String additionalNotes;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -33,6 +39,9 @@ public class AnimalResponse {
 
     public Long getOwnerId() { return ownerId; }
     public void setOwnerId(Long ownerId) { this.ownerId = ownerId; }
+
+    public String getOwnerName() { return ownerName; }
+    public void setOwnerName(String ownerName) { this.ownerName = ownerName; }
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -70,8 +79,23 @@ public class AnimalResponse {
     public String getVaccinationStatus() { return vaccinationStatus; }
     public void setVaccinationStatus(String vaccinationStatus) { this.vaccinationStatus = vaccinationStatus; }
 
+    public String getDeclaredVaccines() { return declaredVaccines; }
+    public void setDeclaredVaccines(String declaredVaccines) { this.declaredVaccines = declaredVaccines; }
+
     public String getHealthStatus() { return healthStatus; }
     public void setHealthStatus(String healthStatus) { this.healthStatus = healthStatus; }
+
+    public String getHealthConditions() { return healthConditions; }
+    public void setHealthConditions(String healthConditions) { this.healthConditions = healthConditions; }
+
+    public String getAllergies() { return allergies; }
+    public void setAllergies(String allergies) { this.allergies = allergies; }
+
+    public String getCurrentMedications() { return currentMedications; }
+    public void setCurrentMedications(String currentMedications) { this.currentMedications = currentMedications; }
+
+    public String getAdditionalNotes() { return additionalNotes; }
+    public void setAdditionalNotes(String additionalNotes) { this.additionalNotes = additionalNotes; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

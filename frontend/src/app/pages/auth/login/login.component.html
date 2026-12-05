@@ -24,17 +24,19 @@
         } @else if (activeTab === 'login') {
           Connectez-vous pour accéder à votre espace
         } @else {
-          @if (!isVet) {
-            Créez votre compte particulier (Propriétaire d'animaux)
-          } @else {
+          @if (selectedRole === 'VETERINAIRE') {
             Espace Praticien : Déposez votre candidature Vétérinaire
+          } @else if (selectedRole === 'PHARMACIE') {
+            Déposez votre candidature de pharmacie vétérinaire
+          } @else {
+            Créez votre compte particulier (Propriétaire d'animaux)
           }
         }
       </p>
     </div>
 
     <!-- BARRE D'ONGLETS PRINCIPALE : CONNEXION / INSCRIPTION -->
-    @if (loginView !== 'forgot' && !proRegistrationSuccess) {
+    @if (!proRegistrationSuccess) {
       <div class="tabs-segmented">
         <button type="button" class="tab-segment" [class.active]="activeTab === 'login'" (click)="setTab('login')">
           <lucide-icon name="user-round" [size]="18" [strokeWidth]="2"></lucide-icon>
@@ -49,22 +51,6 @@
 
     <!-- VUE 1 : FORMULAIRE DE CONNEXION -->
     @if (activeTab === 'login') {
-
-      <!-- VUE 1A : LOGIN NORMAL -->
-      @if (loginView === 'login') {
-        <!-- Boutons de remplissage rapide des comptes de test -->
-        <div class="demo-accounts-pill-row">
-          <button type="button" class="btn-demo-pill" (click)="fillDemo('user@medivet.com', 'Password123!')">
-            👤 Propriétaire
-          </button>
-          <button type="button" class="btn-demo-pill" (click)="fillDemo('dr.martin@medivet.com', 'Password123!')">
-            🩺 Vétérinaire
-          </button>
-          <button type="button" class="btn-demo-pill" (click)="fillDemo('admin@medivet.com', 'Admin123!')">
-            🛡️ Admin
-          </button>
-        </div>
-
         <form (ngSubmit)="onLogin()" novalidate class="form-body">
           <div class="field-group">
             <label>Email ou Nom d'utilisateur</label>
@@ -98,7 +84,7 @@
               <input type="checkbox" [(ngModel)]="rememberMe" name="rememberMe">
               <span>Se souvenir de moi</span>
             </label>
-            <a class="forgot-link" (click)="loginView = 'forgot'; forgotStep = 1; forgotEmail = ''" style="cursor:pointer">Mot de passe oublié ?</a>
+            <a class="forgot-link" (click)="openForgotModal()" style="cursor:pointer">Mot de passe oublié ?</a>
           </div>
 
           <button type="submit" class="btn-main-submit" [disabled]="isLoading">
@@ -110,63 +96,6 @@
             }
           </button>
         </form>
-      }
-
-      <!-- VUE 1B : MOT DE PASSE OUBLIÉ INLINE -->
-      @if (loginView === 'forgot') {
-        <div class="form-body forgot-form-centered">
-          <p class="forgot-inline-title">
-            <lucide-icon name="lock-keyhole" [size]="16" [strokeWidth]="2"></lucide-icon>
-            Réinitialisation du mot de passe
-          </p>
-
-          @if (forgotStep === 1) {
-            <div class="field-group">
-              <label>Votre adresse Email</label>
-              <div class="input-wrapper">
-                <span class="field-icon">
-                  <lucide-icon name="mail" [size]="16" [strokeWidth]="2"></lucide-icon>
-                </span>
-                <input type="email" [(ngModel)]="forgotEmail" name="forgotEmail" placeholder="jean@mail.com" required>
-              </div>
-            </div>
-
-            <button type="button" class="btn-main-submit" (click)="onForgotRequest()">
-              <span style="color: #ffffff !important; font-size: 14.5px; font-weight: 700; display: inline-block;">Obtenir mon code de vérification</span>
-              <lucide-icon name="arrow-right" [size]="18" [strokeWidth]="2" style="color: #ffffff !important;"></lucide-icon>
-            </button>
-          }
-
-          @if (forgotStep === 2) {
-            <div class="field-group">
-              <div class="token-confirmed-badge">
-                <lucide-icon name="shield-check" [size]="16" [strokeWidth]="2"></lucide-icon>
-                <span>Code reçu — saisissez votre nouveau mot de passe</span>
-              </div>
-            </div>
-
-            <div class="field-group">
-              <label>Nouveau mot de passe</label>
-              <div class="input-wrapper">
-                <span class="field-icon">
-                  <lucide-icon name="lock-keyhole" [size]="16" [strokeWidth]="2"></lucide-icon>
-                </span>
-                <input type="password" [(ngModel)]="forgotNewPassword" name="forgotNewPassword" placeholder="Au moins 6 caractères" required>
-              </div>
-            </div>
-
-            <button type="button" class="btn-main-submit" (click)="onForgotReset()">
-              <span style="color: #ffffff !important; font-size: 14.5px; font-weight: 700; display: inline-block;">Confirmer le nouveau mot de passe</span>
-              <lucide-icon name="circle-check" [size]="18" [strokeWidth]="2" style="color: #ffffff !important;"></lucide-icon>
-            </button>
-          }
-
-          <button type="button" class="btn-back-forgot" (click)="loginView = 'login'; forgotStep = 1">
-            <lucide-icon name="arrow-left" [size]="15" [strokeWidth]="2"></lucide-icon>
-            Retour à la connexion
-          </button>
-        </div>
-      }
     }
 
     <!-- VUE 2 : FORMULAIRE D'INSCRIPTION UNIFIÉ -->
@@ -199,6 +128,8 @@
             <span class="field-icon">
               @if (selectedRole === 'VETERINAIRE') {
                 <lucide-icon name="stethoscope" [size]="16" [strokeWidth]="2"></lucide-icon>
+              } @else if (selectedRole === 'PHARMACIE') {
+                <lucide-icon name="shield-check" [size]="16" [strokeWidth]="2"></lucide-icon>
               } @else {
                 <lucide-icon name="paw-print" [size]="16" [strokeWidth]="2"></lucide-icon>
               }
@@ -206,23 +137,24 @@
             <select [(ngModel)]="selectedRole" (change)="onRoleChange()" name="selectedRole" class="role-select">
               <option value="PARTICULIER">Particulier (Propriétaire d'animaux)</option>
               <option value="VETERINAIRE">Vétérinaire (Professionnel de santé)</option>
+              <option value="PHARMACIE">Pharmacie (Pharmacien vétérinaire)</option>
             </select>
           </div>
         </div>
 
         <div class="field-group">
-          <label>{{ selectedRole === 'VETERINAIRE' ? 'Email professionnel' : 'Email' }}</label>
+          <label>{{ selectedRole === 'PARTICULIER' ? 'Email' : 'Email professionnel' }}</label>
           <div class="input-wrapper">
             <span class="field-icon">
               <lucide-icon name="mail" [size]="16" [strokeWidth]="2"></lucide-icon>
             </span>
-            <input type="email" [(ngModel)]="regEmail" name="regEmail" [placeholder]="selectedRole === 'VETERINAIRE' ? 'dr.martin@clinique.fr' : 'jean@mail.com'" required>
+            <input type="email" [(ngModel)]="regEmail" name="regEmail" [placeholder]="selectedRole === 'VETERINAIRE' ? 'dr.martin@clinique.fr' : (selectedRole === 'PHARMACIE' ? 'contact@pharmacie-vet.fr' : 'jean@mail.com')" required>
           </div>
         </div>
 
         <div class="two-cols">
           <div class="field-group">
-            <label>{{ selectedRole === 'VETERINAIRE' ? 'Téléphone Pro' : 'Téléphone' }}</label>
+            <label>{{ selectedRole === 'PARTICULIER' ? 'Téléphone' : 'Téléphone Pro' }}</label>
             <div class="input-wrapper">
               <span class="field-icon">
                 <lucide-icon name="phone" [size]="16" [strokeWidth]="2"></lucide-icon>
@@ -241,12 +173,23 @@
           </div>
         </div>
 
-        <!-- SECTION DIPLÔME : AJOUTÉE SI RÔLE VÉTÉRINAIRE -->
-        @if (selectedRole === 'VETERINAIRE') {
+        @if (selectedRole !== 'PARTICULIER') {
           <div class="field-group">
-            <label>Diplôme Vétérinaire</label>
+            <label>Adresse professionnelle (facultatif)</label>
+            <div class="input-wrapper">
+              <span class="field-icon">
+                <lucide-icon name="map-pin" [size]="16" [strokeWidth]="2"></lucide-icon>
+              </span>
+              <input type="text" [(ngModel)]="regAdresse" name="regAdresse" placeholder="Adresse, Ville">
+            </div>
+          </div>
+        }
+
+        @if (selectedRole !== 'PARTICULIER') {
+          <div class="field-group">
+            <label>{{ selectedRole === 'VETERINAIRE' ? 'Diplôme vétérinaire ou justificatif ordinal' : 'Justificatif professionnel de la pharmacie' }}</label>
             <div class="upload-drop-area" [class.has-file]="selectedDiplomeFile">
-              <input type="file" id="diplomeFile" accept="image/*,.pdf" (change)="onFileSelected($event)">
+              <input type="file" id="diplomeFile" accept="image/png,image/jpeg,application/pdf,.pdf" (change)="onFileSelected($event)">
               <label for="diplomeFile" class="upload-label">
                 @if (selectedDiplomeFile) {
                   <span class="upload-status-icon success">
@@ -257,8 +200,8 @@
                   <span class="upload-status-icon">
                     <lucide-icon name="file-text" [size]="18" [strokeWidth]="2"></lucide-icon>
                   </span>
-                  <strong>Insérer une image de votre diplôme</strong>
-                  <small>JPG, PNG, PDF</small>
+                  <strong>Joindre votre justificatif professionnel</strong>
+                  <small>JPG, PNG ou PDF, 10 Mo maximum</small>
                 }
               </label>
             </div>
@@ -267,22 +210,30 @@
 
         <button type="submit" class="btn-main-submit" [disabled]="isLoading">
           @if (isLoading) {
-            <span>{{ selectedRole === 'VETERINAIRE' ? 'Envoi de la candidature...' : 'Création du compte...' }}</span>
+            <span>{{ selectedRole === 'PARTICULIER' ? 'Création du compte...' : 'Envoi de la candidature...' }}</span>
           } @else {
-            <span>{{ selectedRole === 'VETERINAIRE' ? 'Déposer ma candidature Vétérinaire' : 'Créer mon compte Particulier' }}</span>
+            <span>
+              @if (selectedRole === 'VETERINAIRE') {
+                Déposer ma candidature Vétérinaire
+              } @else if (selectedRole === 'PHARMACIE') {
+                Déposer ma candidature Pharmacie
+              } @else {
+                Créer mon compte Particulier
+              }
+            </span>
             <lucide-icon name="arrow-right" [size]="18" [strokeWidth]="2"></lucide-icon>
           }
         </button>
       </form>
     }
 
-    <!-- MESSAGE CRÉATIF DE SUCCÈS CANDIDATURE VÉTÉRINAIRE -->
+    <!-- Confirmation de candidature professionnelle en attente de validation -->
     @if (proRegistrationSuccess) {
       <div class="pro-success-view">
         <div class="pro-success-badge-card">
           <div class="pro-pulse-icon">
             <div class="icon-circle-bg">
-              <lucide-icon name="stethoscope" [size]="34" [strokeWidth]="2"></lucide-icon>
+              <lucide-icon [name]="selectedRole === 'VETERINAIRE' ? 'stethoscope' : 'shield-check'" [size]="34" [strokeWidth]="2"></lucide-icon>
             </div>
             <span class="pulse-check">
               <lucide-icon name="circle-check" [size]="18" [strokeWidth]="2.5"></lucide-icon>
@@ -293,16 +244,16 @@
           
           <div class="pro-practitioner-chip">
             <lucide-icon name="user-round" [size]="14" [strokeWidth]="2"></lucide-icon>
-            <span>Dr. {{ proNom }} {{ proPrenom }}</span>
+            <span>{{ proRoleLabel }} · {{ proPrenom }} {{ proNom }}</span>
           </div>
 
           <div class="pro-status-box">
             <div class="status-box-header">
               <lucide-icon name="clock" [size]="16" [strokeWidth]="2" class="status-clock-icon"></lucide-icon>
-              <span>Validation de votre diplôme en cours</span>
+              <span>Validation par un administrateur requise</span>
             </div>
             <p class="status-box-text">
-              Votre compte praticien a bien été créé ! Votre diplôme est en cours de validation par notre équipe sous <strong>24h à 48h</strong>.
+              Votre demande {{ proRoleLabel.toLowerCase() }} a bien été enregistrée. Votre compte reste <strong>en attente de validation administrative</strong> et ne possède pas encore les permissions professionnelles.
             </p>
           </div>
 
@@ -318,7 +269,7 @@
       </div>
     }
 
-    @if (loginView !== 'forgot' && !proRegistrationSuccess) {
+    @if (!proRegistrationSuccess) {
       <!-- SÉPARATEUR OU -->
       <div class="divider-ou">
         <span>ou</span>
@@ -346,4 +297,173 @@
     </div>
 
   </div>
+
+  <!-- MODALE INTÉGRÉE : MOT DE PASSE OUBLIÉ / RÉINITIALISATION -->
+  @if (isForgotModalOpen) {
+    <div class="forgot-modal-backdrop" (click)="closeForgotModal()">
+      <div class="forgot-modal-card" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="forgotModalTitle">
+        <div class="forgot-modal-header">
+          <div class="forgot-modal-title-wrap">
+            <span class="forgot-modal-icon-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+            </span>
+            <div>
+              <h3 id="forgotModalTitle">Mot de passe oublié</h3>
+              <p>Réinitialisation sécurisée de votre compte MediVet</p>
+            </div>
+          </div>
+          <button type="button" class="forgot-modal-close" (click)="closeForgotModal()" [disabled]="forgotLoading" aria-label="Fermer">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18"></path>
+              <path d="m6 6 12 12"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div class="forgot-steps-bar">
+          <div class="forgot-step-pill" [class.active]="forgotStep === 1" [class.done]="forgotStep === 2">
+            <span>1</span>
+            <span>Email</span>
+          </div>
+          <div class="forgot-step-line" [class.active]="forgotStep === 2"></div>
+          <div class="forgot-step-pill" [class.active]="forgotStep === 2">
+            <span>2</span>
+            <span>Nouveau mot de passe</span>
+          </div>
+        </div>
+
+        @if (forgotError) {
+          <div class="forgot-banner error">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:1px">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" x2="12" y1="8" y2="12"></line>
+              <line x1="12" x2="12.01" y1="16" y2="16"></line>
+            </svg>
+            <span>{{ forgotError }}</span>
+          </div>
+        }
+
+        @if (forgotInfo) {
+          <div class="forgot-banner info">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:1px">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+            <span>{{ forgotInfo }}</span>
+          </div>
+        }
+
+        @if (forgotStep === 1) {
+          <form (ngSubmit)="onForgotRequest()" novalidate class="forgot-modal-body">
+            <div class="field-group">
+              <label>Adresse email du compte *</label>
+              <div class="input-wrapper">
+                <span class="field-icon">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="20" height="16" x="2" y="4" rx="2"></rect>
+                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+                  </svg>
+                </span>
+                <input type="email" [(ngModel)]="forgotEmail" name="forgotEmailModal" placeholder="exemple@medivet.fr" required autofocus>
+              </div>
+            </div>
+
+            <div class="forgot-modal-actions">
+              <button type="button" class="btn-back-forgot" (click)="closeForgotModal()" [disabled]="forgotLoading">
+                Annuler
+              </button>
+              <button type="submit" class="btn-main-submit" [disabled]="forgotLoading">
+                @if (forgotLoading) {
+                  <span>Génération du jeton...</span>
+                } @else {
+                  <span>Recevoir le jeton</span>
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14"></path>
+                    <path d="m12 5 7 7-7 7"></path>
+                  </svg>
+                }
+              </button>
+            </div>
+          </form>
+        }
+
+        @if (forgotStep === 2) {
+          <form (ngSubmit)="onForgotReset()" novalidate class="forgot-modal-body">
+            <div class="token-confirmed-badge">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path>
+                <path d="m9 12 2 2 4-4"></path>
+              </svg>
+              <span>Compte vérifié : <strong>{{ forgotEmail }}</strong></span>
+            </div>
+
+            <div class="field-group">
+              <label>Nouveau mot de passe *</label>
+              <div class="input-wrapper">
+                <span class="field-icon">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                  </svg>
+                </span>
+                <input [type]="showForgotPassword ? 'text' : 'password'" [(ngModel)]="forgotNewPassword" name="forgotNewPasswordModal" placeholder="Au moins 6 caractères" required autofocus>
+                <button type="button" class="btn-eye" (click)="showForgotPassword = !showForgotPassword" [attr.aria-label]="showForgotPassword ? 'Masquer' : 'Afficher'">
+                  @if (showForgotPassword) {
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path>
+                      <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path>
+                      <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path>
+                      <path d="m2 2 20 20"></path>
+                    </svg>
+                  } @else {
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path>
+                      <circle cx="12" cy="12" r="3"></circle>
+                    </svg>
+                  }
+                </button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label>Confirmer le mot de passe *</label>
+              <div class="input-wrapper">
+                <span class="field-icon">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                  </svg>
+                </span>
+                <input [type]="showForgotPassword ? 'text' : 'password'" [(ngModel)]="forgotConfirmPassword" name="forgotConfirmPasswordModal" placeholder="Répétez le mot de passe" required>
+              </div>
+            </div>
+
+            <div class="forgot-modal-actions">
+              <button type="button" class="btn-back-forgot" (click)="forgotStep = 1; forgotError = null; forgotInfo = null" [disabled]="forgotLoading">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m12 19-7-7 7-7"></path>
+                  <path d="M19 12H5"></path>
+                </svg>
+                Étape 1
+              </button>
+              <button type="submit" class="btn-main-submit" [disabled]="forgotLoading">
+                @if (forgotLoading) {
+                  <span>Mise à jour...</span>
+                } @else {
+                  <span>Valider le mot de passe</span>
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <path d="m9 12 2 2 4-4"></path>
+                  </svg>
+                }
+              </button>
+            </div>
+          </form>
+        }
+      </div>
+    </div>
+  }
 </div>

@@ -85,6 +85,8 @@ export class ReportMap {
   private map!: L.Map;
   private pickedMarker: L.Marker | null = null;
   private fittedToData = false;
+  /** Repousse la fermeture de la carte pour laisser le temps de cliquer dessus. */
+  private closeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     afterNextRender(() => this.init());
@@ -177,14 +179,15 @@ export class ReportMap {
       icon: PINS[pinKind(report.status)],
     });
     const entry: MarkerEntry = { marker, report };
-    marker.bindPopup(() => this.buildPopup(entry.report), {
+    marker.bindPopup(() => this.buildPopup(marker, entry.report), {
       closeButton: false,
       offset: [0, -42],
       className: 'help-popup',
     });
-    // Afficher le popup au survol du marqueur
-    marker.on('mouseover', () => marker.openPopup());
-    marker.on('mouseout', () => marker.closePopup());
+    // Afficher la carte au survol du marqueur ; un clic ouvre le détail
+    marker.on('mouseover', () => this.openCard(marker));
+    marker.on('mouseout', () => this.scheduleClose(marker));
+    marker.on('click', () => this.store.selectedReportId.set(entry.report.id));
     marker.addTo(this.map);
     return entry;
   }
@@ -198,13 +201,18 @@ export class ReportMap {
   }
 
   /** Construit le popup avec textContent : les donnees saisies ne sont jamais lues comme du HTML. */
-  private buildPopup(report: ReportSummary): HTMLElement {
+  private buildPopup(marker: L.Marker, report: ReportSummary): HTMLElement {
     const distance = distanceMeters(this.store.referencePosition(), {
       lat: report.latitude,
       lng: report.longitude,
     });
     const root = document.createElement('div');
     root.className = 'map-popup';
+    // La carte reste ouverte tant que le curseur est dessus, et un clic ouvre le détail.
+    L.DomEvent.disableClickPropagation(root);
+    root.addEventListener('mouseenter', () => this.clearCloseTimer());
+    root.addEventListener('mouseleave', () => this.scheduleClose(marker));
+    root.addEventListener('click', () => this.store.selectedReportId.set(report.id));
 
     const photo = document.createElement('img');
     photo.src = report.photoUrl;
@@ -242,11 +250,29 @@ export class ReportMap {
     details.type = 'button';
     details.className = 'map-popup-details';
     details.textContent = 'Voir détails →';
-    details.addEventListener('click', () => this.store.selectedReportId.set(report.id));
 
     text.append(title, location, age, details);
     root.append(photo, text);
     return root;
+  }
+
+  /** Ouvre la carte du signalement et annule toute fermeture en attente. */
+  private openCard(marker: L.Marker): void {
+    this.clearCloseTimer();
+    marker.openPopup();
+  }
+
+  /** Programme la fermeture de la carte, annulable si le curseur entre dessus. */
+  private scheduleClose(marker: L.Marker): void {
+    this.clearCloseTimer();
+    this.closeTimer = setTimeout(() => marker.closePopup(), 200);
+  }
+
+  private clearCloseTimer(): void {
+    if (this.closeTimer !== null) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = null;
+    }
   }
 
   private showPicked(picked: Coordinates | null): void {

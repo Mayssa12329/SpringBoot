@@ -7,6 +7,9 @@
       Voir mes consultations →
     </button>
   </div>
+  <div class="toast toast-success" *ngIf="waitingListSuccess">
+    <span>✅ {{ waitingListSuccess }}</span>
+  </div>
   <div class="toast toast-error" *ngIf="bookingError">
     ❌ {{ bookingError }}
   </div>
@@ -75,53 +78,56 @@
         <div
           class="vet-card"
           *ngFor="let vet of filteredVets"
-          [class.selected]="selectedVet?.id === vet.id"
+          [class.selected]="selectedVet?.id === vet.id && selectedVet?.email === vet.email"
           (click)="selectVet(vet)"
         >
-          <!-- Avatar -->
-          <div class="vet-avatar">
-            <div class="avatar-circle">
-              {{ vet.firstName.charAt(0) }}{{ vet.lastName.charAt(0) }}
+          <div class="vet-card-top">
+            <!-- Avatar -->
+            <div class="vet-avatar">
+              <div class="avatar-circle">
+                {{ (vet.firstName || 'D').charAt(0) }}{{ (vet.lastName || 'R').charAt(0) }}
+              </div>
+              <span class="online-dot" [class.green]="hasAvailableToday(vet)"></span>
             </div>
-            <span class="online-dot" [class.green]="vet.availability === 'today'"></span>
-          </div>
 
-          <!-- Info -->
-          <div class="vet-info">
-            <div class="vet-name">
-              Dr. {{ vet.firstName }} {{ vet.lastName }}
-              <svg class="verified" viewBox="0 0 24 24" fill="#00b894">
-                <path d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"/>
-              </svg>
-            </div>
-            <div class="vet-specialty">{{ getSpecialtyLabel(vet.consultationType) }}</div>
-            <div class="vet-rating">
-              <span class="stars" *ngFor="let s of getStars(vet.rating)">{{ s }}</span>
-          <span class="rating-num">{{ vet.rating ?? '—' }}</span>
-          <span class="review-count">({{ vet.reviewCount ?? 0 }} avis)</span>
+            <!-- Info -->
+            <div class="vet-info">
+              <div class="vet-name">
+                <span>Dr. {{ vet.firstName }} {{ vet.lastName }}</span>
+                <svg *ngIf="vet.hasBookingProfile !== false" class="verified" viewBox="0 0 24 24" fill="#00b894">
+                  <path d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"/>
+                </svg>
+              </div>
+              <div class="vet-specialty">{{ getSpecialtyLabel(vet.consultationType) }}</div>
             </div>
           </div>
 
-          <!-- Meta -->
-          <div class="vet-meta">
-            <div class="meta-row">
-              <span class="meta-icon">📍</span>
-              <span>{{ vet.city }}</span>
+          <div class="vet-card-footer">
+            <div class="vet-meta">
+              <div class="meta-row" *ngIf="vet.city">
+                <span class="meta-icon">📍</span>
+                <span>{{ vet.city }}</span>
+              </div>
+              <div class="meta-row" *ngIf="vet.clinicName && vet.clinicName !== vet.city">
+                <span class="meta-icon">🏥</span>
+                <span>{{ vet.clinicName }}</span>
+              </div>
+              <div class="avail-badge" [ngClass]="getAvailabilityClass(vet)">
+                <span class="avail-dot"></span>
+                {{ getAvailabilityLabel(vet) }}
+              </div>
             </div>
-            <div class="meta-row">
-              <span class="meta-icon">📅</span>
-              <span>{{ vet.experience }}+ ans d'exp.</span>
-            </div>
-          <div class="avail-badge" [ngClass]="getAvailabilityClass(vet)">
-              <span class="avail-dot"></span>
-              {{ getAvailabilityLabel(vet) }}
-            </div>
-          </div>
 
-          <!-- Book Button -->
-          <button type="button" class="btn-book" (click)="selectVet(vet); $event.stopPropagation()">
-            Prendre rendez-vous →
-          </button>
+            <!-- Book Button -->
+            <button
+              type="button"
+              class="btn-book"
+              [disabled]="vet.hasBookingProfile === false"
+              (click)="selectVet(vet); $event.stopPropagation()"
+            >
+              {{ vet.hasBookingProfile === false ? 'Agenda non publié' : 'Prendre rendez-vous →' }}
+            </button>
+          </div>
         </div>
 
         <div class="empty" *ngIf="filteredVets.length === 0">
@@ -177,17 +183,33 @@
             class="time-slot"
             *ngFor="let slot of slots"
             [class.booked]="slot.status === 'BOOKED'"
-            [class.active]="selectedSlot?.id === slot.id"
+            [class.active]="selectedSlot?.id === slot.id || selectedFullSlot?.id === slot.id"
             (click)="selectSlot(slot)"
-            [disabled]="slot.status !== 'AVAILABLE'"
+            [title]="slot.status === 'BOOKED' ? 'Créneau complet — cliquez pour rejoindre la liste d’attente' : 'Disponible'"
           >
             {{ formatSlotTime(slot.startTime) }}
+            <span *ngIf="slot.status === 'BOOKED'" style="display:block;font-size:10px;opacity:0.85;">Complet</span>
+          </button>
+        </div>
+
+        <div class="waitlist-banner" *ngIf="selectedFullSlot">
+          <span>Créneau de {{ formatSlotTime(selectedFullSlot.startTime) }} complet.</span>
+          <button type="button" class="btn-waitlist-join" [disabled]="waitingListLoading" (click)="joinSelectedWaitingList()">
+            {{ waitingListLoading ? 'Inscription...' : 'Rejoindre la liste d’attente' }}
           </button>
         </div>
 
         <ng-template #noSlots>
           <p class="no-slots">
-            {{ slotsLoading ? 'Vérification des horaires…' : selectedVet ? 'Aucun créneau disponible pour cette date.' : 'Sélectionnez un vétérinaire pour voir les créneaux disponibles.' }}
+            {{
+              slotsLoading
+                ? 'Vérification des horaires…'
+                : selectedVet?.hasBookingProfile === false
+                  ? 'Ce vétérinaire est enregistré mais n’a pas encore publié son agenda dans VetBooking.'
+                  : selectedVet
+                    ? 'Aucun créneau disponible pour cette date.'
+                    : 'Sélectionnez un vétérinaire pour voir les créneaux disponibles.'
+            }}
           </p>
         </ng-template>
       </div>
@@ -223,5 +245,56 @@
 
     </section>
 
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       MA LISTE D'ATTENTE
+  ══════════════════════════════════════════ -->
+  <section class="owner-activity-grid" *ngIf="myWaitingList.length > 0">
+    <div class="activity-card" *ngIf="myWaitingList.length > 0">
+      <div class="section-header">
+        <h2>⏳ Ma liste d’attente</h2>
+      </div>
+      <div class="activity-list">
+        <div class="activity-row" *ngFor="let wl of myWaitingList">
+          <div class="activity-info">
+            <strong>Dr. {{ wl.vetFullName }}</strong>
+            <span>{{ wl.slotStartTime | date:'dd/MM/yyyy à HH:mm' }} · {{ getSpecialtyLabel(wl.consultationType) }}</span>
+          </div>
+          <div class="activity-actions">
+            <span class="badge-status" [class.offered]="wl.status === 'OFFERED'">{{ wl.status }}</span>
+            <button *ngIf="wl.status === 'OFFERED'" type="button" class="btn-mini-accept" (click)="acceptWaitingOffer(wl)">Accepter</button>
+            <button *ngIf="wl.status === 'WAITING' || wl.status === 'OFFERED'" type="button" class="btn-mini-cancel" (click)="cancelWaitingEntry(wl)">Quitter</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modal modification rendez-vous -->
+  <div class="booking-modal-backdrop" *ngIf="editingAppt" (click)="editingAppt = null">
+    <div class="booking-modal-card" (click)="$event.stopPropagation()">
+      <h3>Modifier le rendez-vous — Dr. {{ editingAppt.vetFullName }}</h3>
+      <label>Nouvelle date (optionnel)</label>
+      <input type="date" [(ngModel)]="modifyDate" (change)="loadModifyApptSlots()" />
+      <div class="modify-slots-wrap" *ngIf="modifySlots.length > 0">
+        <button
+          type="button"
+          *ngFor="let s of modifySlots"
+          class="time-slot"
+          [class.active]="modifySlotId === s.id"
+          (click)="modifySlotId = (modifySlotId === s.id ? null : s.id)">
+          {{ formatSlotTime(s.startTime) }}
+        </button>
+      </div>
+      <label>Notes</label>
+      <textarea rows="3" [(ngModel)]="modifyNotes" placeholder="Remarques pour le vétérinaire..."></textarea>
+      <div class="booking-modal-actions">
+        <button type="button" class="btn-mini-cancel" (click)="editingAppt = null">Fermer</button>
+        <button type="button" class="btn-mini-accept" [disabled]="modifySaving" (click)="saveModifiedAppt()">
+          {{ modifySaving ? 'Enregistrement...' : 'Enregistrer' }}
+        </button>
+      </div>
+    </div>
   </div>
 </div>

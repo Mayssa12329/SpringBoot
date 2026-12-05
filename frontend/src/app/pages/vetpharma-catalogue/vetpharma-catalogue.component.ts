@@ -1,9 +1,11 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, forkJoin, of } from 'rxjs';
 import { SearchService } from '../../services/search.service';
+import { AuthService } from '../../services/auth.service';
+import { PetPassService } from '../../services/petpass.service';
 
 interface CatalogueItem {
   stockId: number;
@@ -12,6 +14,7 @@ interface CatalogueItem {
   description: string;
   categorie: string;
   unite: string;
+  prix: number | null;
   pharmacieId: number;
   pharmacieNom: string;
   pharmacieAdresse: string;
@@ -201,7 +204,7 @@ interface DisplayMedication {
 
               <!-- Price Pill -->
               <div class="price-pill">
-                {{ med.prixDt }} DT
+                {{ med.prixDt }}
               </div>
 
               <!-- Action Button -->
@@ -230,7 +233,7 @@ interface DisplayMedication {
                 <img [src]="selectedMed()!.imageUrl" [alt]="selectedMed()!.nom" class="modal-img" (error)="onImgErr($event)" />
                 <div>
                   <span class="modal-cat-badge">{{ selectedMed()!.categorie }}</span>
-                  <div class="modal-price">{{ selectedMed()!.prixDt }} DT</div>
+                  <div class="modal-price">{{ selectedMed()!.prixDt }}</div>
                   <div class="modal-unit">Unité : {{ selectedMed()!.unite }}</div>
                 </div>
               </div>
@@ -240,6 +243,30 @@ interface DisplayMedication {
                 <div><strong>Adresse :</strong> {{ selectedMed()!.pharmacieAdresse }}, {{ selectedMed()!.pharmacieVille }}</div>
                 <div><strong>Téléphone :</strong> {{ selectedMed()!.pharmacieTelephone || 'N/A' }}</div>
                 <div><strong>Stock disponible :</strong> {{ selectedMed()!.quantiteDispo }} ({{ selectedMed()!.statut }})</div>
+              </div>
+
+              <!-- Associer le produit à un animal (H – étape 8) -->
+              <div class="modal-assoc">
+                <label class="modal-assoc-label">Associer ce produit à un animal</label>
+                <div class="modal-assoc-row">
+                  <select class="modal-assoc-select" [(ngModel)]="assocAnimalId">
+                    <option value="">— Sélectionner un animal —</option>
+                    @for (a of animals(); track a.id) {
+                      <option [value]="a.id">{{ a.name }} ({{ a.species }})</option>
+                    }
+                  </select>
+                  <button
+                    type="button"
+                    class="btn-assoc"
+                    [disabled]="!assocAnimalId || assocSaving"
+                    (click)="associerProduit()"
+                  >
+                    {{ assocSaving ? 'Association…' : 'Associer' }}
+                  </button>
+                </div>
+                @if (assocMsg()) {
+                  <p class="modal-assoc-msg" [class.is-error]="assocError()">{{ assocMsg() }}</p>
+                }
               </div>
             </div>
             <div class="modal-footer">
@@ -627,6 +654,65 @@ interface DisplayMedication {
       cursor: pointer;
     }
 
+    .modal-assoc {
+      margin-top: 14px;
+      padding: 12px 14px;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .modal-assoc-label {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #065f46;
+    }
+
+    .modal-assoc-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .modal-assoc-select {
+      flex: 1 1 180px;
+      padding: 8px 12px;
+      border-radius: 9999px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      font-size: 0.85rem;
+      color: #091e3a;
+    }
+
+    .btn-assoc {
+      padding: 8px 18px;
+      border-radius: 9999px;
+      border: none;
+      background: #059669;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    .btn-assoc:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .modal-assoc-msg {
+      margin: 0;
+      font-size: 0.8rem;
+      color: #047857;
+    }
+
+    .modal-assoc-msg.is-error {
+      color: #b91c1c;
+    }
+
     @media (max-width: 768px) {
       .banner-right { display: none; }
       .med-row { flex-wrap: wrap; }
@@ -636,12 +722,19 @@ interface DisplayMedication {
 export class VetPharmaCatalogueComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly searchService = inject(SearchService);
+  private readonly auth = inject(AuthService);
+  private readonly petpass = inject(PetPassService);
 
   loading = signal(true);
   medications = signal<DisplayMedication[]>([]);
   pharmacies = signal<PharmacieItem[]>([]);
   animals = signal<AnimalOption[]>([]);
   selectedMed = signal<DisplayMedication | null>(null);
+
+  assocAnimalId = '';
+  assocSaving = false;
+  assocMsg = signal('');
+  assocError = signal(false);
 
   selectedAnimal = '';
   selectedCategorie = '';
@@ -669,10 +762,16 @@ export class VetPharmaCatalogueComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    const userId = this.auth.currentUser()?.id;
+    const token = this.auth.token();
+    const headers = token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+
     forkJoin({
       catalogue: this.http.get<CatalogueItem[]>('/api/v1/produits/catalogue').pipe(catchError(() => of([]))),
       pharmacies: this.http.get<PharmacieItem[]>('/api/v1/produits/pharmacies').pipe(catchError(() => of([]))),
-      animals: this.http.get<AnimalOption[]>('/api/v1/animals').pipe(catchError(() => of([])))
+      animals: userId != null
+        ? this.http.get<AnimalOption[]>(`/api/v1/animals/my-pets?ownerId=${userId}`, { headers }).pipe(catchError(() => of([])))
+        : of([])
     }).subscribe(({ catalogue, pharmacies, animals }) => {
       this.pharmacies.set(pharmacies);
       this.animals.set(animals);
@@ -692,7 +791,7 @@ export class VetPharmaCatalogueComponent implements OnInit {
         pharmacieTelephone: item.pharmacieTelephone,
         quantiteDispo: item.quantiteDispo,
         statut: item.statut,
-        prixDt: this.computePrice(item.categorie, item.nom).toFixed(3),
+        prixDt: this.formatPrix(item.prix),
         imageUrl: this.resolveImage(item.nom, item.categorie)
       }));
 
@@ -702,6 +801,9 @@ export class VetPharmaCatalogueComponent implements OnInit {
   }
 
   openDetails(med: DisplayMedication): void {
+    this.assocAnimalId = '';
+    this.assocMsg.set('');
+    this.assocError.set(false);
     this.selectedMed.set(med);
   }
 
@@ -709,16 +811,37 @@ export class VetPharmaCatalogueComponent implements OnInit {
     this.selectedMed.set(null);
   }
 
-  private computePrice(categorie: string, nom: string): number {
-    const c = (categorie || '').toLowerCase();
-    const n = (nom || '').toLowerCase();
-    if (n.includes('amoxicilline')) return 18.5;
-    if (n.includes('vermifuge') || n.includes('milbemax') || n.includes('praziquantel')) return 12.0;
-    if (n.includes('frontline') || n.includes('nexgard') || c.includes('antiparasitaire')) return 25.0;
-    if (n.includes('shampooing') || n.includes('douxo') || c.includes('hygiène')) return 32.0;
-    if (c.includes('vaccin')) return 38.0;
-    if (c.includes('ains')) return 22.0;
-    return 18.5;
+  /** Associe le produit sélectionné à un animal du propriétaire (POST /animals/{id}/medications). */
+  associerProduit(): void {
+    const med = this.selectedMed();
+    const animalId = this.assocAnimalId ? Number(this.assocAnimalId) : null;
+    if (!med || !animalId) return;
+
+    this.assocSaving = true;
+    this.assocMsg.set('');
+    this.assocError.set(false);
+    this.petpass.addMedication(animalId, {
+      name: med.nom,
+      dosage: med.unite,
+      startDate: new Date().toISOString().slice(0, 10),
+      status: 'En cours'
+    }).pipe(catchError(() => {
+      this.assocSaving = false;
+      this.assocError.set(true);
+      this.assocMsg.set('Échec de l\'association au carnet de l\'animal.');
+      return of(null);
+    })).subscribe(res => {
+      this.assocSaving = false;
+      if (res) {
+        this.assocError.set(false);
+        this.assocMsg.set(`${med.nom} associé au carnet de l'animal.`);
+      }
+    });
+  }
+
+  private formatPrix(prix: number | null | undefined): string {
+    if (prix === null || prix === undefined) return '—';
+    return `${Number(prix).toFixed(2)} DT`;
   }
 
   private resolveImage(nom: string, categorie: string): string {
@@ -730,11 +853,11 @@ export class VetPharmaCatalogueComponent implements OnInit {
     if (n.includes('ivermectine') || n.includes('frontline') || n.includes('nexgard')) return 'assets/images/med-ivermectine.png';
     if (n.includes('meloxicam') || c.includes('ains')) return 'assets/images/med-meloxicam.png';
     if (n.includes('praziquantel') || n.includes('milbemax')) return 'assets/images/med-praziquantel.png';
-    return 'assets/images/med-paracetamol.png';
+    return 'assets/images/tab-medications.png';
   }
 
   onImgErr(e: Event): void {
-    (e.target as HTMLImageElement).src = 'assets/images/med-amoxicilline.webp';
+    (e.target as HTMLImageElement).src = 'assets/images/tab-medications.png';
   }
 
   hideOnErr(e: Event): void {

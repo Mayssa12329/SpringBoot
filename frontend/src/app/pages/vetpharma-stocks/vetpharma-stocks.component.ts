@@ -12,6 +12,7 @@ interface CatalogueItem {
   description: string;
   categorie: string;
   unite: string;
+  prix: number | null;
   pharmacieId: number;
   pharmacieNom: string;
   pharmacieAdresse: string;
@@ -117,7 +118,6 @@ interface StockRow {
             <span class="kpi-label">Total Produits</span>
             <div class="kpi-value-row">
               <span class="kpi-value">{{ totalProduits() }}</span>
-              <span class="kpi-trend green">↑ +2</span>
             </div>
           </div>
         </div>
@@ -151,7 +151,7 @@ interface StockRow {
           <div class="kpi-body">
             <span class="kpi-label">Valeur du Stock</span>
             <div class="kpi-value-row">
-              <span class="kpi-value">{{ totalValeurDt() }} DT</span>
+              <span class="kpi-value">{{ totalValeurDt() }}</span>
             </div>
           </div>
         </div>
@@ -169,7 +169,6 @@ interface StockRow {
             <span class="kpi-label">Commandes du Mois</span>
             <div class="kpi-value-row">
               <span class="kpi-value">{{ commandesCount() }}</span>
-              <span class="kpi-trend green">↑ +1</span>
             </div>
           </div>
         </div>
@@ -201,6 +200,13 @@ interface StockRow {
                 class="table-search-input"
               />
             </div>
+
+            <button type="button" class="btn-add-product" (click)="openPharmaModal()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="15" height="15">
+                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+              </svg>
+              Nouvelle pharmacie
+            </button>
 
             <button type="button" class="btn-add-product" (click)="openAddModal()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="15" height="15">
@@ -278,7 +284,7 @@ interface StockRow {
 
                     <!-- Prix (DT) -->
                     <td class="center">
-                      <span class="price-text">{{ row.prixDt }} DT</span>
+                      <span class="price-text">{{ row.prixDt }}</span>
                     </td>
 
                     <!-- Actions -->
@@ -394,6 +400,10 @@ interface StockRow {
                 </div>
               </div>
               <div class="form-group">
+                <label>Prix unitaire (DT)</label>
+                <input type="number" min="0" step="0.01" [(ngModel)]="newProdPrix" placeholder="Ex: 12.50" class="modal-input" />
+              </div>
+              <div class="form-group">
                 <label>Description</label>
                 <input type="text" [(ngModel)]="newProdDescription" placeholder="Description courte..." class="modal-input" />
               </div>
@@ -402,6 +412,44 @@ interface StockRow {
               <button type="button" class="btn-cancel" (click)="closeAddModal()">Annuler</button>
               <button type="button" class="btn-save" [disabled]="savingProduct()" (click)="submitNewProduct()">
                 {{ savingProduct() ? 'Enregistrement...' : 'Enregistrer' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- ══════════════ 5. ADD PHARMACY MODAL ══════════════ -->
+      @if (showPharmaModal()) {
+        <div class="modal-backdrop" (click)="closePharmaModal()">
+          <div class="modal-card" (click)="$event.stopPropagation()">
+            <div class="modal-header">
+              <h3>Enregistrer une pharmacie</h3>
+              <button type="button" class="modal-close" (click)="closePharmaModal()">✕</button>
+            </div>
+            <div class="modal-body">
+              <div class="form-group">
+                <label>Nom de la pharmacie *</label>
+                <input type="text" [(ngModel)]="newPharmaNom" placeholder="Ex: Pharmacie Vétérinaire Centrale" class="modal-input" />
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Ville *</label>
+                  <input type="text" [(ngModel)]="newPharmaVille" placeholder="Ex: Paris" class="modal-input" />
+                </div>
+                <div class="form-group">
+                  <label>Téléphone</label>
+                  <input type="text" [(ngModel)]="newPharmaTel" placeholder="Ex: 0102030405" class="modal-input" />
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Adresse</label>
+                <input type="text" [(ngModel)]="newPharmaAdresse" placeholder="Ex: 12 Rue de la Paix" class="modal-input" />
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn-cancel" (click)="closePharmaModal()">Annuler</button>
+              <button type="button" class="btn-save" [disabled]="savingPharma()" (click)="submitNewPharma()">
+                {{ savingPharma() ? 'Enregistrement...' : 'Enregistrer' }}
               </button>
             </div>
           </div>
@@ -1003,11 +1051,18 @@ export class VetPharmaStocksComponent implements OnInit {
   // Modal state
   showAddModal = signal(false);
   savingProduct = signal(false);
+  showPharmaModal = signal(false);
+  savingPharma = signal(false);
+  newPharmaNom = '';
+  newPharmaVille = '';
+  newPharmaAdresse = '';
+  newPharmaTel = '';
   newProdNom = '';
   newProdCategorie = 'Antibiotique';
   newProdUnite = 'comprimé';
   newProdPharmacieId: number | null = null;
   newProdQuantite = 50;
+  newProdPrix = 0;
   newProdDescription = '';
 
   // Toast
@@ -1056,8 +1111,10 @@ export class VetPharmaStocksComponent implements OnInit {
   );
 
   readonly totalValeurDt = computed(() => {
-    const sum = this.rows().reduce((acc, r) => acc + r.quantiteDispo * r.unitPrice, 0);
-    return sum.toFixed(3);
+    const priced = this.rows().filter(r => r.unitPrice > 0);
+    if (priced.length === 0) return '—';
+    const sum = priced.reduce((acc, r) => acc + r.quantiteDispo * r.unitPrice, 0);
+    return `${sum.toFixed(3)} DT`;
   });
 
   readonly commandesCount = computed(() => this.stats().commandesDuMois);
@@ -1082,7 +1139,7 @@ export class VetPharmaStocksComponent implements OnInit {
       this.stats.set(stats);
 
       const mapped: StockRow[] = catalogue.map(item => {
-        const unitPrice = this.computePrice(item.categorie, item.nom);
+        const prix = (item.prix === null || item.prix === undefined) ? null : Number(item.prix);
         return {
           stockId: item.stockId,
           produitId: item.produitId,
@@ -1095,8 +1152,8 @@ export class VetPharmaStocksComponent implements OnInit {
           quantiteDispo: item.quantiteDispo,
           newStock: item.quantiteDispo,
           statut: item.statut,
-          unitPrice,
-          prixDt: unitPrice.toFixed(3),
+          unitPrice: prix === null ? 0 : prix,
+          prixDt: prix === null ? '—' : `${prix.toFixed(2)} DT`,
           imageUrl: this.resolveImage(item.nom, item.categorie),
           updating: false
         };
@@ -1130,10 +1187,54 @@ export class VetPharmaStocksComponent implements OnInit {
       });
   }
 
+  openPharmaModal(): void {
+    this.newPharmaNom = '';
+    this.newPharmaVille = '';
+    this.newPharmaAdresse = '';
+    this.newPharmaTel = '';
+    this.showPharmaModal.set(true);
+  }
+
+  closePharmaModal(): void {
+    this.showPharmaModal.set(false);
+  }
+
+  submitNewPharma(): void {
+    if (!this.newPharmaNom.trim() || !this.newPharmaVille.trim()) {
+      this.toast('Le nom et la ville de la pharmacie sont obligatoires', true);
+      return;
+    }
+    this.savingPharma.set(true);
+    this.http.post<PharmacieItem>('/api/v1/produits/pharmacies', {
+      nom: this.newPharmaNom.trim(),
+      ville: this.newPharmaVille.trim(),
+      adresse: this.newPharmaAdresse.trim(),
+      telephone: this.newPharmaTel.trim()
+    }).pipe(catchError(() => {
+      this.savingPharma.set(false);
+      this.toast('Erreur lors de la création de la pharmacie', true);
+      return of(null);
+    })).subscribe(created => {
+      this.savingPharma.set(false);
+      if (created) {
+        this.newProdPharmacieId = created.pharmacieId;
+        this.closePharmaModal();
+        this.toast(`Pharmacie "${created.nom}" enregistrée dans PostgreSQL`, false);
+        this.loadData();
+      }
+    });
+  }
+
   openAddModal(): void {
+    if (this.pharmacies().length === 0) {
+      this.toast('Veuillez d\'abord créer une pharmacie', true);
+      this.openPharmaModal();
+      return;
+    }
     this.newProdNom = '';
     this.newProdDescription = '';
-    this.newProdQuantite = 50;
+    this.newProdQuantite = 0;
+    this.newProdPrix = 0;
     this.showAddModal.set(true);
   }
 
@@ -1152,6 +1253,7 @@ export class VetPharmaStocksComponent implements OnInit {
       description: this.newProdDescription.trim() || this.newProdCategorie,
       categorie: this.newProdCategorie,
       unite: this.newProdUnite,
+      prix: this.newProdPrix > 0 ? this.newProdPrix : null,
       pharmacieId: this.newProdPharmacieId,
       quantiteDispo: this.newProdQuantite
     }).pipe(catchError(() => {
@@ -1178,18 +1280,6 @@ export class VetPharmaStocksComponent implements OnInit {
     }
   }
 
-  private computePrice(categorie: string, nom: string): number {
-    const c = (categorie || '').toLowerCase();
-    const n = (nom || '').toLowerCase();
-    if (n.includes('amoxicilline')) return 18.5;
-    if (n.includes('vermifuge') || n.includes('milbemax') || n.includes('praziquantel')) return 12.0;
-    if (n.includes('frontline') || n.includes('nexgard') || c.includes('antiparasitaire')) return 25.0;
-    if (n.includes('shampooing') || n.includes('douxo') || c.includes('hygiène')) return 32.0;
-    if (c.includes('vaccin')) return 38.0;
-    if (c.includes('ains')) return 22.0;
-    return 18.5;
-  }
-
   private resolveImage(nom: string, categorie: string): string {
     const n = (nom || '').toLowerCase();
     const c = (categorie || '').toLowerCase();
@@ -1199,7 +1289,7 @@ export class VetPharmaStocksComponent implements OnInit {
     if (n.includes('ivermectine') || n.includes('frontline') || n.includes('nexgard')) return 'assets/images/med-ivermectine.png';
     if (n.includes('meloxicam') || c.includes('ains')) return 'assets/images/med-meloxicam.png';
     if (n.includes('praziquantel') || n.includes('milbemax')) return 'assets/images/med-praziquantel.png';
-    return 'assets/images/med-paracetamol.png';
+    return 'assets/images/tab-medications.png';
   }
 
   private toast(msg: string, isError: boolean): void {
@@ -1209,7 +1299,7 @@ export class VetPharmaStocksComponent implements OnInit {
   }
 
   onImgErr(e: Event): void {
-    (e.target as HTMLImageElement).src = 'assets/images/med-amoxicilline.webp';
+    (e.target as HTMLImageElement).src = 'assets/images/tab-medications.png';
   }
 
   hideOnErr(e: Event): void {

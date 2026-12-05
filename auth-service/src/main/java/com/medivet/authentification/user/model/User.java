@@ -1,5 +1,6 @@
 package com.medivet.authentification.user.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -56,6 +57,17 @@ public class User {
     @Column(nullable = false)
     private Boolean demandeVeterinaire = false; // Indique si l'utilisateur attend la validation admin
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role_demande", length = 32)
+    private Role roleDemande;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "statut_validation_professionnelle", length = 24)
+    private ProfessionalValidationStatus statutValidationProfessionnelle = ProfessionalValidationStatus.NON_REQUISE;
+
+    @Column(name = "justificatif_professionnel", length = 255)
+    private String justificatifProfessionnel;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime dateCreation = LocalDateTime.now();
 
@@ -98,6 +110,27 @@ public class User {
 
     public Boolean getDemandeVeterinaire() { return demandeVeterinaire; }
     public void setDemandeVeterinaire(Boolean demandeVeterinaire) { this.demandeVeterinaire = demandeVeterinaire; }
+
+    public Role getRoleDemande() { return roleDemande; }
+    public void setRoleDemande(Role roleDemande) { this.roleDemande = roleDemande; }
+
+    public ProfessionalValidationStatus getStatutValidationProfessionnelle() {
+        return statutValidationProfessionnelle;
+    }
+    public void setStatutValidationProfessionnelle(ProfessionalValidationStatus statut) {
+        this.statutValidationProfessionnelle = statut;
+    }
+
+    public String getJustificatifProfessionnelUrl() {
+        return justificatifProfessionnel != null && id != null
+                ? "/api/utilisateurs/" + id + "/justificatif-professionnel"
+                : null;
+    }
+    @JsonIgnore
+    public String getJustificatifProfessionnel() { return justificatifProfessionnel; }
+    public void setJustificatifProfessionnel(String justificatifProfessionnel) {
+        this.justificatifProfessionnel = justificatifProfessionnel;
+    }
 
     public LocalDateTime getDateCreation() { return dateCreation; }
 }

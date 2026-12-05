@@ -15,7 +15,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * REST Controller pour la gestion des autorisations vétérinaires (PetPass - US12).
+ * REST Controller pour la gestion des autorisations vétérinaires (PetPass -
+ * US12).
  */
 @RestController
 @RequestMapping("/api/v1/animals/{animalId}/authorizations")
@@ -52,10 +53,13 @@ public class VetAuthorizationController {
 
     @GetMapping("/check")
     @Operation(summary = "Vérifier si un vétérinaire est autorisé (US12)")
-    public ResponseEntity<Map<String, Boolean>> checkAuthorization(
+    public ResponseEntity<Map<String, Object>> checkAuthorization(
             @PathVariable(required = false) Long animalId,
-            @RequestParam Long vetId) {
-        boolean authorized = vetAuthorizationService.isVetAuthorized(animalId, vetId);
-        return ResponseEntity.ok(Map.of("authorized", authorized));
+            @RequestParam Long vetId,
+            @RequestParam(required = false) String vetEmail) {
+        var active = vetAuthorizationService.findActiveAuthorizationForVet(animalId, vetId, vetEmail);
+        boolean authorized = active.isPresent();
+        String scope = active.map(a -> a.getAccessScope() != null ? a.getAccessScope() : "FULL_ACCESS").orElse("NONE");
+        return ResponseEntity.ok(Map.of("authorized", authorized, "accessScope", scope));
     }
 }

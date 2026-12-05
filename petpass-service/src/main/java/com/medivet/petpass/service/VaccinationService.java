@@ -56,19 +56,11 @@ public class VaccinationService {
         if (!animalRepository.existsById(animalId)) {
             throw new ResourceNotFoundException("Animal introuvable avec l'identifiant : " + animalId);
         }
+        validateCoherenceDates(request);
         Vaccination vaccination = mapper.toVaccinationEntity(request);
         vaccination.setAnimalId(animalId);
         Vaccination saved = vaccinationRepository.save(vaccination);
-        // Scenario 4 : si un rappel doit etre programme, publier un evenement pour NotificationService.
-        // Le relais sur le bus se fait apres validation de la transaction (RM14).
-        if (saved.getNextDueDate() != null) {
-            Animal animal = animalRepository.findById(animalId).orElse(null);
-            if (animal != null && animal.getOwnerId() != null) {
-                eventPublisher.publishEvent(new VaccinationReminderEvent(
-                        animalId, saved.getId(), saved.getVaccineName(), saved.getNextDueDate(),
-                        animal.getOwnerId()));
-            }
-        }
+        publishReminder(saved);
         return mapper.toVaccinationResponse(saved);
     }
 
@@ -76,8 +68,11 @@ public class VaccinationService {
     public VaccinationResponse updateVaccination(Long id, VaccinationRequest request) {
         Vaccination existing = vaccinationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Vaccination introuvable avec l'identifiant : " + id));
+        validateCoherenceDates(request);
         mapper.updateVaccinationEntity(existing, request);
         Vaccination updated = vaccinationRepository.save(existing);
+        // Scenario : apres une creation OU une modification, republier le rappel de vaccination.
+        publishReminder(updated);
         return mapper.toVaccinationResponse(updated);
     }
 
@@ -87,5 +82,33 @@ public class VaccinationService {
             throw new ResourceNotFoundException("Vaccination introuvable avec l'identifiant : " + id);
         }
         vaccinationRepository.deleteById(id);
+    }
+
+    /**
+     * Valide la date d'administration (obligatoire, portee par le DTO) et la coherence
+     * avec la date de prochaine dose. Toute incoherence est rejetee avant persistance.
+     */
+    private void validateCoherenceDates(VaccinationRequest request) {
+        if (request.getDateAdministered() != null && request.getNextDueDate() != null
+                && request.getNextDueDate().isBefore(request.getDateAdministered())) {
+            throw new IllegalArgumentException(
+                    "La date de prochaine dose doit être postérieure ou égale à la date d'administration.");
+        }
+    }
+
+    /**
+     * Scenario 4/19 : si un rappel est planifie, publier un evenement pour NotificationService.
+     * Le relais sur le bus se fait apres validation de la transaction (RM14).
+     */
+    private void publishReminder(Vaccination vaccination) {
+        if (vaccination.getNextDueDate() == null) {
+            return;
+        }
+        Animal animal = animalRepository.findById(vaccination.getAnimalId()).orElse(null);
+        if (animal != null && animal.getOwnerId() != null) {
+            eventPublisher.publishEvent(new VaccinationReminderEvent(
+                    vaccination.getAnimalId(), vaccination.getId(), vaccination.getVaccineName(),
+                    vaccination.getNextDueDate(), animal.getOwnerId()));
+        }
     }
 }

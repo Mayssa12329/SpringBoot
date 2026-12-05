@@ -22,6 +22,27 @@ public class JwtUtil {
         return extraireClaims(token).getSubject();
     }
 
+    /**
+     * Extrait l'identifiant du compte propriétaire depuis le claim "userId" (ajouté par l'Auth Service).
+     * @return l'id du compte, ou null si le token ne le porte pas (ancien token ou jeton système).
+     */
+    public Long extraireUserId(String token) {
+        Object value = extraireClaims(token).get("userId");
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        return null;
+    }
+
+    /**
+     * Extrait le rôle métier depuis le claim "role".
+     * @return le rôle (UTILISATEUR, VETERINAIRE, PHARMACIE, ADMINISTRATEUR), ou null si absent.
+     */
+    public String extraireRole(String token) {
+        Object value = extraireClaims(token).get("role");
+        return value != null ? value.toString() : null;
+    }
+
     public boolean estValide(String token) {
         try {
             extraireClaims(token);

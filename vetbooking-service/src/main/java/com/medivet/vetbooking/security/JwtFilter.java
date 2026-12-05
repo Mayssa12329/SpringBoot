@@ -34,14 +34,26 @@ public class JwtFilter extends OncePerRequestFilter {
 
             if (jwtUtil.estValide(token)) {
                 String email = jwtUtil.extraireEmail(token);
+                Long userId = jwtUtil.extraireUserId(token);
+                String role = jwtUtil.extraireRole(token);
+
+                // Le rôle et l'identifiant proviennent du JWT signé (non forgeables).
+                List<SimpleGrantedAuthority> authorities = (role != null && !role.isBlank())
+                        ? List.of(new SimpleGrantedAuthority("ROLE_" + role.trim().toUpperCase()))
+                        : List.of(new SimpleGrantedAuthority("ROLE_USER"));
 
                 UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                         email,
                         null,
-                        List.of(new SimpleGrantedAuthority("ROLE_USER"))
+                        authorities
                 );
 
                 SecurityContextHolder.getContext().setAuthentication(auth);
+
+                // Identité fiable exposée aux controllers pour l'application des règles de propriété.
+                request.setAttribute("callerUserId", userId);
+                request.setAttribute("callerRole", role);
+                request.setAttribute("callerEmail", email);
             }
         }
 

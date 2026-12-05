@@ -65,7 +65,7 @@ export class ProfileComponent implements OnInit {
     if (curr) {
       this.nomComplet = `${curr.prenom || ''} ${curr.nom || ''}`.trim();
       this.userEmail = curr.email || '';
-      this.userRole = curr.role === 'UTILISATEUR' ? 'Propriétaire' : curr.role;
+      this.userRole = this.roleLabel(curr.role);
       if (curr.avatarUrl && curr.avatarUrl.trim().length > 0) {
         this.avatarUrl = curr.avatarUrl;
       }
@@ -100,6 +100,21 @@ export class ProfileComponent implements OnInit {
     this.cdr.detectChanges();
   }
 
+  private roleLabel(role?: string): string {
+    switch ((role || '').toUpperCase()) {
+      case 'UTILISATEUR':
+        return 'Propriétaire';
+      case 'VETERINAIRE':
+        return 'Vétérinaire';
+      case 'PHARMACIE':
+        return 'Pharmacien';
+      case 'ADMINISTRATEUR':
+        return 'Administrateur';
+      default:
+        return role || 'Propriétaire';
+    }
+  }
+
   loadProfile(): void {
     this.isLoading = true;
     this.cdr.detectChanges();
@@ -121,7 +136,7 @@ export class ProfileComponent implements OnInit {
           this.avatarUrl = this.authService.userAvatar();
         }
         if (user.role) {
-          this.userRole = user.role === 'UTILISATEUR' ? 'Propriétaire' : user.role;
+          this.userRole = this.roleLabel(user.role);
         }
         this.cdr.detectChanges();
       },
@@ -233,21 +248,10 @@ export class ProfileComponent implements OnInit {
         const rawDataUrl = e.target.result;
         this.resizeImage(rawDataUrl, 256, 256, (resizedDataUrl) => {
           this.avatarUrl = resizedDataUrl;
-          this.authService.setAvatar(resizedDataUrl);
           this.cdr.detectChanges();
 
-          const parts = (this.nomComplet || '').trim().split(' ');
-          const prenom = parts[0] || '';
-          const nom = parts.slice(1).join(' ') || prenom;
-
-          this.authService.updateProfile({
-            nom: nom,
-            prenom: prenom,
-            telephone: this.editTelephone,
-            adresse: this.editAdresse,
-            email: this.userEmail,
-            avatarUrl: resizedDataUrl
-          }).subscribe({
+          // A06 : l'avatar est enregistré via l'endpoint dédié PUT /api/utilisateurs/moi/avatar
+          this.authService.updateAvatar(resizedDataUrl).subscribe({
             next: () => {
               this.showAlert('Photo de profil enregistrée avec succès en base de données !', 'success');
             },

@@ -29,21 +29,16 @@ import { CommonModule } from '@angular/common';
       <!-- Left Hero Text -->
       <div class="hero-content">
         <h1 class="welcome-title">
-          Welcome Dr. Sarah <span class="wave-hand">👋</span>
+          Welcome <span class="wave-hand">👋</span>
         </h1>
         <p class="welcome-subtitle">Take care of our furry friends</p>
-
-        <div class="quick-tags">
-          <span class="tag-item">🩺 Service PetPass Actif</span>
-          <span class="tag-item">✨ Carnets & Vaccins à jour</span>
-        </div>
       </div>
 
-      <!-- Right Hero Photo: Dr. Sarah smiling with the Golden Retriever -->
+      <!-- Right Hero Photo -->
       <div class="hero-image-wrapper">
         <img 
           src="assets/images/dr-sarah-golden-retriever.png" 
-          alt="Dr. Sarah with Golden Retriever" 
+          alt="Veterinarian with a pet" 
           class="hero-art-img"
           (error)="fallbackHeroImage($event)"
         />

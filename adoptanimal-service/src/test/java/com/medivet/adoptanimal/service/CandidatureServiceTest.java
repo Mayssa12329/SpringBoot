@@ -14,6 +14,8 @@ import com.medivet.adoptanimal.model.StatutCandidature;
 import com.medivet.adoptanimal.exception.ConflitMetierException;
 import com.medivet.adoptanimal.repository.AnnonceRepository;
 import com.medivet.adoptanimal.repository.CandidatureRepository;
+import com.medivet.adoptanimal.repository.DecisionHistoriqueRepository;
+import com.medivet.adoptanimal.repository.RencontreRepository;
 
 import java.util.Optional;
 
@@ -30,6 +32,8 @@ class CandidatureServiceTest {
 
     @Mock AnnonceRepository annonceRepository;
     @Mock CandidatureRepository candidatureRepository;
+    @Mock RencontreRepository rencontreRepository;
+    @Mock DecisionHistoriqueRepository decisionHistoriqueRepository;
     @Mock HistoriqueService historiqueService;
     @Mock NotificationClient notificationClient;
     @InjectMocks CandidatureService service;

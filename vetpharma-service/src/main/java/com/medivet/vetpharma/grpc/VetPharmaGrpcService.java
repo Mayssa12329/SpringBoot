@@ -87,7 +87,7 @@ public class VetPharmaGrpcService extends VetPharmaServiceGrpc.VetPharmaServiceI
         try {
             Produit p = produitService.creer(
                     req.getNom(), req.getDescription(),
-                    req.getCategorie(), req.getUnite());
+                    req.getCategorie(), req.getUnite(), null);
             obs.onNext(toProduitResponse(p));
             obs.onCompleted();
         } catch (Exception e) {
@@ -102,7 +102,7 @@ public class VetPharmaGrpcService extends VetPharmaServiceGrpc.VetPharmaServiceI
         try {
             Produit p = produitService.modifier(
                     req.getProduitId(), req.getNom(), req.getDescription(),
-                    req.getCategorie(), req.getUnite());
+                    req.getCategorie(), req.getUnite(), null);
             obs.onNext(toProduitResponse(p));
             obs.onCompleted();
         } catch (Exception e) {
@@ -211,7 +211,7 @@ public class VetPharmaGrpcService extends VetPharmaServiceGrpc.VetPharmaServiceI
         try {
             Reservation r = reservationService.creer(
                     req.getIdempotencyKey(), req.getProduitId(),
-                    req.getPharmacieId(), req.getQuantite(), req.getPatientId());
+                    req.getPharmacieId(), req.getQuantite(), req.getPatientId(), null);
             obs.onNext(toReservationResponse(r));
             obs.onCompleted();
         } catch (Exception e) {

@@ -23,6 +23,7 @@
       *ngFor="let item of navItems()"
       class="nav-item"
       [routerLink]="item.route"
+      [queryParams]="item.queryParams || null"
       routerLinkActive="active"
     >
       <span class="nav-icon">

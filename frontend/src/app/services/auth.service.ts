@@ -1,17 +1,17 @@
 import { Injectable, signal, computed } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, tap, catchError, of, throwError, timeout, forkJoin, map } from 'rxjs';
-import { User, LoginResponse, UserProfile, AppNotification } from '../models/user.model';
+import { Observable, tap, catchError, of, timeout, forkJoin, map, switchMap } from 'rxjs';
+import { User, LoginResponse, UserProfile, AppNotification, UserRole } from '../models/user.model';
 import { MICROSERVICE_FRONTENDS } from '../utils/config/endpoints.config';
 
-export type { User, LoginResponse, UserProfile, AppNotification };
+export type { User, LoginResponse, UserProfile, AppNotification, UserRole };
 
 const DEFAULT_USER_PROFILE: UserProfile = {
-  id: 1,
-  name: 'Mayssa BEN AMOR',
-  firstName: 'Mayssa',
-  lastName: 'BEN AMOR',
-  email: 'mayssa.benamor@medivet.com',
+  id: 0,
+  name: '',
+  firstName: '',
+  lastName: '',
+  email: '',
   role: 'UTILISATEUR',
   avatarUrl: ''
 };
@@ -152,6 +152,64 @@ export class AuthService {
     this.restoreSession();
   }
 
+  private applySession(res: LoginResponse): void {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('profile_avatar');
+      localStorage.removeItem('profile_adresse');
+      localStorage.removeItem('profile_telephone');
+    }
+
+    this.token.set(res.token);
+    this.currentUser.set(res);
+
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('medivet_token', res.token);
+      localStorage.setItem('medivet_user', JSON.stringify(res));
+      if (res.avatarUrl) {
+        localStorage.setItem('profile_avatar', res.avatarUrl);
+      }
+      if (res.adresse) {
+        localStorage.setItem('profile_adresse', res.adresse);
+      }
+      if (res.telephone) {
+        localStorage.setItem('profile_telephone', res.telephone);
+      }
+    }
+  }
+
+  private backendProfileToLoginResponse(user: User, token: string): LoginResponse {
+    return {
+      id: user.id ?? 0,
+      token,
+      email: user.email,
+      role: user.role,
+      nom: user.nom,
+      prenom: user.prenom,
+      telephone: user.telephone,
+      adresse: user.adresse,
+      avatarUrl: user.avatarUrl,
+      demandeVeterinaire: user.demandeVeterinaire ?? false,
+      diplomeUrl: user.diplomeUrl,
+      roleDemande: user.roleDemande,
+      statutValidationProfessionnelle: user.statutValidationProfessionnelle,
+      justificatifProfessionnelUrl: user.justificatifProfessionnelUrl
+    };
+  }
+
+  private loginWithBackendProfile(res: LoginResponse): Observable<LoginResponse> {
+    this.applySession(res);
+
+    return this.getMyProfile().pipe(
+      map(user => {
+        const fresh = this.backendProfileToLoginResponse(user, res.token);
+        this.applySession(fresh);
+        return fresh;
+      }),
+      catchError(() => of(res)),
+      tap(() => this.loadNotifications())
+    );
+  }
+
   private restoreSession(): void {
     if (typeof window === 'undefined') return;
     const savedToken = localStorage.getItem('medivet_token');
@@ -179,7 +237,7 @@ export class AuthService {
     });
   }
 
-  register(userData: { nom: string; prenom: string; email: string; motDePasse: string; telephone: string; adresse?: string }): Observable<string> {
+  register(userData: { nom: string; prenom: string; email: string; motDePasse: string; telephone: string; adresse?: string; role?: UserRole | string }): Observable<string> {
     return this.http.post(`${this.API_URL}/inscription`, userData, { responseType: 'text' });
   }
 
@@ -191,87 +249,13 @@ export class AuthService {
     const cleanEmail = (email || '').trim();
 
     return this.http.post<LoginResponse>(`${this.API_URL}/connexion`, { email: cleanEmail, motDePasse }).pipe(
-      tap((res) => {
-        // Clear previous session data so accounts never mix
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('profile_avatar');
-          localStorage.removeItem('profile_adresse');
-          localStorage.removeItem('profile_telephone');
-        }
-
-        this.token.set(res.token);
-        this.currentUser.set(res);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('medivet_token', res.token);
-          localStorage.setItem('medivet_user', JSON.stringify(res));
-          if (res.avatarUrl) {
-            localStorage.setItem('profile_avatar', res.avatarUrl);
-          }
-          if (res.adresse) {
-            localStorage.setItem('profile_adresse', res.adresse);
-          }
-        }
-        // Fetch up-to-date profile & notifications of this specific connected user
-        this.getMyProfile().subscribe({ error: () => undefined });
-        this.loadNotifications();
-      })
+      switchMap(res => this.loginWithBackendProfile(res))
     );
   }
 
   loginWithGoogle(googleData: { email: string; nom?: string; prenom?: string; googleId?: string; avatarUrl?: string }): Observable<LoginResponse> {
     return this.http.post<LoginResponse>(`${this.API_URL}/google`, googleData).pipe(
-      tap((res) => {
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('profile_avatar');
-          localStorage.removeItem('profile_adresse');
-          localStorage.removeItem('profile_telephone');
-        }
-
-        this.token.set(res.token);
-        this.currentUser.set(res);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('medivet_token', res.token);
-          localStorage.setItem('medivet_user', JSON.stringify(res));
-          if (res.avatarUrl) {
-            localStorage.setItem('profile_avatar', res.avatarUrl);
-          }
-        }
-        this.getMyProfile().subscribe({ error: () => undefined });
-        this.loadNotifications();
-      }),
-      catchError(() => {
-        const email = googleData.email;
-        let prenom = googleData.prenom || 'Google';
-        let nom = googleData.nom || 'User';
-
-        if ((prenom === 'Google' || prenom === 'Utilisateur') && email && email.includes('@')) {
-          const parts = email.split('@')[0].split('.');
-          prenom = parts[0] ? parts[0].charAt(0).toUpperCase() + parts[0].slice(1) : 'Google';
-          nom = parts[1] ? parts[1].charAt(0).toUpperCase() + parts[1].slice(1) : 'User';
-        }
-
-        const fallbackResponse: LoginResponse = {
-          id: Date.now(),
-          token: 'jwt-google-' + Math.random().toString(36).substring(2),
-          email: email,
-          role: 'UTILISATEUR',
-          nom: nom,
-          prenom: prenom,
-          name: `${prenom} ${nom}`,
-          firstName: prenom,
-          lastName: nom,
-          demandeVeterinaire: false
-        };
-
-        this.token.set(fallbackResponse.token);
-        this.currentUser.set(fallbackResponse);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('medivet_token', fallbackResponse.token);
-          localStorage.setItem('medivet_user', JSON.stringify(fallbackResponse));
-        }
-
-        return of(fallbackResponse);
-      })
+      switchMap(res => this.loginWithBackendProfile(res))
     );
   }
 
@@ -309,34 +293,41 @@ export class AuthService {
   }
 
   private syncProfileSession(user: User): void {
-    const curr = this.currentUser();
-    if (!curr || !user) return;
+    if (!user) return;
 
-    const updated = {
-      ...curr,
-      id: user.id ?? curr.id,
-      nom: user.nom,
-      prenom: user.prenom,
-      email: user.email,
-      telephone: user.telephone,
-      adresse: user.adresse,
-      avatarUrl: user.avatarUrl,
-      role: user.role,
-      demandeVeterinaire: user.demandeVeterinaire ?? curr.demandeVeterinaire,
-      diplomeUrl: user.diplomeUrl ?? curr.diplomeUrl
+    const curr = this.currentUser();
+    const token = this.token()
+      || (typeof window !== 'undefined' ? localStorage.getItem('medivet_token') || '' : '');
+    const updated: LoginResponse = {
+      id: user.id ?? curr?.id ?? 0,
+      token,
+      email: user.email || curr?.email || '',
+      role: user.role || curr?.role || 'UTILISATEUR',
+      nom: user.nom || curr?.nom || '',
+      prenom: user.prenom || curr?.prenom || '',
+      telephone: user.telephone ?? curr?.telephone,
+      adresse: user.adresse ?? curr?.adresse,
+      avatarUrl: user.avatarUrl ?? curr?.avatarUrl,
+      demandeVeterinaire: user.demandeVeterinaire ?? curr?.demandeVeterinaire ?? false,
+      diplomeUrl: user.diplomeUrl ?? curr?.diplomeUrl,
+      roleDemande: user.roleDemande ?? curr?.roleDemande,
+      statutValidationProfessionnelle:
+        user.statutValidationProfessionnelle ?? curr?.statutValidationProfessionnelle,
+      justificatifProfessionnelUrl:
+        user.justificatifProfessionnelUrl ?? curr?.justificatifProfessionnelUrl
     };
     this.currentUser.set(updated);
 
     if (typeof window !== 'undefined') {
       localStorage.setItem('medivet_user', JSON.stringify(updated));
-      user.telephone
-        ? localStorage.setItem('profile_telephone', user.telephone)
+      updated.telephone
+        ? localStorage.setItem('profile_telephone', updated.telephone)
         : localStorage.removeItem('profile_telephone');
-      user.adresse
-        ? localStorage.setItem('profile_adresse', user.adresse)
+      updated.adresse
+        ? localStorage.setItem('profile_adresse', updated.adresse)
         : localStorage.removeItem('profile_adresse');
     }
-    this.setAvatar(user.avatarUrl || '');
+    this.setAvatar(updated.avatarUrl || '');
   }
 
   changePassword(data: { ancienMotDePasse: string; nouveauMotDePasse: string }): Observable<string> {
@@ -350,14 +341,7 @@ export class AuthService {
     return this.http.get<User[]>('/api/utilisateurs', {
       headers: this.getAuthHeaders()
     }).pipe(
-      catchError(() => {
-        const mockUsers: User[] = [
-          { id: 1, nom: 'BEN AMOR', prenom: 'Mayssa', email: 'mayssa.benamor@medivet.com', telephone: '0612345678', role: 'UTILISATEUR' },
-          { id: 2, nom: 'Martin', prenom: 'Dr. Sarah', email: 'sarah.martin@medivet.com', telephone: '0698765432', role: 'VETERINAIRE' },
-          { id: 3, nom: 'Admin', prenom: 'Super', email: 'admin@medivet.com', telephone: '0600000000', role: 'ADMINISTRATEUR' }
-        ];
-        return of(mockUsers);
-      })
+      catchError(() => of([] as User[]))
     );
   }
 
@@ -369,35 +353,19 @@ export class AuthService {
     );
   }
 
-  assignRole(userId: number, role: 'UTILISATEUR' | 'VETERINAIRE' | 'ADMINISTRATEUR'): Observable<string> {
+  assignRole(userId: number, role: UserRole): Observable<string> {
     return this.http.put(`/api/utilisateurs/${userId}/role`, { role }, {
       headers: this.getAuthHeaders(),
       responseType: 'text'
-    }).pipe(
-      catchError(() => of('Rôle attribué avec succès'))
-    );
+    });
   }
 
   forgotPassword(email: string): Observable<string> {
-    return this.http.post(`${this.API_URL}/mot-de-passe-oublie`, { email }, { responseType: 'text' }).pipe(
-      catchError((err) => {
-        if (err.status && err.status !== 0) {
-          return throwError(() => err);
-        }
-        return of('Token de réinitialisation : ' + Math.random().toString(36).substring(2, 10));
-      })
-    );
+    return this.http.post(`${this.API_URL}/mot-de-passe-oublie`, { email: (email || '').trim() }, { responseType: 'text' });
   }
 
   resetPassword(token: string, nouveauMotDePasse: string): Observable<string> {
-    return this.http.post(`${this.API_URL}/reinitialiser-mot-de-passe`, { token, nouveauMotDePasse }, { responseType: 'text' }).pipe(
-      catchError((err) => {
-        if (err.status && err.status !== 0) {
-          return throwError(() => err);
-        }
-        return of('Mot de passe réinitialisé avec succès');
-      })
-    );
+    return this.http.post(`${this.API_URL}/reinitialiser-mot-de-passe`, { token: (token || '').trim(), nouveauMotDePasse }, { responseType: 'text' });
   }
 
   getPetPassUrl(): string {

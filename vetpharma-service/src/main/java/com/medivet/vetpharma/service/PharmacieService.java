@@ -31,4 +31,18 @@ public class PharmacieService {
         return repo.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Pharmacie introuvable : id=" + id));
     }
+
+    @Transactional
+    public Pharmacie creer(String nom, String adresse, String ville, String telephone) {
+        if (nom == null || nom.isBlank()) {
+            throw new IllegalArgumentException("Le nom de la pharmacie est obligatoire.");
+        }
+        Pharmacie pharmacie = new Pharmacie(
+                nom.trim(),
+                adresse != null ? adresse.trim() : "",
+                ville != null ? ville.trim() : "",
+                telephone != null ? telephone.trim() : ""
+        );
+        return repo.save(pharmacie);
+    }
 }

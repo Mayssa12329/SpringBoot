@@ -72,7 +72,7 @@ spring:
             - Path=/api/v1/admin/annonces/**
         - id: admin-reports
           order: 91
-          uri: ${HELPANIMAL_SERVICE_URL:http://helpanimal-service:8084}
+          uri: ${ADMIN_SERVICE_URL:http://admin-service:8089}
           predicates:
             - Path=/api/v1/admin/reports/**
         - id: admin-dashboard

@@ -97,6 +97,9 @@ export class RescueCoordinationComponent implements OnInit, OnDestroy {
     priority: 'High Priority' as 'High Priority' | 'Medium' | 'Low',
     responderId: null as number | null,
     description: '',
+    species: 'Chien',
+    latitude: 34.747,
+    longitude: 10.758,
   };
 
   constructor() {
@@ -358,10 +361,9 @@ export class RescueCoordinationComponent implements OnInit, OnDestroy {
             .addTo(this.routeLayers);
         }
 
-        // Clinique vétérinaire — sur la terre (centre Sfax, avenue Bourguiba)
         if (this.clinicBadgeIcon) {
           L.marker([34.744, 10.760], { icon: this.clinicBadgeIcon })
-            .bindPopup(`<b>Clinique Vétérinaire Sfax</b><br>Point de relais & urgences`)
+            .bindPopup(`<b>Point de relais</b><br>Base de coordination`)
             .addTo(this.routeLayers);
         }
 
@@ -428,6 +430,9 @@ export class RescueCoordinationComponent implements OnInit, OnDestroy {
       priority: 'High Priority',
       responderId: null,
       description: '',
+      species: 'Chien',
+      latitude: this.map?.getCenter().lat ?? 34.747,
+      longitude: this.map?.getCenter().lng ?? 10.758,
     };
     this.isCreateModalOpen.set(true);
   }
@@ -448,6 +453,9 @@ export class RescueCoordinationComponent implements OnInit, OnDestroy {
         priority: this.newMission.priority,
         responderId: this.newMission.responderId,
         description: this.newMission.description,
+        species: this.newMission.species,
+        latitude: this.newMission.latitude,
+        longitude: this.newMission.longitude,
       })
       .subscribe({
         next: (created) => {

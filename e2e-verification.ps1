@@ -72,6 +72,11 @@ $puce2 = '9' + $base + '02'                          # 15 chiffres (Bella / E2E5
 $puce3 = '9' + $base + '03'                          # 15 chiffres (Milou / moderation)
 $puceInconnue = '8' + $base + '99'                   # 15 chiffres, jamais enregistree au registre
 
+# Coordonnees uniques par execution pour eviter la detection de doublon RM02 (100 m / 2 h)
+# entre deux executions successives du meme scenario (le signalement reste actif en base).
+$reportLat = 36.80 + (([int]($sfx.Substring(4,2))) / 1000.0)
+$reportLng = 10.20 + (([int]($sfx.Substring(2,2))) / 1000.0)
+
 # Photo reelle (JPEG/PNG lisible obligatoire pour US19)
 Add-Type -AssemblyName System.Drawing
 $photoPath = Join-Path $work 'photo.png'
@@ -158,7 +163,7 @@ if ($animal1b.microchipStatus -eq 'NOT_FOUND') { Ok "SOAP a renvoye NOT_FOUND (v
 # ---------------------------------------------------------------------
 Write-Host "`n== E2E 2 : Signalement + sauvetage (REST + gRPC + evenement) ==" -ForegroundColor Cyan
 Write-Host "   Chemin attendu : Gateway -> HelpAnimal -> gRPC RescueCoordination -> RabbitMQ -> Notification"
-$r2 = Api POST '/api/v1/reports' $null $tokProprio @('species=chien','category=BLESSE','description=Chien blesse sur la route, conscient','severity=4','latitude=36.75','longitude=10.15',$photoForm)
+$r2 = Api POST '/api/v1/reports' $null $tokProprio @('species=chien','category=BLESSE','description=Chien blesse sur la route, conscient','severity=4',("latitude=" + $reportLat),("longitude=" + $reportLng),$photoForm)
 $report = $r2.Body | ConvertFrom-Json
 Show 'POST /api/v1/reports (multipart)' $r2 ("id=" + $report.id + " status=" + $report.status)
 $idReport = $report.id
@@ -187,9 +192,17 @@ Show 'GET /api/v1/missions (RescueCoordination)' $r2e ("len=" + $r2e.Body.Length
 # On relit l'etat reellement persiste en base pour valider l'aboutissement du cycle.
 $r2f = Api PATCH ("/api/v1/reports/" + $idReport + "/status") (@{status='TERMINE';comment='Animal sauve et pris en charge'} | ConvertTo-Json -Compress) $tokVet
 Show 'PATCH status=TERMINE (gRPC + REST PetPass + evt)' $r2f ("httpStatus=" + $r2f.Status)
-Start-Sleep -Milliseconds 900
-$r2fGet = Api GET ("/api/v1/reports/" + $idReport) $null $tokVet
-$rep2f = $r2fGet.Body | ConvertFrom-Json
+$rep2f = $null
+for ($attempt = 0; $attempt -lt 10; $attempt++) {
+    Start-Sleep -Milliseconds 500
+    $r2fGet = Api GET ("/api/v1/reports/" + $idReport) $null $tokVet
+    $candidate = $r2fGet.Body | ConvertFrom-Json
+    if ($candidate.status -eq 'TERMINE' -and $candidate.petpassAnimalId) {
+        $rep2f = $candidate
+        break
+    }
+}
+if ($null -eq $rep2f) { $rep2f = $candidate }
 Show 'GET /api/v1/reports/{id} (etat persiste en base)' $r2fGet ("status=" + $rep2f.status + " petpassAnimalId=" + $rep2f.petpassAnimalId)
 if ($rep2f.status -eq 'TERMINE' -and $rep2f.petpassAnimalId) { Ok ("Cycle de vie complet respecte (RM03) ; dossier PetPass relie (animalId=" + $rep2f.petpassAnimalId + ")") } else { Ko ("attendu TERMINE + petpassAnimalId, obtenu status=" + $rep2f.status + " petpassAnimalId=" + $rep2f.petpassAnimalId) }
 

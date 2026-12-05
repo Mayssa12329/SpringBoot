@@ -4,19 +4,24 @@ import com.medivet.authentification.exception.*;
 import com.medivet.authentification.security.JwtUtil;
 import com.medivet.authentification.user.dto.*;
 import com.medivet.authentification.user.model.Notification;
+import com.medivet.authentification.user.model.ProfessionalValidationStatus;
 import com.medivet.authentification.user.model.Role;
 import com.medivet.authentification.user.model.User;
 import com.medivet.authentification.user.repository.NotificationRepository;
 import com.medivet.authentification.user.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -32,96 +37,209 @@ public class UserService {
     private final NotificationRepository notificationRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+    private final Path professionalDocumentsDirectory;
 
-    private static final String UPLOAD_DIR = "uploads/diplomes";
+    @Autowired
+    public UserService(UserRepository userRepository,
+                       NotificationRepository notificationRepository,
+                       PasswordEncoder passwordEncoder,
+                       JwtUtil jwtUtil,
+                       @Value("${medivet.uploads.professional-documents:uploads/professional-documents}") String uploadDirectory) {
+        this.userRepository = userRepository;
+        this.notificationRepository = notificationRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtUtil = jwtUtil;
+        this.professionalDocumentsDirectory = Paths.get(uploadDirectory).toAbsolutePath().normalize();
+    }
 
     public UserService(UserRepository userRepository,
                        NotificationRepository notificationRepository,
                        PasswordEncoder passwordEncoder,
                        JwtUtil jwtUtil) {
-        this.userRepository = userRepository;
-        this.notificationRepository = notificationRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.jwtUtil = jwtUtil;
+        this(userRepository, notificationRepository, passwordEncoder, jwtUtil,
+                "uploads/professional-documents");
     }
 
     // ================================================================
-    // US01 - Créer un compte utilisateur normal (propriétaire d'animaux)
+    // US01 - Créer un compte utilisateur (propriétaire ou pharmacie)
     // ================================================================
     public void inscrire(RegisterRequest request) {
         String email = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
-        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
-        if (user == null) {
-            user = new User();
-            user.setEmail(email);
-            user.setRole(Role.UTILISATEUR);
-            user.setDemandeVeterinaire(false);
+        if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
+            throw new UserAlreadyExistsException("Un compte avec cet email existe déjà : " + email);
         }
+
+        User user = new User();
+        user.setEmail(email);
+        user.setRole(resolveRegistrationRole(request.getRole()));
+        user.setDemandeVeterinaire(false);
+        user.setRoleDemande(null);
+        user.setStatutValidationProfessionnelle(ProfessionalValidationStatus.NON_REQUISE);
 
         user.setNom(request.getNom() != null ? request.getNom().trim() : "");
         user.setPrenom(request.getPrenom() != null ? request.getPrenom().trim() : "");
         user.setTelephone(request.getTelephone() != null ? request.getTelephone().trim() : "");
-        user.setAdresse(request.getAdresse() != null ? request.getAdresse().trim() : user.getAdresse());
+        user.setAdresse(request.getAdresse() != null ? request.getAdresse().trim() : null);
         user.setMotDePasse(passwordEncoder.encode(request.getMotDePasse()));
 
         userRepository.save(user);
     }
 
+    private Role resolveRegistrationRole(String requestedRole) {
+        String normalized = requestedRole == null ? "UTILISATEUR" : requestedRole.trim().toUpperCase();
+        if ("VETERINAIRE".equals(normalized) || "VET".equals(normalized)
+                || "PHARMACIE".equals(normalized) || "PHARMACIEN".equals(normalized)) {
+            throw new IllegalArgumentException(
+                    "Une inscription professionnelle avec justificatif est obligatoire pour ce rôle.");
+        }
+        if (!"UTILISATEUR".equals(normalized) && !"PARTICULIER".equals(normalized)
+                && !"PROPRIETAIRE".equals(normalized)) {
+            throw new IllegalArgumentException("Le rôle demandé n'est pas autorisé à l'inscription.");
+        }
+        return Role.UTILISATEUR;
+    }
+
     // ================================================================
-    // US01 - Inscription professionnelle (Vétérinaire avec Diplôme)
-    // Règle métier : l'utilisateur s'inscrit, téléverse son diplôme,
-    // commence comme simple UTILISATEUR en attendant la validation de l'Admin.
+    // Inscription professionnelle (vétérinaire ou pharmacie) en attente de validation.
     // ================================================================
     public void inscrireProfessionnel(String nom, String prenom, String email,
                                      String motDePasse, String telephone,
                                      MultipartFile diplome) {
-        String cleanEmail = email != null ? email.trim().toLowerCase() : "";
-        User user = userRepository.findByEmailIgnoreCase(cleanEmail).orElse(null);
-        if (user == null) {
-            user = new User();
-            user.setEmail(cleanEmail);
-            user.setRole(Role.UTILISATEUR);
-        }
-
-        if (diplome == null || diplome.isEmpty()) {
-            throw new IllegalArgumentException("Le diplôme ou justificatif professionnel est obligatoire");
-        }
-
-        String diplomeUrl = enregistrerFichierDiplome(diplome);
-
-        user.setNom(nom != null ? nom.trim() : "");
-        user.setPrenom(prenom != null ? prenom.trim() : "");
-        user.setTelephone(telephone != null ? telephone.trim() : "");
-        user.setMotDePasse(passwordEncoder.encode(motDePasse));
-        // Commence comme simple UTILISATEUR selon la spécification
-        user.setRole(Role.UTILISATEUR);
-        user.setDemandeVeterinaire(true); // En attente de validation
-        user.setDiplomeUrl(diplomeUrl);
-
-        userRepository.save(user);
+        inscrireProfessionnel(nom, prenom, email, motDePasse, telephone,
+                null, Role.VETERINAIRE.name(), diplome);
     }
 
-    private String enregistrerFichierDiplome(MultipartFile file) {
+    @Transactional
+    public void inscrireProfessionnel(String nom, String prenom, String email,
+                                     String motDePasse, String telephone, String adresse,
+                                     String roleDemande, MultipartFile justificatif) {
+        String cleanEmail = email != null ? email.trim().toLowerCase() : "";
+        if (userRepository.findByEmailIgnoreCase(cleanEmail).isPresent()) {
+            throw new UserAlreadyExistsException("Un compte existe déjà avec cet email : " + cleanEmail);
+        }
+
+        Role requestedRole = resolveProfessionalRole(roleDemande);
+        validateProfessionalFields(nom, prenom, cleanEmail, motDePasse, telephone);
+        String fileName = storeProfessionalDocument(justificatif);
+
+        User user = new User();
+        user.setEmail(cleanEmail);
+        user.setNom(nom.trim());
+        user.setPrenom(prenom.trim());
+        user.setTelephone(telephone.trim());
+        user.setAdresse(adresse != null && !adresse.isBlank() ? adresse.trim() : null);
+        user.setMotDePasse(passwordEncoder.encode(motDePasse));
+        user.setRole(Role.UTILISATEUR);
+        user.setRoleDemande(requestedRole);
+        user.setStatutValidationProfessionnelle(ProfessionalValidationStatus.EN_ATTENTE);
+        user.setDemandeVeterinaire(true);
+        user.setJustificatifProfessionnel(fileName);
+
         try {
-            Path repertoire = Paths.get(UPLOAD_DIR);
-            if (!Files.exists(repertoire)) {
-                Files.createDirectories(repertoire);
-            }
+            User saved = userRepository.save(user);
+            String documentUrl = "/api/utilisateurs/" + saved.getId() + "/justificatif-professionnel";
+            saved.setDiplomeUrl(documentUrl);
+            userRepository.save(saved);
+        } catch (RuntimeException error) {
+            deleteProfessionalDocument(fileName);
+            throw error;
+        }
+    }
 
-            // Générer un nom de fichier unique et sécurisé
-            String extension = "";
-            String nomOriginal = file.getOriginalFilename();
-            if (nomOriginal != null && nomOriginal.contains(".")) {
-                extension = nomOriginal.substring(nomOriginal.lastIndexOf("."));
-            }
-            String nomFichierUnique = UUID.randomUUID().toString() + extension;
+    private Role resolveProfessionalRole(String value) {
+        String normalized = value == null ? "" : value.trim().toUpperCase();
+        return switch (normalized) {
+            case "VETERINAIRE", "VET" -> Role.VETERINAIRE;
+            case "PHARMACIE", "PHARMACIEN" -> Role.PHARMACIE;
+            default -> throw new IllegalArgumentException(
+                    "Le type de compte professionnel doit être VETERINAIRE ou PHARMACIE.");
+        };
+    }
 
-            Path cheminComplet = repertoire.resolve(nomFichierUnique);
-            Files.copy(file.getInputStream(), cheminComplet, StandardCopyOption.REPLACE_EXISTING);
+    private void validateProfessionalFields(String nom, String prenom, String email,
+                                            String motDePasse, String telephone) {
+        if (nom == null || nom.isBlank() || prenom == null || prenom.isBlank()
+                || email == null || email.isBlank() || telephone == null || telephone.isBlank()) {
+            throw new IllegalArgumentException("Le nom, prénom, email et téléphone sont obligatoires.");
+        }
+        if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            throw new IllegalArgumentException("Le format de l'adresse email est invalide.");
+        }
+        if (motDePasse == null || motDePasse.length() < 6) {
+            throw new IllegalArgumentException("Le mot de passe doit avoir au moins 6 caractères.");
+        }
+    }
 
-            return "/uploads/diplomes/" + nomFichierUnique;
+    private String storeProfessionalDocument(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Un justificatif professionnel est obligatoire.");
+        }
+        if (file.getSize() > 10L * 1024 * 1024) {
+            throw new IllegalArgumentException("Le justificatif ne peut pas dépasser 10 Mo.");
+        }
+
+        String originalName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        String extension = originalName.lastIndexOf('.') >= 0
+                ? originalName.substring(originalName.lastIndexOf('.')).toLowerCase()
+                : "";
+        if (!List.of(".pdf", ".png", ".jpg", ".jpeg").contains(extension)) {
+            throw new IllegalArgumentException("Format refusé. Utilisez un fichier PDF, PNG ou JPEG.");
+        }
+        String contentType = file.getContentType();
+        if (contentType != null && !contentType.isBlank()
+                && !List.of("application/pdf", "image/png", "image/jpeg", "application/octet-stream")
+                        .contains(contentType.toLowerCase())) {
+            throw new IllegalArgumentException("Le justificatif doit être un PDF, PNG ou JPEG.");
+        }
+
+        String fileName = UUID.randomUUID() + extension;
+        try {
+            Files.createDirectories(professionalDocumentsDirectory);
+            Path destination = professionalDocumentsDirectory.resolve(fileName).normalize();
+            Files.copy(file.getInputStream(), destination);
+            return fileName;
         } catch (IOException e) {
-            throw new FileStorageException("Erreur lors de l'enregistrement du diplôme : " + e.getMessage(), e);
+            throw new FileStorageException("Erreur lors de l'enregistrement du justificatif professionnel.", e);
+        }
+    }
+
+    private void deleteProfessionalDocument(String fileName) {
+        try {
+            Files.deleteIfExists(professionalDocumentsDirectory.resolve(fileName).normalize());
+        } catch (IOException ignored) {
+            // Suppression best-effort après l'échec de la persistance PostgreSQL.
+        }
+    }
+
+    public Resource getProfessionalDocument(Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UserNotFoundException("Utilisateur non trouvé avec l'ID : " + userId));
+        String fileName = user.getJustificatifProfessionnel();
+        Path documentDirectory = professionalDocumentsDirectory;
+        if ((fileName == null || fileName.isBlank())
+                && user.getDiplomeUrl() != null
+                && user.getDiplomeUrl().startsWith("/uploads/diplomes/")) {
+            fileName = user.getDiplomeUrl().substring("/uploads/diplomes/".length());
+            documentDirectory = Paths.get("uploads/diplomes").toAbsolutePath().normalize();
+        }
+        if (fileName == null || fileName.isBlank()) {
+            throw new UserNotFoundException("Aucun justificatif professionnel n'est enregistré pour ce compte.");
+        }
+
+        Path document = documentDirectory.resolve(fileName).normalize();
+        if (!document.startsWith(documentDirectory) || !Files.isRegularFile(document)) {
+            throw new UserNotFoundException("Le justificatif professionnel est introuvable.");
+        }
+        return new FileSystemResource(document);
+    }
+
+    private void verifierCompteValide(User user) {
+        if (user.getStatutValidationProfessionnelle() == ProfessionalValidationStatus.EN_ATTENTE
+                || (Boolean.TRUE.equals(user.getDemandeVeterinaire())
+                    && user.getRole() != Role.VETERINAIRE && user.getRole() != Role.PHARMACIE)) {
+            throw new PendingApprovalException(
+                "Votre demande professionnelle est en attente de validation par un administrateur."
+            );
         }
     }
 
@@ -138,7 +256,9 @@ public class UserService {
             throw new InvalidCredentialsException("Email ou mot de passe incorrect");
         }
 
-        String token = jwtUtil.genererToken(user.getEmail());
+        verifierCompteValide(user);
+
+        String token = jwtUtil.genererToken(user.getEmail(), user.getRole().name(), user.getId());
 
         return new LoginResponse(
                 user.getId(),
@@ -163,9 +283,9 @@ public class UserService {
             throw new IllegalArgumentException("L'adresse email Google est requise");
         }
 
-        User user = userRepository.findByEmail(email).orElseGet(() -> {
+        User user = userRepository.findByEmailIgnoreCase(email.trim().toLowerCase()).orElseGet(() -> {
             User newUser = new User();
-            newUser.setEmail(email);
+            newUser.setEmail(email.trim().toLowerCase());
             newUser.setNom(request.getNom() != null && !request.getNom().isBlank() ? request.getNom() : "Google");
             newUser.setPrenom(request.getPrenom() != null && !request.getPrenom().isBlank() ? request.getPrenom() : "Utilisateur");
             newUser.setMotDePasse(passwordEncoder.encode(UUID.randomUUID().toString()));
@@ -175,7 +295,9 @@ public class UserService {
             return userRepository.save(newUser);
         });
 
-        String token = jwtUtil.genererToken(user.getEmail());
+        verifierCompteValide(user);
+
+        String token = jwtUtil.genererToken(user.getEmail(), user.getRole().name(), user.getId());
 
         return new LoginResponse(
                 user.getId(),
@@ -259,11 +381,35 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new UserNotFoundException("Utilisateur non trouvé avec l'ID : " + userId));
 
-        user.setRole(request.getRole());
-        // Si l'admin valide le rôle VETERINAIRE, la demande est marquée traitée
-        if (request.getRole() == Role.VETERINAIRE) {
+        Role newRole = request.getRole();
+        boolean pending = user.getStatutValidationProfessionnelle() == ProfessionalValidationStatus.EN_ATTENTE
+                || Boolean.TRUE.equals(user.getDemandeVeterinaire());
+        if (pending) {
+            Role requestedRole = user.getRoleDemande();
+            if (requestedRole == null && Boolean.TRUE.equals(user.getDemandeVeterinaire())) {
+                requestedRole = Role.VETERINAIRE;
+            }
+            if (newRole == Role.UTILISATEUR) {
+                user.setStatutValidationProfessionnelle(ProfessionalValidationStatus.REFUSEE);
+            } else if (newRole == requestedRole) {
+                user.setStatutValidationProfessionnelle(ProfessionalValidationStatus.APPROUVEE);
+                user.setRoleDemande(requestedRole);
+            } else {
+                throw new IllegalArgumentException(
+                        "La décision doit approuver le rôle demandé ou refuser la candidature.");
+            }
             user.setDemandeVeterinaire(false);
+        } else {
+            user.setRole(newRole);
+            if (newRole == Role.VETERINAIRE || newRole == Role.PHARMACIE) {
+                user.setRoleDemande(newRole);
+                user.setStatutValidationProfessionnelle(ProfessionalValidationStatus.APPROUVEE);
+            } else {
+                user.setRoleDemande(null);
+                user.setStatutValidationProfessionnelle(ProfessionalValidationStatus.NON_REQUISE);
+            }
         }
+        user.setRole(newRole);
         userRepository.save(user);
     }
 
@@ -271,21 +417,32 @@ public class UserService {
     // US05 - Récupérer son mot de passe
     // ================================================================
     public String demanderReinitialisationMotDePasse(ForgotPasswordRequest request) {
-        return userRepository.findByEmail(request.getEmail())
+        String email = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
+        if (email.isEmpty()) {
+            return null;
+        }
+        return userRepository.findByEmailIgnoreCase(email)
+                .or(() -> userRepository.findByEmail(email))
                 .map(user -> {
-            String token = UUID.randomUUID().toString();
-            user.setTokenReinitialisationMotDePasse(token);
-            user.setExpirationTokenReinitialisation(LocalDateTime.now().plusHours(1));
-            userRepository.save(user);
-            return token;
-        }).orElse(null);
+                    String token = UUID.randomUUID().toString();
+                    user.setTokenReinitialisationMotDePasse(token);
+                    user.setExpirationTokenReinitialisation(LocalDateTime.now().plusHours(1));
+                    userRepository.save(user);
+                    return token;
+                })
+                .orElse(null);
     }
 
     public void reinitialiserMotDePasse(ResetPasswordRequest request) {
-        User user = userRepository.findByTokenReinitialisationMotDePasse(request.getToken())
+        String token = request.getToken() != null ? request.getToken().trim() : "";
+        if (token.isEmpty()) {
+            throw new InvalidTokenException("Token de réinitialisation invalide ou déjà utilisé");
+        }
+        User user = userRepository.findByTokenReinitialisationMotDePasse(token)
                 .orElseThrow(() -> new InvalidTokenException("Token de réinitialisation invalide ou déjà utilisé"));
 
-        if (user.getExpirationTokenReinitialisation().isBefore(LocalDateTime.now())) {
+        if (user.getExpirationTokenReinitialisation() == null
+                || user.getExpirationTokenReinitialisation().isBefore(LocalDateTime.now())) {
             throw new InvalidTokenException("Le token de réinitialisation a expiré. Veuillez refaire une demande.");
         }
 
@@ -309,10 +466,24 @@ public class UserService {
         return userRepository.findAll();
     }
 
-    public List<User> getDemandesVeterinairesEnAttente() {
+    /** Récupère un utilisateur par son identifiant, ou null s'il n'existe pas. */
+    public User getUtilisateurParId(Long id) {
+        if (id == null) {
+            return null;
+        }
+        return userRepository.findById(id).orElse(null);
+    }
+
+    public List<User> getDemandesProfessionnellesEnAttente() {
         return userRepository.findAll().stream()
-                .filter(u -> Boolean.TRUE.equals(u.getDemandeVeterinaire()) && u.getRole() != Role.VETERINAIRE)
+                .filter(u -> u.getStatutValidationProfessionnelle() == ProfessionalValidationStatus.EN_ATTENTE
+                        || (Boolean.TRUE.equals(u.getDemandeVeterinaire())
+                            && u.getRole() != Role.VETERINAIRE && u.getRole() != Role.PHARMACIE))
                 .toList();
+    }
+
+    public List<User> getDemandesVeterinairesEnAttente() {
+        return getDemandesProfessionnellesEnAttente();
     }
 
     public void supprimerUtilisateur(Long id) {

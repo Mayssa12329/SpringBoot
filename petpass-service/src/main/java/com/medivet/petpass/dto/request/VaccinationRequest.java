@@ -2,6 +2,7 @@ package com.medivet.petpass.dto.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -13,6 +14,7 @@ public class VaccinationRequest {
     @Size(max = 150, message = "Le nom du vaccin ne peut pas dépasser 150 caractères")
     private String vaccineName;
 
+    @NotNull(message = "La date d'administration est obligatoire")
     private LocalDate dateAdministered;
 
     private LocalDate nextDueDate;

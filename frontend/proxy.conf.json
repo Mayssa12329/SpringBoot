@@ -49,6 +49,16 @@
     "secure": false,
     "changeOrigin": true
   },
+  "/api/v1/waiting-list": {
+    "target": "http://127.0.0.1:8083",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/api/v1/waiting-list": {
+    "target": "http://127.0.0.1:8083",
+    "secure": false,
+    "changeOrigin": true
+  },
   "/api/v1/reports": {
     "target": "http://127.0.0.1:8084",
     "secure": false,

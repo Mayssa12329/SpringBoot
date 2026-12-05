@@ -91,6 +91,13 @@ export class AdminModerationService {
     );
   }
 
+  downloadProfessionalDocument(userId: number): Observable<Blob> {
+    return this.http.get(`/api/utilisateurs/${userId}/justificatif-professionnel`, {
+      headers: this.authHeaders(),
+      responseType: 'blob'
+    });
+  }
+
   updateReportStatus(
     reportId: number,
     status: 'QUALIFIE' | 'REJETE',

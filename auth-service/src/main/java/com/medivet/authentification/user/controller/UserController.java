@@ -15,9 +15,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -196,6 +200,61 @@ public class UserController {
     }
 
     // ================================================================
+    // Liste publique (utilisateurs authentifiés) des vétérinaires actifs
+    // GET /api/utilisateurs/veterinaires
+    // ================================================================
+    @GetMapping("/veterinaires")
+    @Operation(summary = "Lister tous les vétérinaires disponibles", description = "Accessible à tout utilisateur authentifié pour choisir un praticien")
+    public ResponseEntity<List<java.util.Map<String, Object>>> listerVeterinaires() {
+        List<java.util.Map<String, Object>> vets = userService.getTousLesUtilisateurs().stream()
+                .filter(u -> u.getRole() == com.medivet.authentification.user.model.Role.VETERINAIRE)
+                .map(u -> {
+                    java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("id", u.getId());
+                    m.put("email", u.getEmail());
+                    m.put("nom", u.getNom());
+                    m.put("prenom", u.getPrenom());
+                    m.put("telephone", u.getTelephone());
+                    m.put("adresse", u.getAdresse());
+                    m.put("avatarUrl", u.getAvatarUrl());
+                    return m;
+                })
+                .toList();
+        return ResponseEntity.ok(vets);
+    }
+
+    // ================================================================
+    // Liaison inter-services : résoudre le nom de plusieurs utilisateurs
+    // GET /api/utilisateurs/profils?ids=1,2,3
+    // ================================================================
+    @GetMapping("/profils")
+    @Operation(summary = "Récupérer les profils publics de plusieurs utilisateurs (liaison inter-services)",
+            description = "Renvoie l'identifiant et le nom complet des utilisateurs demandés. Utilisé par PetPass pour afficher le propriétaire d'un animal sans logique côté client.")
+    public ResponseEntity<List<java.util.Map<String, Object>>> profilsParIds(
+            @RequestParam(name = "ids", required = false) List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
+        List<java.util.Map<String, Object>> profils = ids.stream()
+                .distinct()
+                .map(userService::getUtilisateurParId)
+                .filter(java.util.Objects::nonNull)
+                .map(u -> {
+                    String prenom = u.getPrenom() != null ? u.getPrenom() : "";
+                    String nom = u.getNom() != null ? u.getNom() : "";
+                    java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("id", u.getId());
+                    m.put("nom", nom);
+                    m.put("prenom", prenom);
+                    m.put("email", u.getEmail());
+                    m.put("nomComplet", (prenom + " " + nom).trim());
+                    return m;
+                })
+                .toList();
+        return ResponseEntity.ok(profils);
+    }
+
+    // ================================================================
     // ADMIN : Lister tous les utilisateurs (US04)
     // GET /api/utilisateurs
     // ================================================================
@@ -206,15 +265,30 @@ public class UserController {
         return ResponseEntity.ok(userService.getTousLesUtilisateurs());
     }
 
+    @GetMapping("/{id}/justificatif-professionnel")
+    @PreAuthorize("hasRole('ADMINISTRATEUR')")
+    @Operation(summary = "Télécharger un justificatif professionnel (Admin)")
+    public ResponseEntity<Resource> justificatifProfessionnel(@PathVariable Long id) {
+        Resource document = userService.getProfessionalDocument(id);
+        String filename = document.getFilename() == null ? "justificatif" : document.getFilename();
+        MediaType mediaType = MediaTypeFactory.getMediaType(document)
+                .orElse(MediaType.APPLICATION_OCTET_STREAM);
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(filename).build().toString())
+                .body(document);
+    }
+
     // ================================================================
-    // ADMIN : Voir les demandes vétérinaires en attente (US04)
+    // ADMIN : Voir les demandes professionnelles en attente (US04)
     // GET /api/utilisateurs/en-attente-validation
     // ================================================================
     @GetMapping("/en-attente-validation")
     @PreAuthorize("hasRole('ADMINISTRATEUR')")
-    @Operation(summary = "Consulter les candidatures vétérinaires en attente (Admin)", description = "Liste les professionnels inscrits dont le diplôme doit être validé")
-    public ResponseEntity<List<User>> demandesVeterinairesEnAttente() {
-        return ResponseEntity.ok(userService.getDemandesVeterinairesEnAttente());
+    @Operation(summary = "Consulter les candidatures professionnelles en attente (Admin)")
+    public ResponseEntity<List<User>> demandesProfessionnellesEnAttente() {
+        return ResponseEntity.ok(userService.getDemandesProfessionnellesEnAttente());
     }
 
     // ================================================================

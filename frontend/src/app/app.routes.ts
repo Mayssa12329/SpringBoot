@@ -1,11 +1,13 @@
 import { Routes } from '@angular/router';
 import { LoginComponent } from './pages/auth/login/login.component';
 import { RegisterComponent } from './pages/auth/register/register.component';
+import { ForgotPasswordComponent } from './pages/auth/forgot-password/forgot-password.component';
 import { BookingComponent } from './pages/booking/booking.component';
 import { DashboardComponent } from './pages/dashboard/dashboard.component';
 import { VetScheduleComponent } from './pages/vet-schedule/vet-schedule.component';
 import { VetPatientsComponent } from './pages/vet-patients/vet-patients.component';
 import { AdoptAnimalComponent } from './pages/adoptanimal/adoptanimal.component';
+import { MesCandidaturesComponent } from './pages/mes-candidatures/mes-candidatures.component';
 import { VetPharmaComponent } from './pages/vetpharma/vetpharma.component';
 import { VetPharmaStocksComponent } from './pages/vetpharma-stocks/vetpharma-stocks.component';
 import { VetPharmaCatalogueComponent } from './pages/vetpharma-catalogue/vetpharma-catalogue.component';
@@ -26,10 +28,12 @@ import { AdminModerationComponent } from './pages/admin-moderation/admin-moderat
 
 export const routes: Routes = [
   { path: '',              redirectTo: '/auth/login', pathMatch: 'full' },
-  { path: 'auth/login',    component: LoginComponent },
-  { path: 'login',         component: LoginComponent },
-  { path: 'auth/register', component: RegisterComponent },
-  { path: 'register',      component: RegisterComponent },
+  { path: 'auth/login',           component: LoginComponent },
+  { path: 'login',                component: LoginComponent },
+  { path: 'auth/register',        component: RegisterComponent },
+  { path: 'register',             component: RegisterComponent },
+  { path: 'auth/forgot-password', component: ForgotPasswordComponent },
+  { path: 'forgot-password',      component: ForgotPasswordComponent },
   { path: 'admin',         redirectTo: '/admin/dashboard', pathMatch: 'full' },
   { path: 'admin/dashboard', component: AdminDashboardComponent, canActivate: [AdminGuard] },
   { path: 'admin/dashboard-preview', component: AdminDashboardComponent, canActivate: [AdminGuard], data: { preview: true } },
@@ -46,6 +50,7 @@ export const routes: Routes = [
   { path: 'vet-patients', component: VetPatientsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['VETERINAIRE'] } },
   { path: 'mes-patients', component: VetPatientsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['VETERINAIRE'] } },
   { path: 'adoptanimal',   component: AdoptAnimalComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'REFUGE'] } },
+  { path: 'mes-candidatures', component: MesCandidaturesComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'REFUGE'] } },
   { path: 'vetpharma', component: VetPharmaComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'PHARMACIE'] } },
   { path: 'vetpharma/catalogue', component: VetPharmaCatalogueComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'PHARMACIE'] } },
   { path: 'vetpharma-catalogue', component: VetPharmaCatalogueComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'PHARMACIE'] } },
@@ -62,7 +67,7 @@ export const routes: Routes = [
   { path: 'helpanimal',    component: HelpAnimalPage, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'BENEVOLE'] } },
   { path: 'rescuecoordination', component: RescueCoordinationComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'BENEVOLE'] } },
   { path: 'rescue',        component: RescueCoordinationComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'BENEVOLE'] } },
-  { path: 'rescue-missions', component: RescueMissionsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['VETERINAIRE', 'BENEVOLE'] } },
-  { path: 'missions-sauvetage', component: RescueMissionsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['VETERINAIRE', 'BENEVOLE'] } },
+  { path: 'rescue-missions', component: RescueMissionsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'BENEVOLE'] } },
+  { path: 'missions-sauvetage', component: RescueMissionsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'BENEVOLE'] } },
   { path: '**',            redirectTo: '/auth/login' }
 ];

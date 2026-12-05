@@ -1,3 +1,6 @@
+export type UserRole = 'UTILISATEUR' | 'VETERINAIRE' | 'ADMINISTRATEUR' | 'PHARMACIE';
+export type ProfessionalValidationStatus = 'NON_REQUISE' | 'EN_ATTENTE' | 'APPROUVEE' | 'REFUSEE';
+
 export interface User {
   id?: number;
   nom: string;
@@ -6,16 +9,19 @@ export interface User {
   telephone: string;
   adresse?: string;
   avatarUrl?: string;
-  role: 'UTILISATEUR' | 'VETERINAIRE' | 'ADMINISTRATEUR';
+  role: UserRole;
   demandeVeterinaire?: boolean;
   diplomeUrl?: string;
+  roleDemande?: 'VETERINAIRE' | 'PHARMACIE' | null;
+  statutValidationProfessionnelle?: ProfessionalValidationStatus | null;
+  justificatifProfessionnelUrl?: string | null;
 }
 
 export interface LoginResponse {
   id: number;
   token: string;
   email: string;
-  role: 'UTILISATEUR' | 'VETERINAIRE' | 'ADMINISTRATEUR';
+  role: UserRole;
   nom: string;
   prenom: string;
   name?: string;
@@ -26,6 +32,9 @@ export interface LoginResponse {
   avatarUrl?: string;
   demandeVeterinaire: boolean;
   diplomeUrl?: string;
+  roleDemande?: 'VETERINAIRE' | 'PHARMACIE' | null;
+  statutValidationProfessionnelle?: ProfessionalValidationStatus | null;
+  justificatifProfessionnelUrl?: string | null;
 }
 
 export interface UserProfile {

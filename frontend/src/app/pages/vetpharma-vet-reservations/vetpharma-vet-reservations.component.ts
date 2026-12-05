@@ -20,18 +20,6 @@ interface ReservationItem {
   expirationAt: string;
 }
 
-interface CatalogueItem {
-  stockId: number;
-  produitId: number;
-  nom: string;
-  categorie: string;
-  unite: string;
-  pharmacieId: number;
-  pharmacieNom: string;
-  quantiteDispo: number;
-  statut: string;
-}
-
 interface VetItem {
   id: number;
   firstName: string;
@@ -209,12 +197,14 @@ interface VetReservationRow {
                 <!-- Left: Vet Avatar + Name + Clinic -->
                 <div class="vet-col">
                   <div class="vet-avatar-wrap">
-                    <img
-                      [src]="row.vetPhotoUrl"
-                      [alt]="row.vetName"
-                      class="vet-avatar-img"
-                      (error)="onVetErr($event)"
-                    />
+                    @if (row.vetPhotoUrl) {
+                      <img
+                        [src]="row.vetPhotoUrl"
+                        [alt]="row.vetName"
+                        class="vet-avatar-img"
+                        (error)="onVetErr($event)"
+                      />
+                    }
                     <span class="paw-badge">
                       <svg viewBox="0 0 24 24" fill="#ffffff" width="12" height="12">
                         <path d="M12 11c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
@@ -281,20 +271,28 @@ interface VetReservationRow {
                   </div>
                 </div>
 
-                <!-- Right: Accepter / Annuler -->
+                <!-- Right: Accepter / Refuser / Annuler -->
                 <div class="actions-col">
                   <button
                     type="button"
                     class="btn-accept"
-                    [disabled]="row.busy || row.statut === 'CONFIRMEE'"
+                    [disabled]="row.busy || row.statut !== 'EN_ATTENTE'"
                     (click)="accept(row)"
                   >
                     ✓ {{ row.statut === 'CONFIRMEE' ? 'Acceptée' : 'Accepter' }}
                   </button>
                   <button
                     type="button"
+                    class="btn-refuse"
+                    [disabled]="row.busy || row.statut !== 'EN_ATTENTE'"
+                    (click)="refuse(row)"
+                  >
+                    ⛔ {{ row.statut === 'REFUSEE' ? 'Refusée' : 'Refuser' }}
+                  </button>
+                  <button
+                    type="button"
                     class="btn-cancel"
-                    [disabled]="row.busy || row.statut === 'ANNULEE'"
+                    [disabled]="row.busy || row.statut === 'ANNULEE' || row.statut === 'EXPIREE' || row.statut === 'REFUSEE'"
                     (click)="cancel(row)"
                   >
                     ✕ {{ row.statut === 'ANNULEE' ? 'Annulée' : 'Annuler' }}
@@ -845,83 +843,55 @@ export class VetPharmaVetReservationsComponent implements OnInit {
   ngOnInit(): void {
     forkJoin({
       reservations: this.http.get<ReservationItem[]>('/api/v1/produits/reservations').pipe(catchError(() => of([]))),
-      catalogue: this.http.get<CatalogueItem[]>('/api/v1/produits/catalogue').pipe(catchError(() => of([]))),
       vets: this.http.get<VetItem[]>('/api/v1/vets').pipe(catchError(() => of([]))),
-      users: this.http.get<any[]>('/api/utilisateurs').pipe(catchError(() => of([])))
-    }).subscribe(({ reservations, catalogue, vets, users }) => {
-      // Map user photos from auth_db by email if present
+      users: this.http.get<any[]>('/api/utilisateurs/veterinaires').pipe(catchError(() => of([])))
+    }).subscribe(({ reservations, vets, users }) => {
+      // Avatars de profil des vétérinaires depuis PostgreSQL (auth_db), indexés par email
       const photoByEmail = new Map<string, string>();
       (users || []).forEach(u => {
         const mail = (u.email || '').toLowerCase();
-        const pic = u.photoUrl || u.avatarUrl || u.imageUrl;
+        const pic = u.avatarUrl || u.photoUrl || u.imageUrl;
         if (mail && pic) photoByEmail.set(mail, pic);
       });
 
-      const resolveVetPhoto = (vet: VetItem | undefined, idx: number): string => {
+      const resolveVetPhoto = (vet: VetItem | undefined): string => {
         if (vet?.photoUrl) return vet.photoUrl;
         const emailPic = vet?.email ? photoByEmail.get(vet.email.toLowerCase()) : undefined;
         if (emailPic) return emailPic;
-        return idx % 2 === 0 ? 'assets/images/vet-amine-avatar.png' : 'assets/images/vet-sarah-avatar.png';
+        // Aucune photo de profil en base : on laisse l'emplacement vide
+        return '';
       };
 
-      const sourceList = reservations.length > 0
-        ? reservations.map((r, idx) => {
-            const matchedVet = vets.find(v =>
-              r.patientId && (v.email || '').toLowerCase() === r.patientId.toLowerCase()
-            ) || vets[idx % Math.max(1, vets.length)];
+      const sourceList = reservations.map((r) => {
+        const matchedVet = vets.find(v =>
+          r.patientId && (v.email || '').toLowerCase() === r.patientId.toLowerCase()
+        );
 
-            const vetName = matchedVet
-              ? `Dr. ${matchedVet.firstName} ${matchedVet.lastName}`.trim()
-              : (r.patientId && r.patientId !== 'guest' ? r.patientId : 'Dr. Amine Trabelsi');
-            const clinicName = matchedVet?.clinicName || r.pharmacieNom || 'Clinique VetCare';
-            const isoSource = r.createdAt || r.expirationAt || new Date().toISOString();
+        const vetName = matchedVet
+          ? `Dr. ${matchedVet.firstName} ${matchedVet.lastName}`.trim()
+          : (r.patientId && r.patientId !== 'guest' ? r.patientId : '—');
+        const clinicName = matchedVet?.clinicName || r.pharmacieNom || '—';
+        const isoSource = r.createdAt || r.expirationAt || '';
 
-            return {
-              key: `res-${r.reservationId}`,
-              reservationId: r.reservationId,
-              produitId: r.produitId,
-              pharmacieId: r.pharmacieId,
-              vetName,
-              vetPhotoUrl: resolveVetPhoto(matchedVet, idx),
-              clinicName,
-              medName: r.produitNom,
-              medImageUrl: this.resolveMedImage(r.produitNom, r.produitCategorie),
-              quantite: r.quantite,
-              unite: r.produitUnite || 'boîtes',
-              dateIso: isoSource.slice(0, 10),
-              dateFormatted: this.formatDate(isoSource),
-              timeFormatted: this.formatTime(isoSource),
-              statut: r.statut,
-              busy: false
-            } as VetReservationRow;
-          })
-        : catalogue.slice(0, 6).map((c, idx) => {
-            const matchedVet = vets[idx % Math.max(1, vets.length)];
-            const vetName = matchedVet
-              ? `Dr. ${matchedVet.firstName} ${matchedVet.lastName}`.trim()
-              : 'Dr. Amine Trabelsi';
-            const clinicName = matchedVet?.clinicName || c.pharmacieNom || 'Clinique VetCare';
-            const nowIso = new Date().toISOString();
-
-            return {
-              key: `cat-${c.stockId}-${c.produitId}`,
-              reservationId: null,
-              produitId: c.produitId,
-              pharmacieId: c.pharmacieId,
-              vetName,
-              vetPhotoUrl: resolveVetPhoto(matchedVet, idx),
-              clinicName,
-              medName: c.nom,
-              medImageUrl: this.resolveMedImage(c.nom, c.categorie),
-              quantite: 1,
-              unite: c.unite || 'boîtes',
-              dateIso: nowIso.slice(0, 10),
-              dateFormatted: this.formatDate(nowIso),
-              timeFormatted: this.formatTime(nowIso),
-              statut: 'EN_ATTENTE',
-              busy: false
-            } as VetReservationRow;
-          });
+        return {
+          key: `res-${r.reservationId}`,
+          reservationId: r.reservationId,
+          produitId: r.produitId,
+          pharmacieId: r.pharmacieId,
+          vetName,
+          vetPhotoUrl: resolveVetPhoto(matchedVet),
+          clinicName,
+          medName: r.produitNom,
+          medImageUrl: this.resolveMedImage(r.produitNom, r.produitCategorie),
+          quantite: r.quantite,
+          unite: r.produitUnite || '',
+          dateIso: isoSource.slice(0, 10),
+          dateFormatted: isoSource ? this.formatDate(isoSource) : '—',
+          timeFormatted: isoSource ? this.formatTime(isoSource) : '—',
+          statut: r.statut,
+          busy: false
+        } as VetReservationRow;
+      });
 
       this.allRows.set(sourceList);
       this.loading.set(false);
@@ -1025,7 +995,7 @@ export class VetPharmaVetReservationsComponent implements OnInit {
     try {
       return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
     } catch {
-      return '14:30';
+      return '—';
     }
   }
 
@@ -1038,7 +1008,7 @@ export class VetPharmaVetReservationsComponent implements OnInit {
     if (n.includes('ivermectine') || n.includes('frontline') || n.includes('nexgard')) return 'assets/images/med-ivermectine.png';
     if (n.includes('meloxicam') || c.includes('ains')) return 'assets/images/med-meloxicam.png';
     if (n.includes('praziquantel') || n.includes('milbemax')) return 'assets/images/med-praziquantel.png';
-    return 'assets/images/med-paracetamol.png';
+    return 'assets/images/tab-medications.png';
   }
 
   private toast(msg: string, isError: boolean): void {
@@ -1048,11 +1018,14 @@ export class VetPharmaVetReservationsComponent implements OnInit {
   }
 
   onVetErr(e: Event): void {
-    (e.target as HTMLImageElement).src = 'assets/images/vet-amine-avatar.png';
+    // L'image n'a pas pu être chargée : on vide l'emplacement (pas de photo par défaut)
+    const img = e.target as HTMLImageElement;
+    img.style.display = 'none';
+    img.removeAttribute('src');
   }
 
   onMedErr(e: Event): void {
-    (e.target as HTMLImageElement).src = 'assets/images/med-amoxicilline.webp';
+    (e.target as HTMLImageElement).src = 'assets/images/tab-medications.png';
   }
 
   hideOnErr(e: Event): void {

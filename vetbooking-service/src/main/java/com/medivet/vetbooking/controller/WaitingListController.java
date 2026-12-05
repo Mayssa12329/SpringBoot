@@ -49,8 +49,12 @@ public class WaitingListController {
                 description = "Owner already on waiting list for this slot", content = @Content)
     })
     @PostMapping
-    public ResponseEntity<WaitingListResponse> join(@Valid @RequestBody WaitingListRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(waitingListService.join(request));
+    public ResponseEntity<WaitingListResponse> join(
+            @Valid @RequestBody WaitingListRequest request,
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(waitingListService.join(request, callerUserId, callerRole));
     }
 
     // ── Accept an offer ──────────────────────────────────────────────────────
@@ -69,8 +73,11 @@ public class WaitingListController {
                 description = "Entry not in OFFERED state or offer expired", content = @Content)
     })
     @PatchMapping("/{id}/accept")
-    public ResponseEntity<WaitingListResponse> accept(@PathVariable Long id) {
-        return ResponseEntity.ok(waitingListService.acceptOffer(id));
+    public ResponseEntity<WaitingListResponse> accept(
+            @PathVariable Long id,
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        return ResponseEntity.ok(waitingListService.acceptOffer(id, callerUserId, callerRole));
     }
 
     // ── Cancel an entry ──────────────────────────────────────────────────────
@@ -83,17 +90,33 @@ public class WaitingListController {
                 description = "Entry cannot be cancelled in its current state", content = @Content)
     })
     @PatchMapping("/{id}/cancel")
-    public ResponseEntity<WaitingListResponse> cancel(@PathVariable Long id) {
-        return ResponseEntity.ok(waitingListService.cancel(id));
+    public ResponseEntity<WaitingListResponse> cancel(
+            @PathVariable Long id,
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        return ResponseEntity.ok(waitingListService.cancel(id, callerUserId, callerRole));
     }
 
     // ── Query ────────────────────────────────────────────────────────────────
 
     @Operation(summary = "List all waiting-list entries for an owner")
-    @ApiResponse(responseCode = "200", description = "List of entries")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "List of entries"),
+        @ApiResponse(responseCode = "403",
+                description = "Caller is not the owner and not an exempt professional role",
+                content = @Content)
+    })
     @GetMapping("/owner/{ownerId}")
     public ResponseEntity<List<WaitingListResponse>> getByOwner(
-            @Parameter(description = "ID of the owner") @PathVariable Long ownerId) {
+            @Parameter(description = "ID of the owner") @PathVariable Long ownerId,
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        // Règle P09 : un propriétaire ne consulte que ses propres entrées de liste d'attente
+        // (les rôles professionnels peuvent cibler un ownerId, cf. P01/P07).
+        if (!isOwnerSelfExempt(callerRole)
+                && (callerUserId == null || !callerUserId.equals(ownerId))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.ok(waitingListService.getByOwner(ownerId));
     }
 
@@ -106,5 +129,16 @@ public class WaitingListController {
     public ResponseEntity<List<WaitingListResponse>> getBySlot(
             @Parameter(description = "ID of the slot") @PathVariable Long slotId) {
         return ResponseEntity.ok(waitingListService.getBySlot(slotId));
+    }
+
+    /** Vrai si le rôle est exempté de la contrainte « propriétaire = soi-même » (cf. P01/P07). */
+    private static boolean isOwnerSelfExempt(String role) {
+        if (role == null) {
+            return false;
+        }
+        String normalized = role.trim().toUpperCase();
+        return "VETERINAIRE".equals(normalized)
+                || "ADMINISTRATEUR".equals(normalized)
+                || "PHARMACIE".equals(normalized);
     }
 }

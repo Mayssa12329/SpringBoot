@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { PatientOverviewStats } from '../../../../models/appointment.model';
 
@@ -20,20 +20,21 @@ import { PatientOverviewStats } from '../../../../models/appointment.model';
             <!-- Background track -->
             <circle cx="60" cy="60" r="46" fill="none" stroke="#f1f5f9" stroke-width="14" />
             
-            <!-- Needs Follow-up (10%) - Orange -->
-            <!-- Circumference = 2 * PI * 46 ≈ 289 -->
-            <circle cx="60" cy="60" r="46" fill="none" stroke="#f59e0b" stroke-width="14"
-                    stroke-dasharray="289" stroke-dashoffset="0"
-                    transform="rotate(-90 60 60)" stroke-linecap="round" />
-
-            <!-- Under Treatment (22%) - Cyan/Blue -->
-            <circle cx="60" cy="60" r="46" fill="none" stroke="#06b6d4" stroke-width="14"
-                    stroke-dasharray="260 289" stroke-dashoffset="29"
-                    transform="rotate(-90 60 60)" stroke-linecap="round" />
-
-            <!-- Healthy (68%) - Emerald Green -->
+            <!-- Healthy -->
             <circle cx="60" cy="60" r="46" fill="none" stroke="#10b981" stroke-width="14"
-                    stroke-dasharray="196 289" stroke-dashoffset="93"
+                    [attr.stroke-dasharray]="arc(healthyPct())" stroke-dashoffset="0"
+                    transform="rotate(-90 60 60)" stroke-linecap="round" />
+
+            <!-- Under Treatment -->
+            <circle cx="60" cy="60" r="46" fill="none" stroke="#06b6d4" stroke-width="14"
+                    [attr.stroke-dasharray]="arc(treatmentPct())"
+                    [attr.stroke-dashoffset]="-arcLength(healthyPct())"
+                    transform="rotate(-90 60 60)" stroke-linecap="round" />
+
+            <!-- Needs Follow-up -->
+            <circle cx="60" cy="60" r="46" fill="none" stroke="#f59e0b" stroke-width="14"
+                    [attr.stroke-dasharray]="arc(followUpPct())"
+                    [attr.stroke-dashoffset]="-arcLength(healthyPct() + treatmentPct())"
                     transform="rotate(-90 60 60)" stroke-linecap="round" />
           </svg>
 
@@ -62,25 +63,6 @@ import { PatientOverviewStats } from '../../../../models/appointment.model';
             <span class="legend-val">{{ stats().needsFollowUpPercentage }}%</span>
           </div>
         </div>
-      </div>
-
-      <!-- Weekly Trend Sparkline at the bottom -->
-      <div class="sparkline-section">
-        <div class="sparkline-header">
-          <span class="sparkline-title">Weekly Consultation Volume</span>
-          <span class="sparkline-stat">+14.2%</span>
-        </div>
-        <svg class="sparkline-svg" viewBox="0 0 300 45" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="curveGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#10b981" stop-opacity="0.25"/>
-              <stop offset="100%" stop-color="#10b981" stop-opacity="0.0"/>
-            </linearGradient>
-          </defs>
-          <path d="M 0 35 Q 40 30, 70 20 T 140 28 T 210 12 T 300 5 L 300 45 L 0 45 Z" fill="url(#curveGradient)" />
-          <path d="M 0 35 Q 40 30, 70 20 T 140 28 T 210 12 T 300 5" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" />
-          <circle cx="300" cy="5" r="4" fill="#047857" stroke="#ffffff" stroke-width="2" />
-        </svg>
       </div>
     </div>
   `,
@@ -233,5 +215,25 @@ import { PatientOverviewStats } from '../../../../models/appointment.model';
 })
 export class PatientOverviewComponent {
   stats = input.required<PatientOverviewStats>();
+
+  private readonly circumference = 2 * Math.PI * 46;
+
+  readonly healthyPct = computed(() => this.clampPct(this.stats().healthyPercentage));
+  readonly treatmentPct = computed(() => this.clampPct(this.stats().underTreatmentPercentage));
+  readonly followUpPct = computed(() => this.clampPct(this.stats().needsFollowUpPercentage));
+
+  arc(pct: number): string {
+    return `${this.arcLength(pct).toFixed(2)} ${this.circumference.toFixed(2)}`;
+  }
+
+  arcLength(pct: number): number {
+    return this.circumference * this.clampPct(pct) / 100;
+  }
+
+  private clampPct(value: number | null | undefined): number {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(0, Math.min(100, n));
+  }
 }
 

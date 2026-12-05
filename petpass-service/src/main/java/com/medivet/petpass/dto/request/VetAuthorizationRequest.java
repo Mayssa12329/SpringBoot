@@ -15,6 +15,12 @@ public class VetAuthorizationRequest {
     @Size(max = 150, message = "Le nom du vétérinaire ne peut pas dépasser 150 caractères")
     private String veterinarianName;
 
+    @Size(max = 150, message = "L'email du vétérinaire ne peut pas dépasser 150 caractères")
+    private String veterinarianEmail;
+
+    @Size(max = 50, message = "Le périmètre d'accès ne peut pas dépasser 50 caractères")
+    private String accessScope;
+
     private LocalDate grantedDate;
 
     private LocalDate expiryDate;
@@ -29,6 +35,12 @@ public class VetAuthorizationRequest {
 
     public String getVeterinarianName() { return veterinarianName; }
     public void setVeterinarianName(String veterinarianName) { this.veterinarianName = veterinarianName; }
+
+    public String getVeterinarianEmail() { return veterinarianEmail; }
+    public void setVeterinarianEmail(String veterinarianEmail) { this.veterinarianEmail = veterinarianEmail; }
+
+    public String getAccessScope() { return accessScope; }
+    public void setAccessScope(String accessScope) { this.accessScope = accessScope; }
 
     public LocalDate getGrantedDate() { return grantedDate; }
     public void setGrantedDate(LocalDate grantedDate) { this.grantedDate = grantedDate; }

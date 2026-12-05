@@ -67,12 +67,27 @@ public class AdminSeeder implements ApplicationRunner {
 
         User existing = userRepository.findByEmailIgnoreCase(cleanEmail).orElse(null);
         if (existing != null) {
+            boolean changed = false;
             if (existing.getRole() != Role.ADMINISTRATEUR) {
                 existing.setRole(Role.ADMINISTRATEUR);
-                userRepository.save(existing);
+                changed = true;
                 log.info("Compte {} promu ADMINISTRATEUR", cleanEmail);
+            }
+            // Garantit que les identifiants de seed documentés restent utilisables :
+            // si le mot de passe stocké ne correspond plus à la configuration, on le resynchronise.
+            String stored = existing.getMotDePasse();
+            boolean passwordMatches = stored != null
+                    && !password.isEmpty()
+                    && passwordEncoder.matches(password, stored);
+            if (!passwordMatches) {
+                existing.setMotDePasse(passwordEncoder.encode(password));
+                changed = true;
+                log.info("Mot de passe du compte administrateur {} resynchronisé avec la configuration de seed", cleanEmail);
+            }
+            if (changed) {
+                userRepository.save(existing);
             } else {
-                log.info("Compte administrateur déjà présent : {}", cleanEmail);
+                log.info("Compte administrateur déjà présent et à jour : {}", cleanEmail);
             }
             return;
         }

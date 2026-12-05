@@ -1,27 +1,35 @@
-import { Component, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { HeaderComponent } from './components/layout/header/header.component';
 import { NavTab, SidebarComponent } from './components/layout/sidebar/sidebar.component';
+import { ToastContainerComponent } from './components/ui/toast/toast-container.component';
 import { AuthService } from './services/auth.service';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, SidebarComponent, HeaderComponent],
+  imports: [RouterOutlet, SidebarComponent, HeaderComponent, ToastContainerComponent],
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.scss']
 })
 export class AppComponent {
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
-  @ViewChild(HeaderComponent) private header?: HeaderComponent;
 
   readonly showAppShell = signal(false);
   readonly activeTab = signal<NavTab>('petpass');
   readonly isAdmin = computed(() => {
     const role = (this.auth.currentUser()?.role || this.auth.userRole() || '').toUpperCase();
     return role === 'ADMINISTRATEUR' || role === 'ADMIN';
+  });
+  readonly isPharmacien = computed(() => {
+    const role = (this.auth.currentUser()?.role || this.auth.userRole() || '').toUpperCase();
+    return role === 'PHARMACIE' || role === 'PHARMACIEN';
+  });
+  readonly isVet = computed(() => {
+    const role = (this.auth.currentUser()?.role || this.auth.userRole() || '').toUpperCase();
+    return role === 'VETERINAIRE' || role === 'VET';
   });
 
   constructor() {
@@ -38,15 +46,20 @@ export class AppComponent {
       if (tab === 'admin-roles') { this.router.navigateByUrl('/admin/roles'); return; }
       if (tab === 'perfil') { this.router.navigateByUrl('/profile'); return; }
     }
-
-    if (tab === 'notifications') {
-      this.header?.toggleNotifications();
+    // Pharmacie
+    if (this.isPharmacien() && tab === 'dashboard') {
+      this.router.navigateByUrl('/vetpharma/stocks');
       return;
+    }
+    // Vétérinaire
+    if (this.isVet()) {
+      if (tab === 'dashboard') { this.router.navigateByUrl('/dashboard'); return; }
+      if (tab === 'vetbooking') { this.router.navigateByUrl('/vet-schedule'); return; }
     }
 
     const routes: Partial<Record<NavTab, string>> = {
-      dashboard:        '/dashboard',
-      petpass:          '/pets',
+      dashboard:        '/pets?view=home',
+      petpass:          '/pets?view=all-pets',
       vetbooking:       '/booking',
       helpanimal:       '/helpanimal',
       rescuecoordination: '/rescuecoordination',
@@ -56,7 +69,7 @@ export class AppComponent {
       settings:         '/profile',
       'mes-patients':   '/vet-patients',
       'demandes-acces': '/vet-patients',
-      consultations:    '/dashboard',
+      consultations:    '/pets?view=consultations',
       vaccinations:     '/dashboard',
       'missions-sauvetage': '/rescue-missions',
       // PHARMACIE
@@ -67,7 +80,7 @@ export class AppComponent {
       'mes-missions':   '/rescue-missions',
       // REFUGE
       'annonces-adoption': '/adoptanimal',
-      'candidatures':   '/adoptanimal',
+      'candidatures':   '/mes-candidatures',
     };
 
     const route = routes[tab];
@@ -78,7 +91,11 @@ export class AppComponent {
 
   private updateRouteState(): void {
     const path = this.router.url.split('?')[0].split('#')[0] || '/';
-    const publicPaths = ['/', '/login', '/register', '/auth/login', '/auth/register'];
+    const view = new URLSearchParams(this.router.url.split('?')[1]?.split('#')[0] || '').get('view')?.toLowerCase();
+    const publicPaths = [
+      '/', '/login', '/register', '/auth/login', '/auth/register',
+      '/forgot-password', '/auth/forgot-password'
+    ];
     const standaloneAdminPaths = [
       '/admin/dashboard',
       '/admin/dashboard-preview',
@@ -97,6 +114,7 @@ export class AppComponent {
       '/rescuecoordination': 'rescuecoordination',
       '/rescue':             'rescuecoordination',
       '/adoptanimal':        'adoptanimal',
+      '/mes-candidatures':   'candidatures',
       '/vetpharma':          'vetpharma',
       '/vetpharma/catalogue':'vetpharma',
       '/vetpharma-catalogue':'vetpharma',
@@ -118,6 +136,16 @@ export class AppComponent {
       '/rescue-missions':    'missions-sauvetage',
       '/missions-sauvetage': 'missions-sauvetage',
     };
+    if (path === '/pets') {
+      if (view === 'consultations' || view === 'visits') {
+        this.activeTab.set('consultations');
+      } else if (view === 'all-pets' || view === 'all' || view === 'animaux' || view === 'carnet' || view === 'vaccinations') {
+        this.activeTab.set('petpass');
+      } else {
+        this.activeTab.set('dashboard');
+      }
+      return;
+    }
     this.activeTab.set(tabsByPath[path] || 'petpass');
   }
 }

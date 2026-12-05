@@ -24,6 +24,7 @@ import com.medivet.helpanimal.exception.DuplicateReportException;
 import com.medivet.helpanimal.exception.ForbiddenActionException;
 import com.medivet.helpanimal.exception.InvalidTransitionException;
 import com.medivet.helpanimal.exception.NotFoundException;
+import com.medivet.helpanimal.event.MissionStatusRelayEvent;
 import com.medivet.helpanimal.repository.ReportRepository;
 import com.medivet.helpanimal.repository.ReportStatusHistoryRepository;
 import com.medivet.helpanimal.security.CurrentUser;
@@ -278,11 +279,13 @@ public class ReportService {
                 report.getId(), report.getLatitude(), report.getLongitude(), report.getSeverity(), report.getSpecies());
         }
         if (target == ReportStatus.EN_COURS) {
-            // US47 : relais de l'etat de mission vers RescueCoordination
-            rescueCoordinationClient.mettreAJourStatut(report.getId(), report.getAssigneeId(), StatutMission.EN_COURS);
+            // US47 : relais differe (AFTER_COMMIT) de l'etat de mission vers RescueCoordination
+            eventPublisher.publishEvent(new MissionStatusRelayEvent(
+                report.getId(), report.getAssigneeId(), StatutMission.EN_COURS));
         }
         if (target == ReportStatus.TERMINE) {
-            rescueCoordinationClient.mettreAJourStatut(report.getId(), report.getAssigneeId(), StatutMission.TERMINEE);
+            eventPublisher.publishEvent(new MissionStatusRelayEvent(
+                report.getId(), report.getAssigneeId(), StatutMission.TERMINEE));
             // Lien HelpAnimal -> PetPass, une fois le changement d'etat valide en base
             eventPublisher.publishEvent(new RescueCompletedEvent(report.getId()));
         }

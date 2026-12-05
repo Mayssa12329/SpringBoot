@@ -12,6 +12,7 @@ import com.medivet.vetbooking.enums.SlotStatus;
 import com.medivet.vetbooking.enums.WaitingListStatus;
 import com.medivet.vetbooking.event.NotificationEvent;
 import com.medivet.vetbooking.exception.DuplicateResourceException;
+import com.medivet.vetbooking.exception.ForbiddenException;
 import com.medivet.vetbooking.exception.InvalidOperationException;
 import com.medivet.vetbooking.exception.ResourceNotFoundException;
 import com.medivet.vetbooking.exception.SlotAlreadyBookedException;
@@ -70,7 +71,15 @@ public class WaitingListService {
     // ── Join (US18) ───────────────────────────────────────────────────────────
 
     @Transactional
-    public WaitingListResponse join(WaitingListRequest request) {
+    public WaitingListResponse join(WaitingListRequest request,
+                                    Long callerUserId, String callerRole) {
+        // Vérifie l'utilisateur : un propriétaire ne peut s'inscrire que pour lui-même
+        // (les rôles professionnels peuvent cibler un ownerId, cf. P01/P07).
+        if (!isOwnerSelfExempt(callerRole) && !request.getOwnerId().equals(callerUserId)) {
+            throw new ForbiddenException(
+                    "Vous ne pouvez vous inscrire sur la liste d'attente que pour votre propre compte.");
+        }
+
         Slot slot = slotRepository.findById(request.getSlotId())
                 .orElseThrow(() -> new ResourceNotFoundException("Slot", request.getSlotId()));
 
@@ -93,8 +102,10 @@ public class WaitingListService {
     // ── Accept offer (US18) ───────────────────────────────────────────────────
 
     @Transactional
-    public WaitingListResponse acceptOffer(Long entryId) {
+    public WaitingListResponse acceptOffer(Long entryId,
+                                           Long callerUserId, String callerRole) {
         WaitingListEntry entry = findOrThrow(entryId);
+        requireOwner(entry, callerUserId, callerRole);
 
         if (entry.getStatus() != WaitingListStatus.OFFERED) {
             throw new InvalidOperationException(
@@ -146,8 +157,10 @@ public class WaitingListService {
     // ── Cancel entry ──────────────────────────────────────────────────────────
 
     @Transactional
-    public WaitingListResponse cancel(Long entryId) {
+    public WaitingListResponse cancel(Long entryId,
+                                      Long callerUserId, String callerRole) {
         WaitingListEntry entry = findOrThrow(entryId);
+        requireOwner(entry, callerUserId, callerRole);
 
         if (entry.getStatus() == WaitingListStatus.ACCEPTED
                 || entry.getStatus() == WaitingListStatus.CANCELLED) {
@@ -238,6 +251,28 @@ public class WaitingListService {
     }
 
     // ── Internal helpers ──────────────────────────────────────────────────────
+
+    /** Vérifie que l'appelant est bien le propriétaire de l'entrée (sinon 403). */
+    private void requireOwner(WaitingListEntry entry, Long callerUserId, String callerRole) {
+        if (isOwnerSelfExempt(callerRole)) {
+            return;
+        }
+        if (callerUserId == null || !callerUserId.equals(entry.getOwnerId())) {
+            throw new ForbiddenException(
+                    "Cette entrée de liste d'attente appartient à un autre propriétaire.");
+        }
+    }
+
+    /** Vrai si le rôle professionnel peut cibler un ownerId autre que le sien (cf. P01/P07). */
+    private static boolean isOwnerSelfExempt(String role) {
+        if (role == null) {
+            return false;
+        }
+        String normalized = role.trim().toUpperCase();
+        return "VETERINAIRE".equals(normalized)
+                || "ADMINISTRATEUR".equals(normalized)
+                || "PHARMACIE".equals(normalized);
+    }
 
     private WaitingListEntry findOrThrow(Long id) {
         return waitingListRepository.findById(id)

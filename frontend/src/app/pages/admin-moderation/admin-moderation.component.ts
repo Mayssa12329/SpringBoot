@@ -66,10 +66,13 @@ export class AdminModerationComponent implements OnInit {
   ];
 
   readonly visibleUsers = computed(() => {
-    const users = this.data()?.users.items || [];
+    const users = [...(this.data()?.users.items || [])].sort(
+      (a, b) => Number(this.isProfessionalPending(b)) - Number(this.isProfessionalPending(a))
+    );
     const query = this.searchQuery().trim().toLocaleLowerCase('fr');
     const filtered = users.filter(user =>
-      !query || `${user.prenom} ${user.nom} ${user.email} ${user.role}`.toLocaleLowerCase('fr').includes(query)
+      !query || `${user.prenom} ${user.nom} ${user.email} ${user.role} ${user.roleDemande || ''}`
+        .toLocaleLowerCase('fr').includes(query)
     );
     return this.showAllUsers() ? filtered : filtered.slice(0, 4);
   });
@@ -97,7 +100,7 @@ export class AdminModerationComponent implements OnInit {
   });
 
   readonly activeUserCount = computed(() =>
-    this.data()?.users.items.filter(user => !user.demandeVeterinaire).length ?? 0
+    this.data()?.users.items.filter(user => !this.isProfessionalPending(user)).length ?? 0
   );
   readonly readNotificationCount = computed(() =>
     this.auth.notifications().filter(notification => notification.lu).length
@@ -199,8 +202,9 @@ export class AdminModerationComponent implements OnInit {
   }
 
   updateRole(user: ModerationUser, role: string): void {
-    if (!user.id || user.id === this.auth.currentUser()?.id || role === user.role) return;
-    if (!['UTILISATEUR', 'VETERINAIRE', 'ADMINISTRATEUR'].includes(role)) return;
+    if (!user.id || user.id === this.auth.currentUser()?.id) return;
+    if (role === user.role && !this.isProfessionalPending(user)) return;
+    if (!['UTILISATEUR', 'VETERINAIRE', 'PHARMACIE', 'ADMINISTRATEUR'].includes(role)) return;
 
     this.changingUserId.set(user.id);
     this.moderationService.updateUserRole(
@@ -216,6 +220,40 @@ export class AdminModerationComponent implements OnInit {
         this.changingUserId.set(null);
         this.setMessage('La modification du rôle a échoué. Vérifiez vos droits et réessayez.', 'error');
       }
+    });
+  }
+
+  isProfessionalPending(user: ModerationUser): boolean {
+    return user.statutValidationProfessionnelle === 'EN_ATTENTE'
+      || (Boolean(user.demandeVeterinaire)
+        && user.role !== 'VETERINAIRE' && user.role !== 'PHARMACIE');
+  }
+
+  professionalStatusLabel(user: ModerationUser): string {
+    if (this.isProfessionalPending(user)) return 'À valider';
+    if (user.statutValidationProfessionnelle === 'REFUSEE') return 'Refusée';
+    if (user.statutValidationProfessionnelle === 'APPROUVEE') return 'Validée';
+    return 'Actif';
+  }
+
+  requestedRoleLabel(user: ModerationUser): string {
+    const requestedRole = user.roleDemande
+      || (user.demandeVeterinaire ? 'VETERINAIRE' : null);
+    return requestedRole ? this.roleLabel(requestedRole) : '';
+  }
+
+  downloadProfessionalDocument(user: ModerationUser): void {
+    if (!user.id) return;
+    this.moderationService.downloadProfessionalDocument(user.id).subscribe({
+      next: blob => {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `justificatif-professionnel-${user.id}`;
+        anchor.click();
+        URL.revokeObjectURL(url);
+      },
+      error: () => this.setMessage('Le justificatif professionnel est indisponible.', 'error')
     });
   }
 
@@ -253,7 +291,8 @@ export class AdminModerationComponent implements OnInit {
     const labels: Record<ModerationUser['role'], string> = {
       UTILISATEUR: 'Utilisateur',
       VETERINAIRE: 'Vétérinaire',
-      ADMINISTRATEUR: 'Administrateur'
+      ADMINISTRATEUR: 'Administrateur',
+      PHARMACIE: 'Pharmacien'
     };
     return labels[role] || role;
   }

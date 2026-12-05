@@ -1,9 +1,10 @@
-import { Component, OnInit, NO_ERRORS_SCHEMA } from '@angular/core';
+import { Component, OnInit, NO_ERRORS_SCHEMA, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router, ActivatedRoute } from '@angular/router';
 import { AuthService, LoginResponse } from '../../../services/auth.service';
 import { HttpClient } from '@angular/common/http';
+import { timeout } from 'rxjs';
 
 @Component({
   selector: 'app-login',
@@ -16,15 +17,20 @@ import { HttpClient } from '@angular/common/http';
 export class LoginComponent implements OnInit {
   // Onglet actif : 'login' pour Connexion, 'register' pour Inscription
   public activeTab: 'login' | 'register' = 'login';
-  // Vue active dans l'onglet login : 'login' ou 'forgot'
+  // Vue active dans l'onglet login
   public loginView: 'login' | 'forgot' = 'login';
 
-  // Forgot password
+  // Modale intégrée Mot de passe oublié / Réinitialisation
+  public isForgotModalOpen = false;
   public forgotEmail = '';
-  public forgotStep = 1;
+  public forgotStep: 1 | 2 = 1;
   public forgotNewPassword = '';
+  public forgotConfirmPassword = '';
+  public showForgotPassword = false;
   public forgotLoading = false;
   public forgotToken = '';
+  public forgotError: string | null = null;
+  public forgotInfo: string | null = null;
 
   // Login
   public loginEmail = '';
@@ -33,14 +39,16 @@ export class LoginComponent implements OnInit {
   public rememberMe = false;
 
   // Inscription
-  public selectedRole: 'PARTICULIER' | 'VETERINAIRE' = 'PARTICULIER';
+  public selectedRole: 'PARTICULIER' | 'VETERINAIRE' | 'PHARMACIE' = 'PARTICULIER';
   public isVet = false;
   public proRegistrationSuccess = false;
+  public proRoleLabel = '';
   public regNom = '';
   public regPrenom = '';
   public regEmail = '';
   public regPassword = '';
   public regTelephone = '';
+  public regAdresse = '';
 
   // Inscription Professionnelle Vétérinaire
   public proNom = '';
@@ -59,7 +67,8 @@ export class LoginComponent implements OnInit {
     private authService: AuthService,
     private router: Router,
     private route: ActivatedRoute,
-    private http: HttpClient
+    private http: HttpClient,
+    private cdr: ChangeDetectorRef
   ) {}
 
   ngOnInit(): void {
@@ -70,6 +79,8 @@ export class LoginComponent implements OnInit {
         window.location.href = '/admin/dashboard';
       } else if (role === 'VETERINAIRE' || role === 'VET') {
         window.location.href = '/dashboard';
+      } else if (role === 'PHARMACIE' || role === 'PHARMACIEN') {
+        window.location.href = '/vetpharma/stocks';
       } else {
         window.location.href = '/pets';
       }
@@ -103,28 +114,33 @@ export class LoginComponent implements OnInit {
   showAlert(message: string, type: 'success' | 'error' | 'info' = 'info'): void {
     this.alertMessage = message;
     this.alertType = type;
+    this.cdr.detectChanges();
   }
 
   clearAlert(): void {
     this.alertMessage = null;
+    this.cdr.detectChanges();
   }
 
   onFileSelected(event: any): void {
     const file = event.target.files[0];
-    if (file) {
-      this.selectedDiplomeFile = file;
-      const reader = new FileReader();
-      reader.onload = () => {
-        this.diplomePreviewUrl = reader.result as string;
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+    const allowedExtension = /\.(pdf|png|jpe?g)$/i.test(file.name);
+    if ((!allowedTypes.includes(file.type) && !allowedExtension) || file.size > 10 * 1024 * 1024) {
+      this.selectedDiplomeFile = null;
+      this.diplomePreviewUrl = null;
+      this.showAlert('Choisissez un justificatif PDF, JPG ou PNG de 10 Mo maximum.', 'error');
+      event.target.value = '';
+      return;
     }
-  }
-
-  fillDemo(email: string, pwd: string): void {
-    this.loginEmail = email;
-    this.loginPassword = pwd;
-    this.clearAlert();
+    this.selectedDiplomeFile = file;
+    const reader = new FileReader();
+    reader.onload = () => {
+      this.diplomePreviewUrl = reader.result as string;
+      this.cdr.detectChanges();
+    };
+    reader.readAsDataURL(file);
   }
 
   onLogin(): void {
@@ -140,44 +156,16 @@ export class LoginComponent implements OnInit {
     this.isLoading = true;
     this.clearAlert();
 
-    const candidates = [password];
-    // Ajouter des variations de mot de passe automatiques pour éviter tout échec de frappe
-    if (password === 'password123') candidates.push('Password123!');
-    if (password === 'Password123!') candidates.push('password123');
-    if (password.toLowerCase() === 'password123') candidates.push('Password123!', 'password123');
-    if (password.toLowerCase() === 'admin123') candidates.push('Admin123!', 'Password123!');
-    if (email.toLowerCase().includes('user') || email.toLowerCase().includes('proprio')) {
-      if (!candidates.includes('Password123!')) candidates.push('Password123!');
-      if (!candidates.includes('password123')) candidates.push('password123');
-    }
-    if (email.toLowerCase().includes('martin') || email.toLowerCase().includes('vet')) {
-      if (!candidates.includes('Password123!')) candidates.push('Password123!');
-      if (!candidates.includes('password123')) candidates.push('password123');
-    }
-    if (email.toLowerCase().includes('admin')) {
-      if (!candidates.includes('Admin123!')) candidates.push('Admin123!');
-      if (!candidates.includes('Password123!')) candidates.push('Password123!');
-    }
-
-    const tryLogin = (index: number) => {
-      const pwdToTry = candidates[index];
-      this.authService.login(email, pwdToTry).subscribe({
-        next: (user: LoginResponse) => {
-          this.handleLoginSuccess(user);
-        },
-        error: (err: any) => {
-          if (index + 1 < candidates.length) {
-            tryLogin(index + 1);
-          } else {
-            this.isLoading = false;
-            const msg = err?.error?.message || err?.error || 'Email ou mot de passe incorrect.';
-            this.showAlert(typeof msg === 'string' ? msg : 'Email ou mot de passe incorrect.', 'error');
-          }
-        }
-      });
-    };
-
-    tryLogin(0);
+    this.authService.login(email, password).pipe(timeout(15000)).subscribe({
+      next: (user: LoginResponse) => {
+        this.handleLoginSuccess(user);
+        this.cdr.detectChanges();
+      },
+      error: (err: any) => {
+        this.isLoading = false;
+        this.showAlert(this.extractHttpError(err, 'Email ou mot de passe incorrect.'), 'error');
+      }
+    });
   }
 
   private handleLoginSuccess(user: LoginResponse): void {
@@ -188,9 +176,9 @@ export class LoginComponent implements OnInit {
     sessionStorage.setItem('profile_data', JSON.stringify({
       nom: user.nom,
       prenom: user.prenom,
-      email: user.email,
-      telephone: '',
-      role: user.role,
+          email: user.email,
+          telephone: user.telephone || '',
+          role: user.role,
       demandeVeterinaire: user.demandeVeterinaire
     }));
 
@@ -207,6 +195,9 @@ export class LoginComponent implements OnInit {
     } else if (role === 'VETERINAIRE' || role === 'VET') {
       console.log('→ Redirection vétérinaire');
       window.location.href = '/dashboard';
+    } else if (role === 'PHARMACIE' || role === 'PHARMACIEN') {
+      console.log('→ Redirection pharmacien');
+      window.location.href = '/vetpharma/stocks';
     } else {
       console.log('→ Redirection propriétaire vers PetPass');
       window.location.href = '/pets';
@@ -214,16 +205,17 @@ export class LoginComponent implements OnInit {
   }
 
   onRoleChange(): void {
-    this.isVet = (this.selectedRole === 'VETERINAIRE');
+    this.isVet = this.selectedRole !== 'PARTICULIER';
   }
 
   onRegisterSubmit(): void {
-    if (this.selectedRole === 'VETERINAIRE') {
+    if (this.selectedRole !== 'PARTICULIER') {
       this.proNom = this.regNom;
       this.proPrenom = this.regPrenom;
       this.proEmail = this.regEmail;
       this.proPassword = this.regPassword;
       this.proTelephone = this.regTelephone;
+      this.proRoleLabel = this.selectedRole === 'VETERINAIRE' ? 'Vétérinaire' : 'Pharmacie';
       this.onRegisterPro();
     } else {
       this.onRegisterUser();
@@ -244,13 +236,16 @@ export class LoginComponent implements OnInit {
     if (this.isLoading) return;
 
     this.isLoading = true;
+    const adresse = this.regAdresse?.trim();
     this.authService.register({
+      adresse: adresse || undefined,
+      role: 'UTILISATEUR',
       nom,
       prenom,
       email,
       motDePasse,
       telephone
-    }).subscribe({
+    }).pipe(timeout(15000)).subscribe({
       next: () => {
         this.isLoading = false;
         this.showAlert('Compte créé avec succès ! Redirection vers la connexion...', 'success');
@@ -263,18 +258,7 @@ export class LoginComponent implements OnInit {
       },
       error: (err: any) => {
         this.isLoading = false;
-        let msg = 'Erreur lors de la création du compte.';
-        if (typeof err?.error === 'string') {
-          try {
-            const parsed = JSON.parse(err.error);
-            msg = parsed.message || err.error;
-          } catch {
-            msg = err.error;
-          }
-        } else if (err?.error?.message) {
-          msg = err.error.message;
-        }
-        this.showAlert(msg, 'error');
+        this.showAlert(this.extractHttpError(err, 'Erreur lors de la création du compte.'), 'error');
       }
     });
   }
@@ -285,7 +269,7 @@ export class LoginComponent implements OnInit {
       return;
     }
     if (!this.selectedDiplomeFile) {
-      this.showAlert('Veuillez joindre une image ou un scan de votre diplôme vétérinaire.', 'error');
+      this.showAlert('Veuillez joindre le justificatif professionnel demandé.', 'error');
       return;
     }
     if (this.isLoading) return;
@@ -297,18 +281,21 @@ export class LoginComponent implements OnInit {
     formData.append('email', this.proEmail);
     formData.append('motDePasse', this.proPassword);
     formData.append('telephone', this.proTelephone);
-    formData.append('diplome', this.selectedDiplomeFile);
+    formData.append('roleDemande', this.selectedRole);
+    formData.append('justificatif', this.selectedDiplomeFile);
+    if (this.regAdresse.trim()) formData.append('adresse', this.regAdresse.trim());
 
-    this.authService.registerPro(formData).subscribe({
+    this.authService.registerPro(formData).pipe(timeout(15000)).subscribe({
       next: () => {
         this.isLoading = false;
+        this.proRoleLabel = this.selectedRole === 'VETERINAIRE' ? 'Vétérinaire' : 'Pharmacie';
         this.proRegistrationSuccess = true;
         this.clearAlert();
+        this.cdr.detectChanges();
       },
       error: (err: any) => {
         this.isLoading = false;
-        const msg = err?.error?.message || err?.error || 'Erreur lors de l’inscription professionnelle.';
-        this.showAlert(typeof msg === 'string' ? msg : 'Erreur lors de l’inscription professionnelle.', 'error');
+        this.showAlert(this.extractHttpError(err, 'Erreur lors de l’inscription professionnelle.'), 'error');
       }
     });
   }
@@ -317,6 +304,7 @@ export class LoginComponent implements OnInit {
     this.proRegistrationSuccess = false;
     this.activeTab = 'login';
     this.loginEmail = this.proEmail;
+    this.cdr.detectChanges();
   }
 
   onSocialLogin(provider: 'Google' | 'Microsoft'): void {
@@ -450,7 +438,7 @@ export class LoginComponent implements OnInit {
           nom: user.nom,
           prenom: user.prenom,
           email: user.email,
-          telephone: '',
+      telephone: user.telephone || '',
           role: user.role,
           demandeVeterinaire: user.demandeVeterinaire
         }));
@@ -466,52 +454,144 @@ export class LoginComponent implements OnInit {
     });
   }
 
+  openForgotModal(): void {
+    this.clearAlert();
+    this.isForgotModalOpen = true;
+    this.forgotStep = 1;
+    this.forgotEmail = (this.loginEmail || '').trim();
+    this.forgotNewPassword = '';
+    this.forgotConfirmPassword = '';
+    this.showForgotPassword = false;
+    this.forgotToken = '';
+    this.forgotLoading = false;
+    this.forgotError = null;
+    this.forgotInfo = null;
+    this.cdr.detectChanges();
+  }
+
+  closeForgotModal(): void {
+    if (this.forgotLoading) return;
+    this.isForgotModalOpen = false;
+    this.forgotStep = 1;
+    this.forgotNewPassword = '';
+    this.forgotConfirmPassword = '';
+    this.forgotToken = '';
+    this.forgotError = null;
+    this.forgotInfo = null;
+    this.cdr.detectChanges();
+  }
+
+  private extractHttpError(err: any, fallback: string): string {
+    if (err?.name === 'TimeoutError') {
+      return 'Le serveur met trop de temps à répondre. Veuillez réessayer.';
+    }
+    const raw = err?.error;
+    if (typeof raw === 'string' && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed?.errors && typeof parsed.errors === 'object') {
+          const firstFieldMsg = Object.values(parsed.errors).find((v) => typeof v === 'string' && v.trim());
+          if (typeof firstFieldMsg === 'string') return firstFieldMsg;
+        }
+        if (typeof parsed?.message === 'string' && parsed.message.trim()) {
+          return parsed.message;
+        }
+      } catch {
+        return raw;
+      }
+    }
+    if (raw?.errors && typeof raw.errors === 'object') {
+      const firstFieldMsg = Object.values(raw.errors).find((v) => typeof v === 'string' && v.trim());
+      if (typeof firstFieldMsg === 'string') return firstFieldMsg;
+    }
+    if (typeof raw?.message === 'string' && raw.message.trim()) {
+      return raw.message;
+    }
+    return fallback;
+  }
+
   onForgotRequest(): void {
-    if (!this.forgotEmail) {
-      this.showAlert('Veuillez saisir votre adresse email.', 'error');
+    const email = (this.forgotEmail || '').trim();
+    this.forgotEmail = email;
+    this.forgotError = null;
+    this.forgotInfo = null;
+
+    if (!email) {
+      this.forgotError = 'Veuillez saisir votre adresse email.';
+      this.cdr.detectChanges();
       return;
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      this.forgotError = 'Veuillez saisir une adresse email valide.';
+      this.cdr.detectChanges();
+      return;
+    }
+    if (this.forgotLoading) return;
+
     this.forgotLoading = true;
-    this.authService.forgotPassword(this.forgotEmail).subscribe({
+    this.cdr.detectChanges();
+
+    this.authService.forgotPassword(email).pipe(timeout(15000)).subscribe({
       next: (res: string) => {
         this.forgotLoading = false;
-        if (res && res.includes('Token de réinitialisation : ')) {
-          this.forgotToken = res.replace('Token de réinitialisation : ', '').trim();
-          this.showAlert('Code de vérification généré avec succès. Saisissez votre nouveau mot de passe.', 'success');
+        const prefix = 'Token de réinitialisation : ';
+        if (res && res.includes(prefix)) {
+          this.forgotToken = res.replace(prefix, '').trim();
+          this.forgotInfo = 'Jeton temporaire généré (valable 1 heure). Saisissez votre nouveau mot de passe.';
+          this.forgotStep = 2;
         } else {
-          this.forgotToken = 'token-auth-temp';
-          this.showAlert(res || 'Code de vérification généré avec succès.', 'info');
+          this.forgotToken = '';
+          this.forgotError = 'Aucun compte trouvé avec cette adresse email.';
         }
-        this.forgotStep = 2;
+        this.cdr.detectChanges();
       },
       error: (err: any) => {
         this.forgotLoading = false;
-        const msg = err?.error?.message || err?.error || 'Erreur lors de la demande de réinitialisation.';
-        this.showAlert(typeof msg === 'string' ? msg : 'Erreur lors de la demande de réinitialisation.', 'error');
+        this.forgotError = this.extractHttpError(err, 'Erreur lors de la demande de réinitialisation.');
+        this.cdr.detectChanges();
       }
     });
   }
 
   onForgotReset(): void {
-    if (!this.forgotNewPassword) {
-      this.showAlert('Veuillez saisir votre nouveau mot de passe.', 'error');
+    this.forgotError = null;
+    this.forgotInfo = null;
+
+    if (!this.forgotToken) {
+      this.forgotError = 'Jeton manquant ou expiré. Veuillez recommencer l’étape 1.';
+      this.forgotStep = 1;
+      this.cdr.detectChanges();
       return;
     }
+    if (!this.forgotNewPassword || this.forgotNewPassword.length < 6) {
+      this.forgotError = 'Le nouveau mot de passe doit contenir au moins 6 caractères.';
+      this.cdr.detectChanges();
+      return;
+    }
+    if (this.forgotNewPassword !== this.forgotConfirmPassword) {
+      this.forgotError = 'Les deux mots de passe ne correspondent pas.';
+      this.cdr.detectChanges();
+      return;
+    }
+    if (this.forgotLoading) return;
+
     this.forgotLoading = true;
-    this.authService.resetPassword(this.forgotToken, this.forgotNewPassword).subscribe({
+    this.cdr.detectChanges();
+
+    this.authService.resetPassword(this.forgotToken, this.forgotNewPassword).pipe(timeout(15000)).subscribe({
       next: () => {
         this.forgotLoading = false;
-        this.showAlert('Mot de passe réinitialisé avec succès ! Redirection...', 'success');
-        setTimeout(() => {
-          this.loginView = 'login';
-          this.forgotStep = 1;
-          this.loginEmail = this.forgotEmail;
-        }, 1500);
+        const emailReset = this.forgotEmail;
+        this.closeForgotModal();
+        this.loginEmail = emailReset;
+        this.loginPassword = '';
+        this.showAlert('Mot de passe réinitialisé avec succès ! Vous pouvez maintenant vous connecter.', 'success');
+        this.cdr.detectChanges();
       },
       error: (err: any) => {
         this.forgotLoading = false;
-        const msg = err?.error?.message || err?.error || 'Erreur lors de la réinitialisation.';
-        this.showAlert(typeof msg === 'string' ? msg : 'Erreur lors de la réinitialisation.', 'error');
+        this.forgotError = this.extractHttpError(err, 'Erreur lors de la réinitialisation du mot de passe.');
+        this.cdr.detectChanges();
       }
     });
   }

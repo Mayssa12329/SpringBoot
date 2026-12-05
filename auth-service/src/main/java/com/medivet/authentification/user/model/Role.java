@@ -7,5 +7,6 @@ package com.medivet.authentification.user.model;
 public enum Role {
     UTILISATEUR,     // Rôle de base pour tout nouveau compte
     VETERINAIRE,     // Accès aux fonctionnalités vétérinaires
-    ADMINISTRATEUR   // Accès complet + gestion des utilisateurs
+    ADMINISTRATEUR,  // Accès complet + gestion des utilisateurs
+    PHARMACIE
 }

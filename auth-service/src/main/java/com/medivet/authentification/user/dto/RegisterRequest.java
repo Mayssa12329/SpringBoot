@@ -29,6 +29,8 @@ public class RegisterRequest {
 
     private String adresse;
 
+    private String role;
+
     // Getters & Setters
     public String getNom() { return nom; }
     public void setNom(String nom) { this.nom = nom; }
@@ -47,4 +49,7 @@ public class RegisterRequest {
 
     public String getAdresse() { return adresse; }
     public void setAdresse(String adresse) { this.adresse = adresse; }
+
+    public String getRole() { return role; }
+    public void setRole(String role) { this.role = role; }
 }

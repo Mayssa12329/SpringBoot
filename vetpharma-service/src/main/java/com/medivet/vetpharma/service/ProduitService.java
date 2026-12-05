@@ -7,6 +7,7 @@ import com.medivet.vetpharma.repository.StockRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Service
@@ -50,16 +51,16 @@ public class ProduitService {
     // ── Écriture (US33) ───────────────────────────────────────────────────
 
     @Transactional
-    public Produit creer(String nom, String description, String categorie, String unite) {
+    public Produit creer(String nom, String description, String categorie, String unite, BigDecimal prix) {
         validerChampsProduit(nom, categorie, unite);
-        return repo.save(new Produit(nom, description, categorie, unite));
+        return repo.save(new Produit(nom, description, categorie, unite, prix));
     }
 
     @Transactional
-    public Produit modifier(Long id, String nom, String description, String categorie, String unite) {
+    public Produit modifier(Long id, String nom, String description, String categorie, String unite, BigDecimal prix) {
         validerChampsProduit(nom, categorie, unite);
         Produit p = obtenirParId(id);
-        p.mettreAJour(nom, description, categorie, unite);
+        p.mettreAJour(nom, description, categorie, unite, prix);
         return repo.save(p);
     }
 

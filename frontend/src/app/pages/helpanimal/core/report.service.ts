@@ -2,7 +2,14 @@ import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { AuthService as MediVetAuthService } from '../../../services/auth.service';
-import { Coordinates, ReportCategory, ReportDetail, ReportStatus, ReportSummary } from './models';
+import {
+  Coordinates,
+  ReportCategory,
+  ReportDetail,
+  ReportStatus,
+  ReportSummary,
+  StatusHistory,
+} from './models';
 
 const API = '/api/v1/reports';
 
@@ -63,6 +70,13 @@ export class ReportService {
 
   get(id: number): Observable<ReportDetail> {
     return this.http.get<ReportDetail>(`${API}/${id}`, { headers: this.authHeaders() });
+  }
+
+  /** US24 : historique des changements d'etat (report_status_history). */
+  history(id: number): Observable<StatusHistory[]> {
+    return this.http.get<StatusHistory[]>(`${API}/${id}/history`, {
+      headers: this.authHeaders(),
+    });
   }
 
   create(report: NewReport): Observable<ReportDetail> {

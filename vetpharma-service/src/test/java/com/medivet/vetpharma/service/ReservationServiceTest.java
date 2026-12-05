@@ -51,7 +51,7 @@ class ReservationServiceTest {
                 .thenReturn(new Stock(produit, pharmacie, 40));
         when(reservationRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        Reservation r = service.creer(key, 1L, 1L, 5, "user-42");
+        Reservation r = service.creer(key, 1L, 1L, 5, "user-42", null);
 
         assertThat(r.getStatut()).isEqualTo(StatutReservation.EN_ATTENTE);
         assertThat(r.getIdempotencyKey()).isEqualTo(key);
@@ -65,7 +65,7 @@ class ReservationServiceTest {
         Reservation existante = new Reservation(key, produit, pharmacie, 5, "user-42");
         when(reservationRepo.findByIdempotencyKey(key)).thenReturn(Optional.of(existante));
 
-        Reservation r = service.creer(key, 1L, 1L, 5, "user-42");
+        Reservation r = service.creer(key, 1L, 1L, 5, "user-42", null);
 
         assertThat(r).isSameAs(existante);
         // Le stock ne doit PAS être modifié une deuxième fois
@@ -81,6 +81,18 @@ class ReservationServiceTest {
         Reservation annulee = service.annuler(1L);
 
         assertThat(annulee.getStatut()).isEqualTo(StatutReservation.ANNULEE);
+        verify(stockService).liberer(any(), any(), eq(5));
+    }
+
+    @Test
+    void refuser_restitue_le_stock() {
+        Reservation r = new Reservation(UUID.randomUUID().toString(), produit, pharmacie, 5, "user-42");
+        when(reservationRepo.findById(1L)).thenReturn(Optional.of(r));
+        when(reservationRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        Reservation refusee = service.refuser(1L);
+
+        assertThat(refusee.getStatut()).isEqualTo(StatutReservation.REFUSEE);
         verify(stockService).liberer(any(), any(), eq(5));
     }
 }

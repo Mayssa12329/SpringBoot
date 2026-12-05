@@ -11,6 +11,8 @@ public interface CandidatureRepository extends JpaRepository<Candidature, Long> 
 
     List<Candidature> findByAnnonceIdOrderByCreatedAtAsc(Long annonceId);
 
+    List<Candidature> findByCandidatIdOrderByCreatedAtDesc(Long candidatId);
+
     List<Candidature> findByAnnonceIdAndIdNot(Long annonceId, Long id);
 
     boolean existsByAnnonceIdAndCandidatIdAndStatutIn(Long annonceId, Long candidatId,

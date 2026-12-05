@@ -6,6 +6,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.medivet.adoptanimal.client.NotificationClient;
 import com.medivet.adoptanimal.dto.CandidatureRequest;
+import com.medivet.adoptanimal.dto.HistoriqueResponse;
+import com.medivet.adoptanimal.dto.RencontreResponse;
+import com.medivet.adoptanimal.dto.SuiviCandidatureResponse;
 import com.medivet.adoptanimal.model.Annonce;
 import com.medivet.adoptanimal.model.Candidature;
 import com.medivet.adoptanimal.model.StatutAnnonce;
@@ -14,6 +17,8 @@ import com.medivet.adoptanimal.exception.ConflitMetierException;
 import com.medivet.adoptanimal.exception.RessourceIntrouvableException;
 import com.medivet.adoptanimal.repository.AnnonceRepository;
 import com.medivet.adoptanimal.repository.CandidatureRepository;
+import com.medivet.adoptanimal.repository.DecisionHistoriqueRepository;
+import com.medivet.adoptanimal.repository.RencontreRepository;
 
 import java.util.List;
 
@@ -26,6 +31,8 @@ public class CandidatureService {
 
     private final AnnonceRepository annonceRepository;
     private final CandidatureRepository candidatureRepository;
+    private final RencontreRepository rencontreRepository;
+    private final DecisionHistoriqueRepository decisionHistoriqueRepository;
     private final HistoriqueService historiqueService;
     private final NotificationClient notificationClient;
 
@@ -57,6 +64,8 @@ public class CandidatureService {
             throw new ConflitMetierException("Une candidature active existe déjà pour ce candidat et cette annonce");
         }
         historiqueService.enregistrer("CANDIDATURE", candidature.getId(), "SOUMISE", req.candidatId(), null);
+        notificationClient.notifier("CANDIDATURE_SOUMISE", candidature.getId(), req.candidatId(),
+                "Votre demande d'adoption a bien été reçue et sera examinée");
         return candidature;
     }
 
@@ -65,6 +74,34 @@ public class CandidatureService {
             throw new RessourceIntrouvableException("Annonce " + annonceId + " introuvable");
         }
         return candidatureRepository.findByAnnonceIdOrderByCreatedAtAsc(annonceId);
+    }
+
+    /**
+     * US / Scénario 3 : suivi des candidatures d'un propriétaire.
+     * Le backend consulte candidature, l'annonce associée, la rencontre éventuelle et decision_historique.
+     */
+    @Transactional(readOnly = true)
+    public List<SuiviCandidatureResponse> suivreParCandidat(Long candidatId) {
+        return candidatureRepository.findByCandidatIdOrderByCreatedAtDesc(candidatId).stream()
+                .map(this::versSuivi)
+                .toList();
+    }
+
+    private SuiviCandidatureResponse versSuivi(Candidature c) {
+        Annonce annonce = annonceRepository.findById(c.getAnnonceId()).orElse(null);
+        RencontreResponse rencontre = rencontreRepository
+                .findFirstByCandidatureIdOrderByDateRencontreDesc(c.getId())
+                .map(RencontreResponse::from)
+                .orElse(null);
+        List<HistoriqueResponse> historique = decisionHistoriqueRepository
+                .findByEntiteAndEntiteIdOrderByCreatedAtAsc("CANDIDATURE", c.getId()).stream()
+                .map(HistoriqueResponse::from)
+                .toList();
+        return SuiviCandidatureResponse.from(c,
+                annonce == null ? null : annonce.getNom(),
+                annonce == null ? null : annonce.getEspece(),
+                annonce == null ? null : annonce.getPhotoUrl(),
+                rencontre, historique);
     }
 
     /** US30 : Soumise -> En examen -> Acceptée / Refusée uniquement, sinon 409. */

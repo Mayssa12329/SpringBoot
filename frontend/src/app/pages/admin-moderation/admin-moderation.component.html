@@ -117,19 +117,51 @@
                           <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="9" cy="6" r="3"></circle><path d="M3 16c0-3 2-5 6-5s6 2 6 5"></path></svg>
                           {{ roleLabel(user.role) }}
                         </span>
+                        @if (isProfessionalPending(user)) {
+                          <small class="requested-role">Demande : {{ requestedRoleLabel(user) }}</small>
+                        }
                       </td>
-                      <td><span class="status-chip" [class.pending]="user.demandeVeterinaire"><i></i>{{ user.demandeVeterinaire ? 'À valider' : 'Actif' }}</span></td>
+                      <td><span class="status-chip" [class.pending]="isProfessionalPending(user)"><i></i>{{ professionalStatusLabel(user) }}</span></td>
                       <td>
-                        <select
-                          class="role-select"
-                          aria-label="Modifier le rôle"
-                          [disabled]="user.id === auth.currentUser()?.id || changingUserId() === user.id"
-                          [value]="user.role"
-                          (change)="updateRole(user, $any($event.target).value)">
-                          <option value="UTILISATEUR">Utilisateur</option>
-                          <option value="VETERINAIRE">Vétérinaire</option>
-                          <option value="ADMINISTRATEUR">Administrateur</option>
-                        </select>
+                        <div class="row-actions">
+                          @if (isProfessionalPending(user)) {
+                            @if (user.justificatifProfessionnelUrl || user.diplomeUrl) {
+                              <button
+                                type="button"
+                                class="review-button"
+                                [disabled]="changingUserId() === user.id"
+                                (click)="downloadProfessionalDocument(user)">
+                                Justificatif
+                              </button>
+                            }
+                            <button
+                              type="button"
+                              class="approve-button"
+                              [disabled]="changingUserId() === user.id"
+                              (click)="updateRole(user, user.roleDemande || 'VETERINAIRE')">
+                              Valider
+                            </button>
+                            <button
+                              type="button"
+                              class="reject-button"
+                              [disabled]="changingUserId() === user.id"
+                              (click)="updateRole(user, 'UTILISATEUR')">
+                              Refuser
+                            </button>
+                          } @else {
+                            <select
+                              class="role-select"
+                              aria-label="Modifier le rôle"
+                              [disabled]="user.id === auth.currentUser()?.id || changingUserId() === user.id"
+                              [value]="user.role"
+                              (change)="updateRole(user, $any($event.target).value)">
+                              <option value="UTILISATEUR">Utilisateur</option>
+                              <option value="VETERINAIRE">Vétérinaire</option>
+                              <option value="PHARMACIE">Pharmacien</option>
+                              <option value="ADMINISTRATEUR">Administrateur</option>
+                            </select>
+                          }
+                        </div>
                       </td>
                     </tr>
                   }
@@ -138,7 +170,7 @@
             </table>
           </div>
           @if (data()?.users?.available && data()?.users?.items?.length) {
-            <div class="users-footer">{{ activeUserCount() }} comptes sans demande vétérinaire en attente</div>
+            <div class="users-footer">{{ activeUserCount() }} comptes sans demande professionnelle en attente</div>
           }
         </article>
 

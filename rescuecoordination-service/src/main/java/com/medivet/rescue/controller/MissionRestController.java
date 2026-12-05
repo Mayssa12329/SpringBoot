@@ -3,6 +3,8 @@ package com.medivet.rescue.controller;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 import com.medivet.rescue.dto.MissionDto.*;
@@ -30,12 +32,14 @@ public class MissionRestController {
     private final MissionEventRepository eventRepository;
     private final Clock clock;
     private final RestClient helpAnimalClient;
+    private final RestClient authServiceClient;
 
-    // ✅ PLUS de responders statiques — tout vient de la base de données
+    // Intervenants lus depuis auth-service (source reelle) — aucune donnee statique
     public MissionRestController(MissionRepository missionRepository,
                                  MissionEventRepository eventRepository,
                                  Clock clock,
-                                 @Value("${services.helpanimal.url:http://helpanimal-service:8084}") String helpAnimalUrl) {
+                                 @Value("${services.helpanimal.url:http://helpanimal-service:8084}") String helpAnimalUrl,
+                                 @Value("${services.auth.url:http://auth-service:8081}") String authServiceUrl) {
         this.missionRepository = missionRepository;
         this.eventRepository = eventRepository;
         this.clock = clock;
@@ -43,6 +47,7 @@ public class MissionRestController {
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(4000);
         this.helpAnimalClient = RestClient.builder().baseUrl(helpAnimalUrl).requestFactory(factory).build();
+        this.authServiceClient = RestClient.builder().baseUrl(authServiceUrl).requestFactory(factory).build();
     }
 
     @GetMapping
@@ -118,9 +123,56 @@ public class MissionRestController {
     }
 
     @GetMapping("/responders")
-    public List<ResponderDto> listResponders() {
-        // ✅ Aucun intervenant statique — retourne liste vide si aucune mission en base
-        return List.of();
+    @Transactional(readOnly = true)
+    @SuppressWarnings("unchecked")
+    public List<ResponderDto> listResponders(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        // Occupations en cours : un intervenant raccorde a une mission ASSIGNED / IN_PROGRESS est "Busy"
+        Map<Long, String> busy = new HashMap<>();
+        for (Mission m : missionRepository.findAll()) {
+            if (m.getIntervenantId() != null
+                    && (m.getStatus() == MissionStatus.ASSIGNED || m.getStatus() == MissionStatus.IN_PROGRESS)) {
+                busy.put(m.getIntervenantId(), m.getMissionId());
+            }
+        }
+
+        // Source reelle : auth-service (aucune donnee statique). Jeton propage comme pour HelpAnimal.
+        List<Map<String, Object>> vets;
+        try {
+            RestClient.RequestHeadersSpec<?> request = authServiceClient.get().uri("/api/utilisateurs/veterinaires");
+            if (authorization != null && !authorization.isBlank()) {
+                request = request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            vets = request.retrieve().body(List.class);
+        } catch (Exception e) {
+            return List.of();
+        }
+        if (vets == null || vets.isEmpty()) {
+            return List.of();
+        }
+
+        List<ResponderDto> responders = new ArrayList<>();
+        for (Map<String, Object> v : vets) {
+            if (!(v.get("id") instanceof Number idNum)) continue;
+            long id = idNum.longValue();
+            String prenom = v.get("prenom") != null ? String.valueOf(v.get("prenom")) : "";
+            String nom = v.get("nom") != null ? String.valueOf(v.get("nom")) : "";
+            String email = v.get("email") != null ? String.valueOf(v.get("email")) : "";
+            String display = ("Dr. " + prenom + " " + nom).trim();
+            if (display.equals("Dr.") || display.isBlank()) {
+                display = email;
+            }
+            String missionId = busy.get(id);
+            responders.add(new ResponderDto(
+                id,
+                display,
+                "Vétérinaire",
+                "assets/images/buddy-avatar.png",
+                missionId != null ? "Busy" : "Available",
+                missionId != null ? missionId : "Aucune mission"
+            ));
+        }
+        return responders;
     }
 
     @GetMapping("/events")

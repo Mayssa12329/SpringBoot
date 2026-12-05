@@ -70,7 +70,15 @@ public class AppointmentController {
     @ApiResponse(responseCode = "200", description = "List of appointments")
     @GetMapping("/owner/{ownerId}")
     public ResponseEntity<List<AppointmentResponse>> getByOwner(
-            @Parameter(description = "ID of the owner") @PathVariable Long ownerId) {
+            @Parameter(description = "ID of the owner") @PathVariable Long ownerId,
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        // Règle P01 : un propriétaire ne voit que ses propres rendez-vous. Les rôles
+        // professionnels (VETERINAIRE / ADMINISTRATEUR / PHARMACIE) peuvent cibler un ownerId.
+        if (!isOwnerSelfExempt(callerRole)
+                && (callerUserId == null || !callerUserId.equals(ownerId))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.ok(appointmentService.getByOwner(ownerId));
     }
 
@@ -114,7 +122,16 @@ public class AppointmentController {
     @PatchMapping("/{id}")
     public ResponseEntity<AppointmentResponse> modify(
             @PathVariable Long id,
-            @Valid @RequestBody AppointmentModifyRequest request) {
+            @Valid @RequestBody AppointmentModifyRequest request,
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        // Règle P07 : seul le propriétaire du rendez-vous (ou un rôle professionnel
+        // exempté) peut le modifier. L'identité provient du JWT signé (non forgeable).
+        AppointmentResponse existing = appointmentService.getById(id);
+        if (!isOwnerSelfExempt(callerRole)
+                && (callerUserId == null || !callerUserId.equals(existing.getOwnerId()))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.ok(appointmentService.modify(id, request));
     }
 
@@ -134,8 +151,32 @@ public class AppointmentController {
                 description = "Appointment already cancelled or completed", content = @Content)
     })
     @PatchMapping("/{id}/cancel")
-    public ResponseEntity<AppointmentResponse> cancel(@PathVariable Long id) {
+    public ResponseEntity<AppointmentResponse> cancel(
+            @PathVariable Long id,
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        // Règle P07 : seul le propriétaire du rendez-vous (ou un rôle professionnel
+        // exempté) peut l'annuler. L'identité provient du JWT signé (non forgeable).
+        AppointmentResponse existing = appointmentService.getById(id);
+        if (!isOwnerSelfExempt(callerRole)
+                && (callerUserId == null || !callerUserId.equals(existing.getOwnerId()))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.ok(appointmentService.cancel(id));
+    }
+
+    // ── Confirm an appointment ───────────────────────────────────────────────
+
+    @Operation(summary = "Confirm a pending appointment date (Vet)")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Appointment confirmed"),
+        @ApiResponse(responseCode = "404", description = "Appointment not found", content = @Content),
+        @ApiResponse(responseCode = "422",
+                description = "Cancelled/completed appointment cannot be confirmed", content = @Content)
+    })
+    @PatchMapping("/{id}/confirm")
+    public ResponseEntity<AppointmentResponse> confirm(@PathVariable Long id) {
+        return ResponseEntity.ok(appointmentService.confirm(id));
     }
 
     // ── Complete an appointment ──────────────────────────────────────────────
@@ -150,5 +191,16 @@ public class AppointmentController {
     @PatchMapping("/{id}/complete")
     public ResponseEntity<AppointmentResponse> complete(@PathVariable Long id) {
         return ResponseEntity.ok(appointmentService.complete(id));
+    }
+
+    /** Vrai si le rôle est exempté de la contrainte « propriétaire = soi-même ». */
+    private static boolean isOwnerSelfExempt(String role) {
+        if (role == null) {
+            return false;
+        }
+        String normalized = role.trim().toUpperCase();
+        return "VETERINAIRE".equals(normalized)
+                || "ADMINISTRATEUR".equals(normalized)
+                || "PHARMACIE".equals(normalized);
     }
 }

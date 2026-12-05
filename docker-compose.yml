@@ -37,12 +37,15 @@ services:
       SPRING_DATASOURCE_PASSWORD: auth_password
       PETPASS_SERVICE_URL: http://petpass-service:8082
       VETBOOKING_SERVICE_URL: http://vetbooking-service:8083
+      MEDIVET_UPLOADS_PROFESSIONAL_DOCUMENTS: /app/uploads/professional-documents
       # Compte administrateur initialisé au démarrage (accès aux pages d'admin)
       MEDIVET_SEED_ADMIN_ENABLED: ${MEDIVET_SEED_ADMIN_ENABLED:-true}
       MEDIVET_SEED_ADMIN_EMAIL: ${MEDIVET_SEED_ADMIN_EMAIL:-admin@medivet.fr}
       MEDIVET_SEED_ADMIN_PASSWORD: ${MEDIVET_SEED_ADMIN_PASSWORD:-Admin@123}
       MEDIVET_SEED_ADMIN_NOM: ${MEDIVET_SEED_ADMIN_NOM:-Admin}
       MEDIVET_SEED_ADMIN_PRENOM: ${MEDIVET_SEED_ADMIN_PRENOM:-MediVet}
+    volumes:
+      - auth_professional_documents:/app/uploads
     depends_on:
       auth-db:
         condition: service_healthy
@@ -90,6 +93,8 @@ services:
       # RM10 : verification d'identite de la puce via le registre VetInterop (SOAP)
       VETINTEROP_URL: http://vetinterop-service:8090/ws
       VETINTEROP_TIMEOUT_MS: "3000"
+      # Resolution du nom du proprietaire (auth_db) pour l'affichage cote veterinaire
+      AUTH_SERVICE_URL: http://auth-service:8081
       # Bus d'evenements : publie les rappels de vaccination vers NotificationService
       MEDIVET_EVENTS_ENABLED: "true"
       SPRING_RABBITMQ_HOST: rabbitmq
@@ -370,6 +375,8 @@ services:
       ADMIN_INTERNAL_TOKEN: ${ADMIN_INTERNAL_TOKEN:-local-admin-service-token}
       # Appel REST sortant : synchronisation des signalements depuis HelpAnimal
       HELPANIMAL_SERVICE_URL: http://helpanimal-service:8084
+      # Appel REST sortant : source reelle des intervenants (veterinaires) pour /missions/responders
+      AUTH_SERVICE_URL: http://auth-service:8081
       # Bus d'evenements : publie les changements d'etat de mission vers NotificationService
       MEDIVET_EVENTS_ENABLED: "true"
       SPRING_RABBITMQ_HOST: rabbitmq
@@ -379,6 +386,8 @@ services:
     depends_on:
       rescue-db:
         condition: service_healthy
+      auth-service:
+        condition: service_started
       rabbitmq:
         condition: service_healthy
     networks:
@@ -607,6 +616,7 @@ networks:
 
 volumes:
   auth_db_data:
+  auth_professional_documents:
   petpass_db_data:
   vetbooking_db_data:
   helpanimal_db_data:

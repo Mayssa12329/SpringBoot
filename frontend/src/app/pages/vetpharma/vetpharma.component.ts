@@ -1,7 +1,7 @@
 import { Component, OnInit, signal, inject, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
@@ -23,8 +23,13 @@ export interface DisplayReservation {
   id: string;
   produitNom: string;
   categorie: string;
-  statut: 'En cours' | 'Livrée' | 'Confirmée';
+  statut: 'En cours' | 'Confirmée' | 'Annulée' | 'Expirée';
   date: string;
+}
+
+interface AnimalOption {
+  id: number;
+  name: string;
 }
 
 export interface DisplayPharmacy {
@@ -32,9 +37,6 @@ export interface DisplayPharmacy {
   nom: string;
   adresse: string;
   ville: string;
-  distance: string;
-  note: number;
-  avis: number;
   imageUrl: string;
 }
 
@@ -117,7 +119,7 @@ export interface DisplayPharmacy {
       <!-- ══════════════ 2. 4 CARTES D'ACTIONS RAPIDES ══════════════ -->
       <section class="quick-action-cards">
         <!-- 1. Catalogue de médicaments -->
-        <div class="action-card" (click)="navigate('/vetpharma-catalogue')">
+        <div class="action-card" (click)="navigate('/vetpharma/catalogue')">
           <div class="card-icon-area">
             <img
               src="assets/images/vetpharma-capsule-3d.webp"
@@ -128,13 +130,13 @@ export interface DisplayPharmacy {
           </div>
           <div class="card-body">
             <h3 class="card-title">Catalogue de médicaments</h3>
-            <p class="card-counter">+ {{ totalMedicationsCount() }} références</p>
+            <p class="card-counter">{{ totalMedicationsCount() }} références</p>
             <span class="card-link">Voir le catalogue &rarr;</span>
           </div>
         </div>
 
         <!-- 2. Pharmacies partenaires -->
-        <div class="action-card" (click)="navigate('/vetpharma-pharmacies')">
+        <div class="action-card" (click)="navigate('/vetpharma/pharmacies')">
           <div class="card-icon-area store-icon-area">
             <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" class="action-svg">
               <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
@@ -143,13 +145,13 @@ export interface DisplayPharmacy {
           </div>
           <div class="card-body">
             <h3 class="card-title">Pharmacies partenaires</h3>
-            <p class="card-counter">+ 120 pharmacies</p>
+            <p class="card-counter">{{ totalPharmaciesCount() }} pharmacies</p>
             <span class="card-link">Voir les pharmacies &rarr;</span>
           </div>
         </div>
 
         <!-- 3. Mes réservations -->
-        <div class="action-card" (click)="navigate('/vetpharma-reservations-medicaments')">
+        <div class="action-card" (click)="navigateToReservations()">
           <div class="card-icon-area calendar-icon-area">
             <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" class="action-svg">
               <rect x="3" y="4" width="18" height="18" rx="3" ry="3"/>
@@ -168,8 +170,8 @@ export interface DisplayPharmacy {
           </div>
         </div>
 
-        <!-- 4. Gestion des stocks -->
-        <div class="action-card" (click)="navigate('/vetpharma-stocks')">
+        <!-- 4. Gestion des stocks / Réservation rapide -->
+        <div class="action-card" (click)="navigateToStockOrReserve()">
           <div class="card-icon-area stock-icon-area">
             <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" class="action-svg">
               <polyline points="21 8 21 21 3 21 3 8"/>
@@ -271,6 +273,22 @@ export interface DisplayPharmacy {
               </button>
             </div>
 
+            @if (animals().length > 0) {
+              <div class="animal-reservation-select">
+                <label for="vetpharma-animal">Animal concerné par la réservation</label>
+                <select
+                  id="vetpharma-animal"
+                  [ngModel]="selectedAnimalId()"
+                  (ngModelChange)="selectedAnimalId.set($event)"
+                >
+                  <option value="">Sélectionner un animal</option>
+                  @for (animal of animals(); track animal.id) {
+                    <option [value]="animal.id">{{ animal.name }}</option>
+                  }
+                </select>
+              </div>
+            }
+
             <!-- Liste des médicaments -->
             <div class="medications-list">
               @if (loading()) {
@@ -307,7 +325,11 @@ export interface DisplayPharmacy {
 
                     <!-- Prix -->
                     <div class="med-price-col">
-                      <span class="price-val">{{ med.prix | number:'1.2-2' }} €</span>
+                      @if (med.prix > 0) {
+                        <span class="price-val">{{ med.prix | number:'1.2-2' }} DT</span>
+                      } @else {
+                        <span class="price-val">—</span>
+                      }
                     </div>
 
                     <!-- Bouton Réserver -->
@@ -352,7 +374,7 @@ export interface DisplayPharmacy {
                 </svg>
                 <h3 class="side-heading">Mes réservations récentes</h3>
               </div>
-              <a class="see-all-link" (click)="navigate('/vetpharma-reservations-medicaments')">Voir tout &rarr;</a>
+              <a class="see-all-link" (click)="navigateToReservations()">Voir tout &rarr;</a>
             </div>
 
             <div class="reservations-list">
@@ -375,9 +397,13 @@ export interface DisplayPharmacy {
                     } @else {
                       <span class="res-status-pill delivered">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="status-icon">
-                          <polyline points="20 6 9 17 4 12"/>
+                          @if (res.statut === 'Confirmée') {
+                            <polyline points="20 6 9 17 4 12"/>
+                          } @else {
+                            <circle cx="12" cy="12" r="10"/>
+                          }
                         </svg>
-                        Livrée
+                        {{ res.statut }}
                       </span>
                     }
                   </div>
@@ -419,17 +445,12 @@ export interface DisplayPharmacy {
                   <!-- Données pharmacie -->
                   <div class="pharma-meta">
                     <h4 class="pharma-name">{{ pharmacy.nom }}</h4>
-                    <div class="pharma-rating">
-                      <span class="stars-gold">★★★★☆</span>
-                      <span class="rating-num">{{ pharmacy.note }}</span>
-                      <span class="rating-count">({{ pharmacy.avis }} avis)</span>
-                    </div>
                     <div class="pharma-distance">
                       <svg viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" class="dist-pin">
                         <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
                         <circle cx="12" cy="10" r="3"/>
                       </svg>
-                      <span>{{ pharmacy.distance }}</span>
+                      <span>{{ pharmacy.adresse }}{{ pharmacy.ville ? ', ' + pharmacy.ville : '' }}</span>
                     </div>
                   </div>
 
@@ -869,6 +890,72 @@ export interface DisplayPharmacy {
       flex-wrap: wrap;
     }
 
+    .animal-reservation-select {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 0 0 16px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
+      border: 1px solid #d1fae5;
+      box-shadow: 0 2px 10px rgba(5, 150, 105, 0.06);
+
+      label {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: #166534;
+        white-space: nowrap;
+
+        &::before {
+          content: '';
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: #10b981;
+          box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+        }
+      }
+
+      select {
+        appearance: none;
+        -webkit-appearance: none;
+        min-width: 220px;
+        padding: 10px 40px 10px 14px;
+        border: 1.5px solid #a7f3d0;
+        border-radius: 11px;
+        background-color: #ffffff;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23059669' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 14px center;
+        color: #0f2942;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        box-shadow: 0 1px 3px rgba(15, 41, 66, 0.06);
+        transition: border-color 0.16s ease, box-shadow 0.16s ease;
+
+        &:hover {
+          border-color: #34d399;
+          box-shadow: 0 4px 12px rgba(5, 150, 105, 0.12);
+        }
+
+        &:focus {
+          outline: none;
+          border-color: #059669;
+          box-shadow: 0 0 0 4px rgba(5, 150, 105, 0.15);
+        }
+
+        option {
+          color: #0f2942;
+          font-weight: 500;
+        }
+      }
+    }
+
     .pill-btn {
       padding: 6px 16px;
       border-radius: 9999px;
@@ -1295,22 +1382,23 @@ export class VetPharmaComponent implements OnInit {
   readonly medications = signal<DisplayMedication[]>([]);
   readonly recentReservations = signal<DisplayReservation[]>([]);
   readonly nearbyPharmacies = signal<DisplayPharmacy[]>([]);
+  readonly totalPharmaciesCount = signal(0);
+  readonly animals = signal<AnimalOption[]>([]);
 
   readonly searchQuery = signal('');
   readonly selectedCategory = signal('');
+  readonly selectedAnimalId = signal('');
   readonly reservingId = signal<number | null>(null);
 
   readonly feedbackMsg = signal('');
   readonly feedbackType = signal<'success' | 'error'>('success');
 
   readonly totalMedicationsCount = computed(() => {
-    const len = this.medications().length;
-    return len > 0 ? (len > 10 ? '2 500' : '2 500') : '2 500';
+    return this.medications().length.toLocaleString('fr-FR');
   });
 
   readonly pendingReservationsCount = computed(() => {
-    const inProgress = this.recentReservations().filter(r => r.statut === 'En cours').length;
-    return inProgress > 0 ? inProgress : 2;
+    return this.recentReservations().filter(r => r.statut === 'En cours').length;
   });
 
   readonly filteredMedications = computed(() => {
@@ -1342,132 +1430,81 @@ export class VetPharmaComponent implements OnInit {
 
   loadRealData(): void {
     this.loading.set(true);
+    const user = this.authService.currentUser();
+    const token = this.authService.token();
+    const headers = token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+    const patientFilter = [user?.id != null ? String(user.id) : '', user?.email || '']
+      .filter(Boolean)
+      .join(',');
+    const reservationsUrl = patientFilter
+      ? `/api/v1/produits/reservations?patientId=${encodeURIComponent(patientFilter)}`
+      : '/api/v1/produits/reservations';
 
     forkJoin({
-      catalogue: this.http.get<any[]>('/api/v1/produits/catalogue').pipe(
-        catchError(() => this.http.get<any[]>('/api/v1/produits').pipe(catchError(() => of([]))))
+      catalogue: this.http.get<any[]>('/api/v1/produits/catalogue', { headers }).pipe(
+        catchError(() => this.http.get<any[]>('/api/v1/produits', { headers }).pipe(catchError(() => of([]))))
       ),
-      reservations: this.http.get<any[]>('/api/v1/produits/reservations').pipe(
+      reservations: patientFilter
+        ? this.http.get<any[]>(reservationsUrl, { headers }).pipe(catchError(() => of([])))
+        : of([]),
+      pharmacies: this.http.get<any[]>('/api/v1/produits/pharmacies', { headers }).pipe(
         catchError(() => of([]))
       ),
-      pharmacies: this.http.get<any[]>('/api/v1/produits/pharmacies').pipe(
-        catchError(() => of([]))
-      )
-    }).subscribe(({ catalogue, reservations, pharmacies }) => {
-      // 1. Process Catalogue Medications
+      animals: user?.id != null
+        ? this.http.get<AnimalOption[]>('/api/v1/animals/my-pets', { headers }).pipe(catchError(() => of([])))
+        : of([])
+    }).subscribe(({ catalogue, reservations, pharmacies, animals }) => {
+      this.animals.set(animals);
+      // 1. Catalogue -> médicaments (données réelles PostgreSQL)
       const meds: DisplayMedication[] = (catalogue || []).map((item: any, idx: number) => {
-        const nom = item.nom || item.nomCommercial || `Médicament ${idx + 1}`;
-        const categorie = item.categorie || this.inferCategory(nom);
-        const prix = Number(item.prixUnitaire || item.prix || this.inferPrice(nom, categorie));
-        const quantite = Number(item.quantite || item.stock || 15);
+        const nom = item.nom || '';
+        const categorie = item.categorie || '';
+        const prix = item.prixUnitaire != null ? Number(item.prixUnitaire)
+          : (item.prix != null ? Number(item.prix) : 0);
+        const quantite = Number(item.quantiteDispo ?? item.quantite ?? item.stock ?? 0);
         const enStock = item.enStock !== undefined ? Boolean(item.enStock) : quantite > 0;
-        const imageUrl = this.resolveProductImage(nom, categorie);
 
         return {
-          id: item.id || idx + 1,
-          produitId: item.produitId || item.id || idx + 1,
+          id: item.stockId ?? item.produitId ?? idx + 1,
+          produitId: item.produitId ?? item.id,
           nom,
           categorie,
           prix,
           enStock,
           quantite,
-          imageUrl,
-          pharmacieId: item.pharmacieId || 1,
-          pharmacieNom: item.pharmacieNom || 'Pharmacie des Animaux'
+          imageUrl: this.resolveProductImage(nom, categorie),
+          pharmacieId: item.pharmacieId ?? 0,
+          pharmacieNom: item.pharmacieNom || ''
         };
       });
+      this.medications.set(meds);
 
-      // Si le backend est vide au démarrage, fournir la sélection de base
-      if (meds.length === 0) {
-        this.medications.set([
-          {
-            id: 1,
-            produitId: 1,
-            nom: 'Amoxicilline 250 mg',
-            categorie: 'Antibiotique',
-            prix: 12.90,
-            enStock: true,
-            quantite: 45,
-            imageUrl: 'assets/images/med-amoxicilline.webp',
-            pharmacieId: 1,
-            pharmacieNom: 'Pharmacie des Animaux'
-          },
-          {
-            id: 2,
-            produitId: 2,
-            nom: 'Frontline Combo',
-            categorie: 'Antiparasitaire',
-            prix: 24.90,
-            enStock: true,
-            quantite: 32,
-            imageUrl: 'assets/images/med-ivermectine.png',
-            pharmacieId: 1,
-            pharmacieNom: 'Pharmacie Centrale Vétérinaire'
-          },
-          {
-            id: 3,
-            produitId: 3,
-            nom: 'Vanguard Plus',
-            categorie: 'Vaccin',
-            prix: 36.50,
-            enStock: true,
-            quantite: 18,
-            imageUrl: 'assets/images/med-doxycycline.png',
-            pharmacieId: 1,
-            pharmacieNom: 'Pharmacie des Animaux'
-          }
-        ]);
-      } else {
-        this.medications.set(meds);
-      }
-
-      // 2. Process Reservations
-      const resList: DisplayReservation[] = (reservations || []).map((r: any, idx: number) => ({
-        id: r.code || r.reservationId || `RES-2025-0${42 - idx}`,
-        produitNom: r.produitNom || r.nom || 'Amoxicilline',
-        categorie: r.categorie || 'Antibiotiques',
-        statut: r.statut === 'LIVREE' || r.statut === 'LIVRÉE' ? 'Livrée' : 'En cours',
-        date: r.dateReservation ? new Date(r.dateReservation).toLocaleDateString('fr-FR') : '14/04/2025'
+      // 2. Réservations réelles (statuts RM11)
+      const statutMap: Record<string, DisplayReservation['statut']> = {
+        EN_ATTENTE: 'En cours',
+        CONFIRMEE: 'Confirmée',
+        ANNULEE: 'Annulée',
+        EXPIREE: 'Expirée'
+      };
+      const resList: DisplayReservation[] = (reservations || []).map((r: any) => ({
+        id: r.reservationId != null ? String(r.reservationId) : '',
+        produitNom: r.produitNom || '',
+        categorie: r.produitCategorie || '',
+        statut: statutMap[r.statut] || 'En cours',
+        date: r.createdAt ? new Date(r.createdAt).toLocaleDateString('fr-FR') : ''
       }));
+      this.recentReservations.set(resList.slice(0, 5));
 
-      if (resList.length === 0) {
-        this.recentReservations.set([
-          { id: 'RES-2025-042', produitNom: 'Amoxicilline', categorie: 'Antibiotiques', statut: 'En cours', date: '14/04/2025' },
-          { id: 'RES-2025-041', produitNom: 'Vanguard Plus', categorie: 'Vaccin', statut: 'Livrée', date: '10/04/2025' },
-          { id: 'RES-2025-039', produitNom: 'Frontline', categorie: 'Antiparasitaire', statut: 'En cours', date: '08/04/2025' }
-        ]);
-      } else {
-        this.recentReservations.set(resList.slice(0, 5));
-      }
-
-      // 3. Process Pharmacies
+      // 3. Pharmacies réelles
       const pharmaList: DisplayPharmacy[] = (pharmacies || []).map((p: any, idx: number) => ({
-        id: p.id || idx + 1,
-        nom: p.nom || 'Pharmacie des Animaux',
-        adresse: p.adresse || '12 Avenue Habib Bourguiba',
-        ville: p.ville || 'Tunis',
-        distance: p.distance || '2.5 km',
-        note: p.note || 4.8,
-        avis: p.avis || 249,
+        id: p.pharmacieId ?? p.id ?? idx + 1,
+        nom: p.nom || '',
+        adresse: p.adresse || '',
+        ville: p.ville || '',
         imageUrl: 'assets/images/pharmacie-animaux-thumb.jpg'
       }));
-
-      if (pharmaList.length === 0) {
-        this.nearbyPharmacies.set([
-          {
-            id: 1,
-            nom: 'Pharmacie des Animaux',
-            adresse: '15 rue de la Paix',
-            ville: 'Tunis',
-            distance: '2.5 km',
-            note: 4.8,
-            avis: 249,
-            imageUrl: 'assets/images/pharmacie-animaux-thumb.jpg'
-          }
-        ]);
-      } else {
-        this.nearbyPharmacies.set(pharmaList.slice(0, 3));
-      }
+      this.totalPharmaciesCount.set(pharmaList.length);
+      this.nearbyPharmacies.set(pharmaList.slice(0, 3));
 
       this.loading.set(false);
     });
@@ -1478,19 +1515,33 @@ export class VetPharmaComponent implements OnInit {
   }
 
   reserverMedicament(med: DisplayMedication): void {
-    this.reservingId.set(med.id);
     const currentUser = this.authService.currentUser();
-    const patientId = currentUser?.id ? String(currentUser.id) : 'patient-web-1';
+    if (!currentUser?.id || !med.produitId || !med.pharmacieId) {
+      this.feedbackType.set('error');
+      this.feedbackMsg.set(`Réservation de ${med.nom} impossible : données manquantes.`);
+      this.reservingId.set(null);
+      return;
+    }
+    if (this.animals().length > 0 && !this.selectedAnimalId()) {
+      this.feedbackType.set('error');
+      this.feedbackMsg.set('Sélectionnez l’animal concerné par la réservation.');
+      return;
+    }
+    this.reservingId.set(med.id);
+    const patientId = String(currentUser.id);
 
     const payload = {
       idempotencyKey: `RES-KEY-${med.produitId}-${Date.now()}`,
       produitId: med.produitId,
       pharmacieId: med.pharmacieId,
       quantite: 1,
-      patientId
+      patientId,
+      animalId: this.selectedAnimalId() || null
     };
 
-    this.http.post<any>('/api/v1/produits/reservations', payload)
+    const token = this.authService.token();
+    const headers = token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+    this.http.post<any>('/api/v1/produits/reservations', payload, { headers })
       .pipe(
         catchError(err => {
           this.feedbackType.set('error');
@@ -1503,7 +1554,7 @@ export class VetPharmaComponent implements OnInit {
         this.reservingId.set(null);
         if (res) {
           this.feedbackType.set('success');
-          this.feedbackMsg.set(`Réservation #${res.reservationId || 'RES-2025-043'} confirmée pour ${med.nom} !`);
+          this.feedbackMsg.set(`Réservation #${res.reservationId} confirmée pour ${med.nom} !`);
           this.loadRealData();
         }
       });
@@ -1511,6 +1562,24 @@ export class VetPharmaComponent implements OnInit {
 
   navigate(path: string): void {
     this.router.navigate([path]);
+  }
+
+  navigateToReservations(): void {
+    const role = (this.authService.userRole() || '').toUpperCase();
+    if (role === 'PHARMACIE' || role === 'PHARMACIEN' || role === 'VETERINAIRE') {
+      this.router.navigate(['/vetpharma/reservations-medicaments']);
+    } else {
+      this.router.navigate(['/vetpharma/reservation-temporaire']);
+    }
+  }
+
+  navigateToStockOrReserve(): void {
+    const role = (this.authService.userRole() || '').toUpperCase();
+    if (role === 'PHARMACIE' || role === 'PHARMACIEN') {
+      this.router.navigate(['/vetpharma/stocks']);
+    } else {
+      this.router.navigate(['/vetpharma/reserver']);
+    }
   }
 
   hideImg(e: Event): void {
@@ -1527,22 +1596,6 @@ export class VetPharmaComponent implements OnInit {
 
   onPharmaImgErr(e: Event): void {
     (e.target as HTMLImageElement).src = 'assets/images/medivet-logo-80.png';
-  }
-
-  private inferCategory(nom: string): string {
-    const n = nom.toLowerCase();
-    if (n.includes('amox') || n.includes('doxy') || n.includes('clavamox')) return 'Antibiotique';
-    if (n.includes('frontline') || n.includes('praz') || n.includes('ivermectin') || n.includes('milbe')) return 'Antiparasitaire';
-    if (n.includes('vanguard') || n.includes('vaccin') || n.includes('rabisin')) return 'Vaccin';
-    return 'Médicament';
-  }
-
-  private inferPrice(nom: string, cat: string): number {
-    const n = nom.toLowerCase();
-    if (n.includes('amoxicilline')) return 12.90;
-    if (n.includes('frontline')) return 24.90;
-    if (n.includes('vanguard')) return 36.50;
-    return 19.50;
   }
 
   private resolveProductImage(nom: string, categorie: string): string {

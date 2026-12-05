@@ -19,6 +19,7 @@ import java.util.Map;
  * Centralised error handling for VetBookingService.
  *
  * HTTP status mapping:
+ *  403 → ForbiddenException (IDOR / ownership violation)
  *  404 → ResourceNotFoundException
  *  409 → SlotAlreadyBookedException, DuplicateResourceException
  *  422 → IncompatibleConsultationTypeException, InvalidOperationException
@@ -29,6 +30,14 @@ import java.util.Map;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    // ── 403 ──────────────────────────────────────────────────────────────────
+
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<ErrorResponse> handleForbidden(
+            ForbiddenException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.FORBIDDEN, ex.getMessage(), request.getRequestURI());
+    }
 
     // ── 404 ──────────────────────────────────────────────────────────────────
 

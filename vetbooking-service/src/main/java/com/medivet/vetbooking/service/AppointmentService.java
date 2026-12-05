@@ -286,6 +286,33 @@ public class AppointmentService {
         return mapper.toAppointmentResponse(saved);
     }
 
+    // ── Confirm (Vet) ─────────────────────────────────────────────────────────
+
+    @Transactional
+    public AppointmentResponse confirm(Long appointmentId) {
+        Appointment appointment = findOrThrow(appointmentId);
+        if (appointment.getStatus() == AppointmentStatus.CONFIRMED) {
+            return mapper.toAppointmentResponse(appointment);
+        }
+        if (appointment.getStatus() != AppointmentStatus.PENDING) {
+            throw new InvalidOperationException(
+                    "Only PENDING appointments can be confirmed. Current status: " + appointment.getStatus());
+        }
+        appointment.setStatus(AppointmentStatus.CONFIRMED);
+        Appointment saved = appointmentRepository.save(appointment);
+
+        Vet vet = saved.getSlot().getVet();
+        publishNotification(
+                NotificationType.APPOINTMENT_CONFIRMED,
+                saved.getOwnerId(),
+                saved.getId(),
+                String.format("Votre rendez-vous avec Dr %s %s du %s a été confirmé.",
+                        vet.getFirstName(), vet.getLastName(),
+                        saved.getSlot().getStartTime().format(SLOT_FMT))
+        );
+        return mapper.toAppointmentResponse(saved);
+    }
+
     // ── Complete (US09 / E09) ─────────────────────────────────────────────────
 
     @Transactional

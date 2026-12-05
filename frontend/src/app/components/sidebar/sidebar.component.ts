@@ -7,6 +7,7 @@ interface NavItem {
   label: string;
   icon: string;
   route: string;
+  queryParams?: Record<string, string>;
   badge?: number;
   roles: string[];
 }
@@ -38,11 +39,12 @@ export class SidebarComponent {
     { label: 'Mon profil', icon: 'settings', route: '/profile', roles: ['VETERINAIRE'] },
     
     // Pages UTILISATEUR
-    { label: 'Mes animaux', icon: 'paw', route: '/pets', roles: ['UTILISATEUR'] },
+    { label: 'Mes animaux', icon: 'paw', route: '/pets', queryParams: { view: 'all-pets' }, roles: ['UTILISATEUR'] },
     { label: 'Prendre rendez-vous', icon: 'calendar', route: '/booking', roles: ['UTILISATEUR'] },
     { label: 'Adoption', icon: 'home', route: '/adoptanimal', roles: ['UTILISATEUR'] },
     { label: 'Signaler un animal', icon: 'heart', route: '/helpanimal', roles: ['UTILISATEUR'] },
     { label: 'Coordination sauvetage', icon: 'shield', route: '/rescue', roles: ['UTILISATEUR'] },
+    { label: 'Missions sauvetage', icon: 'lifesaver', route: '/missions-sauvetage', roles: ['UTILISATEUR'] },
     { label: 'Pharmacie vétérinaire', icon: 'pill', route: '/vetpharma', roles: ['UTILISATEUR'] },
     { label: 'Catalogue médicaments', icon: 'pill', route: '/vetpharma-catalogue', roles: ['UTILISATEUR'] },
     { label: 'Mon profil', icon: 'settings', route: '/profile', roles: ['UTILISATEUR'] },

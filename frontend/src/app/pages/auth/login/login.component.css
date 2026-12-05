@@ -769,36 +769,195 @@
   border-radius: 9999px;
 }
 
-
-/* Demo Accounts Pills */
-.demo-accounts-pill-row {
+/* MODALE INTÉGRÉE MOT DE PASSE OUBLIÉ */
+.forgot-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
+  padding: 16px;
+  z-index: 950;
 }
 
-.btn-demo-pill {
+.forgot-modal-card {
+  width: 100%;
+  max-width: 440px;
+  background: #ffffff;
+  border-radius: 22px;
+  padding: 24px 26px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.forgot-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.forgot-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.forgot-modal-icon-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  color: #047857;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 14px;
-  border-radius: 9999px;
-  border: 1px solid #10b981;
-  background: #ecfdf5;
-  color: #065f46;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.btn-demo-pill:hover {
-  background: #059669;
+.forgot-modal-title-wrap h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.forgot-modal-title-wrap p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.forgot-modal-close {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #475569;
+  cursor: pointer;
+}
+
+.forgot-modal-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.forgot-steps-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+}
+
+.forgot-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.forgot-step-pill span:first-child {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #e2e8f0;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.forgot-step-pill.active {
+  color: #047857;
+  font-weight: 700;
+}
+
+.forgot-step-pill.active span:first-child {
+  background: #047857;
   color: #ffffff;
-  border-color: #059669;
-  transform: translateY(-1px);
-  box-shadow: 0 3px 8px rgba(5, 150, 105, 0.2);
+}
+
+.forgot-step-pill.done {
+  color: #065f46;
+}
+
+.forgot-step-pill.done span:first-child {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.forgot-step-line {
+  flex: 1;
+  height: 2px;
+  background: #e2e8f0;
+  border-radius: 9999px;
+}
+
+.forgot-step-line.active {
+  background: #10b981;
+}
+
+.forgot-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.forgot-banner.error {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.forgot-banner.info {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
+}
+
+.forgot-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.forgot-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.forgot-modal-actions .btn-back-forgot {
+  margin: 0;
+  width: auto;
+  min-width: 110px;
+  padding: 0 16px;
+}
+
+.forgot-modal-actions .btn-main-submit {
+  flex: 1;
+  width: auto;
+  margin: 0;
 }

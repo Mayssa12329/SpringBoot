@@ -56,3 +56,6 @@ services:
   helpanimal:
     # Synchronisation des signalements depuis HelpAnimal (cartographie des missions)
     url: ${HELPANIMAL_SERVICE_URL:http://helpanimal-service:8084}
+  auth:
+    # Source reelle des intervenants (veterinaires) pour /api/v1/missions/responders
+    url: ${AUTH_SERVICE_URL:http://auth-service:8081}

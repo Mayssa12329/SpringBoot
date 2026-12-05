@@ -1,6 +1,6 @@
 import { Component, signal, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { PetPassHomeComponent } from './petpass-home.component';
 import { PetPassViewComponent } from './petpass-view.component';
 import { PetPassAllPetsComponent } from './petpass-all-pets.component';
@@ -53,6 +53,7 @@ import { PetPassService } from '../../services/petpass.service';
 })
 export class PetsComponent implements OnInit {
   private route = inject(ActivatedRoute);
+  private router = inject(Router);
   private petPassService = inject(PetPassService);
 
   // Par défaut : la page d'accueil PetPass d'origine
@@ -60,44 +61,56 @@ export class PetsComponent implements OnInit {
 
   ngOnInit(): void {
     this.route.queryParams.subscribe(params => {
-      if (params['view'] === 'all-pets' || params['view'] === 'all' || params['view'] === 'animaux') {
+      const view = (params['view'] || '').toLowerCase();
+      if (view === 'all-pets' || view === 'all' || view === 'animaux') {
         this.currentView.set('all-pets');
-      } else if (params['view'] === 'vaccinations' || params['view'] === 'vaccins') {
+      } else if (view === 'vaccinations' || view === 'vaccins') {
         this.currentView.set('vaccinations');
-      } else if (params['view'] === 'consultations' || params['view'] === 'visits') {
+      } else if (view === 'consultations' || view === 'visits') {
         this.currentView.set('consultations');
-      } else if (params['view'] === 'carnet') {
+      } else if (view === 'carnet') {
         this.currentView.set('carnet');
-      } else if (params['view'] === 'home') {
+      } else {
         this.currentView.set('home');
       }
     });
   }
 
+  private setView(view: 'home' | 'all-pets' | 'carnet' | 'vaccinations' | 'consultations'): void {
+    this.currentView.set(view);
+    if ((this.route.snapshot.queryParams['view'] || '') !== view) {
+      this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { view },
+        queryParamsHandling: 'merge'
+      });
+    }
+  }
+
   showHome(): void {
-    this.currentView.set('home');
+    this.setView('home');
   }
 
   showAllPets(): void {
-    this.currentView.set('all-pets');
+    this.setView('all-pets');
   }
 
   showCarnet(animal?: Animal): void {
     if (animal) {
       this.petPassService.selectedAnimal.set(animal);
     }
-    this.currentView.set('carnet');
+    this.setView('carnet');
   }
 
   showVaccinations(): void {
-    this.currentView.set('vaccinations');
+    this.setView('vaccinations');
   }
 
   showConsultations(): void {
-    this.currentView.set('consultations');
+    this.setView('consultations');
   }
 
   showHomeAndAddPet(): void {
-    this.currentView.set('home');
+    this.setView('home');
   }
 }

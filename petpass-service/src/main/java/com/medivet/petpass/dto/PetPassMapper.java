@@ -5,6 +5,8 @@ import com.medivet.petpass.dto.response.*;
 import com.medivet.petpass.model.*;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
+
 /**
  * Mapper dédié pour convertir les entités JPA du domaine PetPass
  * en objets DTO Request/Response et vice-versa.
@@ -30,8 +32,17 @@ public class PetPassMapper {
         animal.setDescription(req.getDescription());
         animal.setIsSterilized(req.getIsSterilized());
         animal.setVaccinationStatus(req.getVaccinationStatus());
+        animal.setDeclaredVaccines(cleanOptionalText(req.getDeclaredVaccines()));
         animal.setHealthStatus(req.getHealthStatus());
+        animal.setHealthConditions(cleanOptionalText(req.getHealthConditions()));
+        animal.setAllergies(cleanOptionalText(req.getAllergies()));
+        animal.setCurrentMedications(cleanOptionalText(req.getCurrentMedications()));
+        animal.setAdditionalNotes(cleanOptionalText(req.getAdditionalNotes()));
         return animal;
+    }
+
+    private String cleanOptionalText(String val) {
+        return (val != null && !val.trim().isEmpty()) ? val.trim() : null;
     }
 
     public void updateAnimalEntity(Animal existing, AnimalRequest req) {
@@ -50,7 +61,12 @@ public class PetPassMapper {
         existing.setDescription(req.getDescription());
         if (req.getIsSterilized() != null) existing.setIsSterilized(req.getIsSterilized());
         if (req.getVaccinationStatus() != null) existing.setVaccinationStatus(req.getVaccinationStatus());
+        if (req.getDeclaredVaccines() != null) existing.setDeclaredVaccines(cleanOptionalText(req.getDeclaredVaccines()));
         if (req.getHealthStatus() != null) existing.setHealthStatus(req.getHealthStatus());
+        if (req.getHealthConditions() != null) existing.setHealthConditions(cleanOptionalText(req.getHealthConditions()));
+        if (req.getAllergies() != null) existing.setAllergies(cleanOptionalText(req.getAllergies()));
+        if (req.getCurrentMedications() != null) existing.setCurrentMedications(cleanOptionalText(req.getCurrentMedications()));
+        if (req.getAdditionalNotes() != null) existing.setAdditionalNotes(cleanOptionalText(req.getAdditionalNotes()));
     }
 
     public AnimalResponse toAnimalResponse(Animal animal) {
@@ -70,7 +86,12 @@ public class PetPassMapper {
         res.setDescription(animal.getDescription());
         res.setIsSterilized(animal.getIsSterilized());
         res.setVaccinationStatus(animal.getVaccinationStatus());
+        res.setDeclaredVaccines(animal.getDeclaredVaccines());
         res.setHealthStatus(animal.getHealthStatus());
+        res.setHealthConditions(animal.getHealthConditions());
+        res.setAllergies(animal.getAllergies());
+        res.setCurrentMedications(animal.getCurrentMedications());
+        res.setAdditionalNotes(animal.getAdditionalNotes());
         res.setCreatedAt(animal.getCreatedAt());
         res.setUpdatedAt(animal.getUpdatedAt());
         return res;
@@ -200,9 +221,14 @@ public class PetPassMapper {
         VetAuthorization auth = new VetAuthorization();
         auth.setVeterinarianId(req.getVeterinarianId());
         auth.setVeterinarianName(req.getVeterinarianName());
+        auth.setVeterinarianEmail(cleanOptionalText(req.getVeterinarianEmail()));
+        String scope = req.getAccessScope() != null && !req.getAccessScope().isBlank()
+                ? req.getAccessScope().trim().toUpperCase()
+                : "FULL_ACCESS";
+        auth.setAccessScope(scope);
         auth.setGrantedDate(req.getGrantedDate());
         auth.setExpiryDate(req.getExpiryDate());
-        auth.setStatus(req.getStatus());
+        auth.setStatus(req.getStatus() != null && !req.getStatus().isBlank() ? req.getStatus() : "Actif");
         return auth;
     }
 
@@ -213,9 +239,22 @@ public class PetPassMapper {
         res.setAnimalId(auth.getAnimalId());
         res.setVeterinarianId(auth.getVeterinarianId());
         res.setVeterinarianName(auth.getVeterinarianName());
+        res.setVeterinarianEmail(auth.getVeterinarianEmail());
+        res.setAccessScope(auth.getAccessScope() != null && !auth.getAccessScope().isBlank()
+                ? auth.getAccessScope()
+                : "FULL_ACCESS");
         res.setGrantedDate(auth.getGrantedDate());
         res.setExpiryDate(auth.getExpiryDate());
-        res.setStatus(auth.getStatus());
+        String rawStatus = auth.getStatus() != null ? auth.getStatus() : "Actif";
+        String statusLower = rawStatus.trim().toLowerCase();
+        boolean revoked = statusLower.contains("voqu") || "revoked".equals(statusLower);
+        // Une demande en attente n'accorde aucun accès (cohérent avec isEffectiveActive)
+        boolean pending = "pending".equals(statusLower) || statusLower.contains("attente");
+        boolean expired = auth.getExpiryDate() != null && auth.getExpiryDate().isBefore(LocalDate.now());
+        boolean active = !revoked && !pending && !expired;
+        res.setExpired(expired);
+        res.setActive(active);
+        res.setStatus(revoked ? "Révoqué" : (expired ? "Expiré" : rawStatus));
         res.setCreatedAt(auth.getCreatedAt());
         return res;
     }

@@ -12,7 +12,6 @@ export type NavTab =
   | 'adoptanimal'
   | 'vetpharma'
   | 'rescuecoordination'
-  | 'notifications'
   | 'settings'
   | 'admin-roles'
   | 'mes-patients'
@@ -182,18 +181,6 @@ export type NavTab =
               <span class="nav-label">Missions de sauvetage</span>
             </button>
 
-            <!-- Notifications -->
-            <button type="button" class="nav-item"
-              [class.active]="activeTab() === 'notifications'"
-              (click)="selectTab('notifications')" title="Notifications">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-              </svg>
-              <span class="nav-label">Notifications</span>
-              <span class="notif-badge">3</span>
-            </button>
-
             <!-- Mon profil -->
             <button type="button" class="nav-item"
               [class.active]="activeTab() === 'perfil'"
@@ -257,18 +244,6 @@ export type NavTab =
                 <line x1="16" y1="17" x2="8" y2="17"></line>
               </svg>
               <span class="nav-label">Réservations</span>
-            </button>
-
-            <!-- Notifications -->
-            <button type="button" class="nav-item"
-              [class.active]="activeTab() === 'notifications'"
-              (click)="selectTab('notifications')" title="Notifications">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-              </svg>
-              <span class="nav-label">Notifications</span>
-              <span class="notif-badge">3</span>
             </button>
 
             <!-- Mon profil -->
@@ -342,18 +317,6 @@ export type NavTab =
               <span class="nav-label">Mes missions</span>
             </button>
 
-            <!-- Notifications -->
-            <button type="button" class="nav-item"
-              [class.active]="activeTab() === 'notifications'"
-              (click)="selectTab('notifications')" title="Notifications">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-              </svg>
-              <span class="nav-label">Notifications</span>
-              <span class="notif-badge">3</span>
-            </button>
-
             <!-- Mon profil -->
             <button type="button" class="nav-item"
               [class.active]="activeTab() === 'perfil'"
@@ -411,18 +374,6 @@ export type NavTab =
                 <path d="M23 11h-6"></path>
               </svg>
               <span class="nav-label">Candidatures</span>
-            </button>
-
-            <!-- Notifications -->
-            <button type="button" class="nav-item"
-              [class.active]="activeTab() === 'notifications'"
-              (click)="selectTab('notifications')" title="Notifications">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-              </svg>
-              <span class="nav-label">Notifications</span>
-              <span class="notif-badge">3</span>
             </button>
 
             <!-- Mon profil -->
@@ -508,27 +459,62 @@ export type NavTab =
               <span class="nav-label">VetPharma</span>
             </button>
 
-            <!-- Notifications -->
             <button type="button" class="nav-item"
-              [class.active]="activeTab() === 'notifications'"
-              (click)="selectTab('notifications')" title="Notifications">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              [class.active]="activeTab() === 'adoptanimal'"
+              (click)="selectTab('adoptanimal')" title="Adoption">
+              <svg class="nav-icon paw-icon" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 11c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM4.5 14C3.7 14 3 14.7 3 15.5S3.7 17 4.5 17 6 16.3 6 15.5 5.3 14 4.5 14zm15 0c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5-.7-1.5-1.5-1.5z"/>
               </svg>
-              <span class="nav-label">Notifications</span>
-              <span class="notif-badge">3</span>
+              <span class="nav-label">Adoption</span>
             </button>
 
-            <!-- Paramètres -->
+            <!-- Mes candidatures -->
+            <button type="button" class="nav-item"
+              [class.active]="activeTab() === 'candidatures'"
+              (click)="selectTab('candidatures')" title="Mes candidatures">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="10" cy="7" r="4"></circle>
+                <path d="M20 8v6"></path>
+                <path d="M23 11h-6"></path>
+              </svg>
+              <span class="nav-label">Mes candidatures</span>
+            </button>
+
+            <button type="button" class="nav-item"
+              [class.active]="activeTab() === 'helpanimal'"
+              (click)="selectTab('helpanimal')" title="Signaler un animal">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                <circle cx="12" cy="10" r="3"></circle>
+              </svg>
+              <span class="nav-label">Signaler un animal</span>
+            </button>
+
+            <!-- Missions de sauvetage -->
+            <button type="button" class="nav-item"
+              [class.active]="activeTab() === 'missions-sauvetage'"
+              (click)="selectTab('missions-sauvetage')" title="Missions de sauvetage">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <circle cx="12" cy="12" r="4"></circle>
+                <line x1="4.93" y1="4.93" x2="9.17" y2="9.17"></line>
+                <line x1="14.83" y1="14.83" x2="19.07" y2="19.07"></line>
+                <line x1="14.83" y1="9.17" x2="19.07" y2="4.93"></line>
+                <line x1="4.93" y1="19.07" x2="9.17" y2="14.83"></line>
+              </svg>
+              <span class="nav-label">Missions de sauvetage</span>
+            </button>
+
+            <!-- Profile -->
             <button type="button" class="nav-item"
               [class.active]="activeTab() === 'settings'"
-              (click)="selectTab('settings')" title="Paramètres">
+              (click)="selectTab('settings')" title="Profile">
               <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="3"></circle>
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
               </svg>
-              <span class="nav-label">Paramètres</span>
+              <span class="nav-label">Profile</span>
             </button>
 
             <!-- Déconnexion -->

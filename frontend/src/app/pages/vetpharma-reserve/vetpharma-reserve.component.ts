@@ -1,9 +1,11 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
+import { FormsModule } from '@angular/forms';
 import { catchError, of } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { SearchService } from '../../services/search.service';
+import { PetPassService } from '../../services/petpass.service';
 
 interface CatalogueItem {
   stockId: number;
@@ -12,6 +14,7 @@ interface CatalogueItem {
   description: string;
   categorie: string;
   unite: string;
+  prix: number | null;
   pharmacieId: number;
   pharmacieNom: string;
   pharmacieAdresse: string;
@@ -44,7 +47,7 @@ interface ReserveRow {
 @Component({
   selector: 'app-vetpharma-reserve',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FormsModule],
   template: `
     <div class="reserve-page">
 
@@ -93,6 +96,48 @@ interface ReserveRow {
               <line x1="16" y1="26" x2="32" y2="26" stroke="#059669" stroke-width="3.5" stroke-linecap="round"/>
             </svg>
           </div>
+        </div>
+      </section>
+
+      <!-- ══════════════ 1bis. SÉLECTION DU PRODUIT / ANIMAL / QUANTITÉ ══════════════ -->
+      <section class="selection-card">
+        <div class="select-field">
+          <label for="vp-produit">Produit</label>
+          <select
+            id="vp-produit"
+            [ngModel]="selectedProduitId()"
+            (ngModelChange)="selectedProduitId.set($event)"
+          >
+            <option value="">Tous les produits</option>
+            @for (p of produitsDisponibles(); track p.id) {
+              <option [value]="p.id">{{ p.nom }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="select-field">
+          <label for="vp-animal">Animal concerné</label>
+          <select
+            id="vp-animal"
+            [ngModel]="selectedAnimalId()"
+            (ngModelChange)="selectedAnimalId.set($event)"
+          >
+            <option value="">Sélectionner un animal</option>
+            @for (a of ownerAnimals(); track a.id) {
+              <option [value]="a.id">{{ a.name }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="select-field qty">
+          <label for="vp-qte">Quantité</label>
+          <input
+            id="vp-qte"
+            type="number"
+            min="1"
+            [ngModel]="quantite()"
+            (ngModelChange)="quantite.set($event ? +$event : 1)"
+          />
         </div>
       </section>
 
@@ -185,7 +230,10 @@ interface ReserveRow {
                             </svg>
                           }
                         </div>
-                        <span class="pharma-name">{{ row.pharmacieNom }}</span>
+                        <div class="pharma-labels">
+                          <span class="pharma-name">{{ row.pharmacieNom }}</span>
+                          <span class="pharma-produit">{{ row.produitNom }}</span>
+                        </div>
                       </div>
                     </td>
 
@@ -202,7 +250,7 @@ interface ReserveRow {
 
                     <!-- Prix (DT) -->
                     <td class="center">
-                      <span class="price-bold">{{ row.prixDt }} DT</span>
+                      <span class="price-bold">{{ row.prixDt }}</span>
                     </td>
 
                     <!-- Action -->
@@ -255,9 +303,9 @@ interface ReserveRow {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-radius: 20px;
-      min-height: 132px;
-      padding: 20px 30px;
+      border-radius: 28px;
+      min-height: 200px;
+      padding: 38px 44px;
       background: linear-gradient(120deg, #e8faf2 0%, #c6f3e0 60%, #b5edd7 100%);
       overflow: hidden;
       box-shadow: 0 4px 18px rgba(5, 150, 105, 0.08);
@@ -336,6 +384,51 @@ interface ReserveRow {
 
     .banner-shield-deco {
       align-self: center;
+    }
+
+    /* ══════════ 1bis. SÉLECTION ══════════ */
+    .selection-card {
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 18px 24px;
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+      border: 1px solid #edf2f7;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .select-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1 1 200px;
+      min-width: 180px;
+
+      label {
+        font-size: 0.8rem;
+        font-weight: 700;
+        color: #0b3b2c;
+      }
+
+      select, input {
+        padding: 10px 12px;
+        border-radius: 12px;
+        border: 1px solid #d7e6df;
+        background: #f7fdfa;
+        font-size: 0.9rem;
+        font-family: inherit;
+        color: #091e3a;
+        &:focus {
+          outline: 2px solid rgba(5, 150, 105, 0.3);
+          border-color: #059669;
+        }
+      }
+
+      &.qty {
+        flex: 0 1 140px;
+        min-width: 120px;
+      }
     }
 
     /* ══════════ 2. PHARMACIE CARD ══════════ */
@@ -442,6 +535,18 @@ interface ReserveRow {
       color: #091e3a;
     }
 
+    .pharma-labels {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .pharma-produit {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #64748b;
+    }
+
     .status-pill {
       display: inline-flex;
       align-items: center;
@@ -529,16 +634,35 @@ export class VetPharmaReserveComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   private readonly searchService = inject(SearchService);
+  private readonly petpass = inject(PetPassService);
 
   loading = signal(true);
   rows = signal<ReserveRow[]>([]);
 
+  readonly ownerAnimals = this.petpass.animals;
+
+  selectedProduitId = signal('');
+  selectedAnimalId = signal('');
+  quantite = signal(1);
+
   toastMsg = signal('');
   toastError = signal(false);
 
+  /** Produits distincts présents dans le catalogue (pour le sélecteur « Produit »). */
+  readonly produitsDisponibles = computed(() => {
+    const map = new Map<number, string>();
+    for (const r of this.rows()) {
+      if (!map.has(r.produitId)) map.set(r.produitId, r.produitNom);
+    }
+    return [...map.entries()].map(([id, nom]) => ({ id, nom }));
+  });
+
   readonly filteredRows = computed(() => {
     const q = (this.searchService.query() || '').toLowerCase().trim();
-    const list = this.rows();
+    const produitId = this.selectedProduitId();
+    let list = produitId
+      ? this.rows().filter(r => String(r.produitId) === produitId)
+      : this.rows();
     if (!q) return list;
     return list.filter(r =>
       r.produitNom.toLowerCase().includes(q) ||
@@ -547,6 +671,9 @@ export class VetPharmaReserveComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    if (this.petpass.animals().length === 0) {
+      this.petpass.loadAnimals();
+    }
     this.http.get<CatalogueItem[]>('/api/v1/produits/catalogue')
       .pipe(catchError(() => of([])))
       .subscribe(catalogue => {
@@ -557,6 +684,7 @@ export class VetPharmaReserveComponent implements OnInit {
             : (item.statut === 'FAIBLE' || item.quantiteDispo <= 15)
               ? 'FAIBLE'
               : 'DISPONIBLE';
+          const prix = (item.prix === null || item.prix === undefined) ? null : Number(item.prix);
           return {
             key: `${item.stockId}-${item.produitId}`,
             stockId: item.stockId,
@@ -566,7 +694,7 @@ export class VetPharmaReserveComponent implements OnInit {
             pharmacieNom: item.pharmacieNom,
             quantiteDispo: item.quantiteDispo,
             statut,
-            prixDt: this.computePrice(item.categorie, item.nom).toFixed(3),
+            prixDt: prix === null ? '' : `${prix.toFixed(2)} DT`,
             iconStyle: icons[idx % icons.length],
             reserving: false
           };
@@ -577,38 +705,42 @@ export class VetPharmaReserveComponent implements OnInit {
   }
 
   reserve(row: ReserveRow): void {
+    const user = this.auth.currentUser();
+    const patientId = user?.id != null ? String(user.id) : this.auth.userEmail();
+    if (!patientId) {
+      this.toast('Connectez-vous pour réserver', true);
+      return;
+    }
+    if (this.ownerAnimals().length > 0 && !this.selectedAnimalId()) {
+      this.toast('Sélectionnez l\'animal concerné par la réservation', true);
+      return;
+    }
+    const qte = Math.max(1, Math.floor(this.quantite()));
+    if (qte > row.quantiteDispo) {
+      this.toast(`Quantité indisponible : ${row.quantiteDispo} disponible(s) seulement`, true);
+      return;
+    }
+    const animalId = this.selectedAnimalId() ? String(this.selectedAnimalId()) : null;
     row.reserving = true;
-    const patientId = this.auth.userEmail() || 'guest';
     this.http.post<ReservationResp>('/api/v1/produits/reservations', {
       produitId: row.produitId,
       pharmacieId: row.pharmacieId,
-      quantite: 1,
-      patientId
-    }).pipe(catchError(() => {
+      quantite: qte,
+      patientId,
+      animalId
+    }).pipe(catchError(err => {
       row.reserving = false;
-      this.toast('Erreur lors de la réservation', true);
+      this.toast(err?.error?.message || 'Erreur lors de la réservation', true);
       return of(null);
     })).subscribe(res => {
       row.reserving = false;
       if (res) {
-        row.quantiteDispo = Math.max(0, row.quantiteDispo - 1);
+        row.quantiteDispo = Math.max(0, row.quantiteDispo - qte);
         row.statut = row.quantiteDispo === 0 ? 'RUPTURE' : (row.quantiteDispo <= 15 ? 'FAIBLE' : 'DISPONIBLE');
         this.rows.set([...this.rows()]);
-        this.toast(`Réservation #${res.reservationId} confirmée chez ${row.pharmacieNom} (15 min)`, false);
+        this.toast(`Réservation #${res.reservationId} en attente chez ${row.pharmacieNom} — à confirmer sous 15 min`, false);
       }
     });
-  }
-
-  private computePrice(categorie: string, nom: string): number {
-    const c = (categorie || '').toLowerCase();
-    const n = (nom || '').toLowerCase();
-    if (n.includes('amoxicilline')) return 18.5;
-    if (n.includes('vermifuge') || n.includes('milbemax') || n.includes('praziquantel')) return 12.0;
-    if (n.includes('frontline') || n.includes('nexgard') || c.includes('antiparasitaire')) return 20.0;
-    if (n.includes('shampooing') || n.includes('douxo') || c.includes('hygiène')) return 32.0;
-    if (c.includes('vaccin')) return 38.0;
-    if (c.includes('ains')) return 19.0;
-    return 18.5;
   }
 
   private toast(msg: string, isError: boolean): void {

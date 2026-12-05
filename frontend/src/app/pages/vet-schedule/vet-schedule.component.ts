@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { VetService } from '../../services/vet.service';
@@ -213,7 +213,7 @@ interface WeekDayCol {
                     @for (col of visibleDayCols(); track col.isoDate) {
                       <div class="cal-cell" [class.is-today-col]="col.isToday">
                         @for (ev of eventsForCell(col.index, hour); track ev.id) {
-                          <div class="appt-block theme-{{ ev.theme }}" [style.height.px]="ev.durationHours * 46 - 4">
+                          <div class="appt-block theme-{{ ev.theme }}" [style.height.px]="ev.durationHours * 46 - 4" (click)="openApptDetails(ev)" title="Voir les détails du rendez-vous">
                             <div class="appt-block-title">
                               <svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12">
                                 <path d="M12 10.5c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
@@ -240,6 +240,21 @@ interface WeekDayCol {
                     <span>{{ ev.reason }}</span>
                   </div>
                   <span class="list-status">{{ ev.status }}</span>
+                  @if ((ev.status || '').toUpperCase() === 'PENDING') {
+                    <button type="button" class="btn-today" style="padding: 5px 10px; font-size: 0.75rem;" (click)="confirmVisit(ev.id)">
+                      ✓ Confirmer
+                    </button>
+                    <button type="button" class="btn-danger-soft" (click)="cancelVisit(ev.id)">
+                      ✕ Annuler
+                    </button>
+                  } @else if ((ev.status || '').toUpperCase() === 'CONFIRMED') {
+                    <button type="button" class="btn-today" style="padding: 5px 10px; font-size: 0.75rem;" (click)="completeVisit(ev.id)">
+                      ✓ Terminer visite
+                    </button>
+                    <button type="button" class="btn-danger-soft" (click)="cancelVisit(ev.id)">
+                      ✕ Annuler
+                    </button>
+                  }
                 </div>
               }
               @if (weekEvents().length === 0) {
@@ -304,6 +319,49 @@ interface WeekDayCol {
           </button>
         </div>
 
+      </section>
+
+      <!-- ══════════════ 3b. MES CRÉNEAUX (BLOQUER / ROUVRIR) ══════════════ -->
+      <section class="slots-card">
+        <div class="slots-header">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" width="18" height="18">
+            <circle cx="12" cy="12" r="9"/>
+            <polyline points="12 7 12 12 15.5 14"/>
+          </svg>
+          <h3>Mes créneaux</h3>
+          <span class="slots-count">{{ weekSlots().length }} créneau(x) cette semaine</span>
+        </div>
+
+        @if (weekSlots().length === 0) {
+          <div class="slots-empty">
+            Aucun créneau enregistré pour cette semaine. Utilisez « Mes disponibilités » pour en créer.
+          </div>
+        } @else {
+          <div class="slots-grid">
+            @for (slot of weekSlots(); track slot.id) {
+              <div
+                class="slot-tile"
+                [class.booked]="(slot.status || '').toUpperCase() === 'BOOKED'"
+                [class.blocked]="(slot.status || '').toUpperCase() === 'BLOCKED'"
+              >
+                <div class="slot-tile-top">
+                  <span class="slot-date">{{ slotDateLabel(slot) }}</span>
+                  <span class="slot-status-chip">{{ slotStatusLabel(slot.status) }}</span>
+                </div>
+                <div class="slot-time">{{ slotTimeLabel(slot) }}</div>
+                <div class="slot-actions">
+                  @if ((slot.status || '').toUpperCase() === 'AVAILABLE') {
+                    <button type="button" class="slot-btn block" (click)="blockSlot(slot)">Bloquer</button>
+                  } @else if ((slot.status || '').toUpperCase() === 'BLOCKED') {
+                    <button type="button" class="slot-btn open" (click)="openSlot(slot)">Rendre disponible</button>
+                  } @else {
+                    <span class="slot-locked">Réservé</span>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        }
       </section>
 
       <!-- ══════════════ 4. RÉCAPITULATIF DE LA SEMAINE ══════════════ -->
@@ -374,6 +432,116 @@ interface WeekDayCol {
           </div>
         </div>
       </section>
+
+      <!-- ══════════════ DÉTAILS DU RENDEZ-VOUS (données PostgreSQL) ══════════════ -->
+      @if (showDetailModal()) {
+        <div class="appt-modal-overlay" (click)="closeApptDetails()">
+          <div class="appt-modal" (click)="$event.stopPropagation()">
+            <div class="appt-modal-head">
+              <div class="appt-modal-title-wrap">
+                <span class="appt-modal-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" width="18" height="18">
+                    <rect x="3" y="4" width="18" height="18" rx="3"/>
+                    <line x1="16" y1="2" x2="16" y2="6"/>
+                    <line x1="8" y1="2" x2="8" y2="6"/>
+                    <line x1="3" y1="10" x2="21" y2="10"/>
+                  </svg>
+                </span>
+                <div>
+                  <h3>Détails du rendez-vous</h3>
+                  <p>Données enregistrées dans la base PostgreSQL</p>
+                </div>
+              </div>
+              <button type="button" class="appt-modal-close" (click)="closeApptDetails()" aria-label="Fermer">✕</button>
+            </div>
+
+            @if (detailLoading()) {
+              <div class="appt-modal-info">Chargement des détails…</div>
+            } @else if (detailAppointment(); as appt) {
+              <div class="appt-modal-body">
+                <div class="appt-modal-hero">
+                  <div class="appt-hero-photo">
+                    <img
+                      [src]="detailPetPhoto(appt)"
+                      [alt]="detailPetName(appt)"
+                      class="appt-hero-img"
+                      (error)="onAvatarErr($event)"
+                    />
+                  </div>
+                  <div class="appt-modal-hero-main">
+                    <span class="appt-modal-pet">{{ detailPetName(appt) }}</span>
+                    <span class="appt-modal-type">{{ appt.consultationType || '—' }}</span>
+                  </div>
+                  <span class="appt-status-badge" [class]="'st-' + (appt.status || '').toLowerCase()">
+                    {{ detailStatusLabel(appt.status) }}
+                  </span>
+                </div>
+
+                <div class="appt-detail-grid">
+                  <div class="appt-detail-item">
+                    <span class="appt-detail-lbl">Animal</span>
+                    <span class="appt-detail-val">{{ detailPetName(appt) }}</span>
+                  </div>
+                  <div class="appt-detail-item">
+                    <span class="appt-detail-lbl">Propriétaire</span>
+                    <span class="appt-detail-val">{{ detailOwnerName(appt) }}</span>
+                  </div>
+                  <div class="appt-detail-item">
+                    <span class="appt-detail-lbl">Type de consultation</span>
+                    <span class="appt-detail-val">{{ appt.consultationType || '—' }}</span>
+                  </div>
+                  <div class="appt-detail-item">
+                    <span class="appt-detail-lbl">Statut</span>
+                    <span class="appt-detail-val">{{ detailStatusLabel(appt.status) }}</span>
+                  </div>
+                  <div class="appt-detail-item">
+                    <span class="appt-detail-lbl">Date</span>
+                    <span class="appt-detail-val">{{ formatDetailDate(appt.slotStartTime) }}</span>
+                  </div>
+                  <div class="appt-detail-item">
+                    <span class="appt-detail-lbl">Horaire</span>
+                    <span class="appt-detail-val">{{ formatDetailTime(appt.slotStartTime) }} – {{ formatDetailTime(appt.slotEndTime) }}</span>
+                  </div>
+                  <div class="appt-detail-item">
+                    <span class="appt-detail-lbl">Vétérinaire</span>
+                    <span class="appt-detail-val">{{ appt.vetFullName || '—' }}</span>
+                  </div>
+                  <div class="appt-detail-item">
+                    <span class="appt-detail-lbl">Clinique</span>
+                    <span class="appt-detail-val">{{ appt.vetClinicName || '—' }}{{ appt.vetCity ? ' · ' + appt.vetCity : '' }}</span>
+                  </div>
+                  <div class="appt-detail-item">
+                    <span class="appt-detail-lbl">Identifiant RDV</span>
+                    <span class="appt-detail-val">#{{ appt.id }}</span>
+                  </div>
+                  <div class="appt-detail-item">
+                    <span class="appt-detail-lbl">Créé le</span>
+                    <span class="appt-detail-val">{{ formatDetailDateTime(appt.createdAt) }}</span>
+                  </div>
+                </div>
+
+                @if (appt.notes) {
+                  <div class="appt-detail-notes">
+                    <span class="appt-detail-lbl">Notes / Motif</span>
+                    <p>{{ appt.notes }}</p>
+                  </div>
+                }
+              </div>
+
+              <div class="appt-modal-actions">
+                @if ((appt.status || '').toUpperCase() === 'PENDING') {
+                  <button type="button" class="btn-today" (click)="confirmVisit(appt.id); closeApptDetails()">✓ Confirmer</button>
+                } @else if ((appt.status || '').toUpperCase() === 'CONFIRMED') {
+                  <button type="button" class="btn-today" (click)="completeVisit(appt.id); closeApptDetails()">✓ Terminer la visite</button>
+                }
+                <button type="button" class="appt-modal-secondary" (click)="closeApptDetails()">Fermer</button>
+              </div>
+            } @else {
+              <div class="appt-modal-info">Impossible de charger les détails de ce rendez-vous.</div>
+            }
+          </div>
+        </div>
+      }
 
     </div>
   `,
@@ -750,6 +918,13 @@ interface WeekDayCol {
       box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
       position: relative;
       z-index: 2;
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+
+      &:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 6px 14px rgba(15, 23, 42, 0.16);
+      }
 
       &.theme-mint { background: #bcf0d9; color: #064e3b; }
       &.theme-blue { background: #cfe4ff; color: #1e3a8a; }
@@ -966,6 +1141,135 @@ interface WeekDayCol {
       &:disabled { opacity: 0.65; cursor: not-allowed; }
     }
 
+    /* ══════════════ 3b. MES CRÉNEAUX ══════════════ */
+    .btn-danger-soft {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #b91c1c;
+      border-radius: 10px;
+      padding: 5px 10px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+      &:hover { background: #fee2e2; }
+    }
+
+    .slots-card {
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 18px 20px;
+      border: 1px solid #eef2f6;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+    }
+
+    .slots-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+      h3 {
+        font-size: 1rem;
+        font-weight: 800;
+        color: #091e3a;
+        margin: 0;
+      }
+      .slots-count {
+        margin-left: auto;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #64748b;
+      }
+    }
+
+    .slots-empty {
+      text-align: center;
+      color: #94a3b8;
+      padding: 24px 16px;
+      font-size: 0.88rem;
+    }
+
+    .slots-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 12px;
+    }
+
+    .slot-tile {
+      background: #f8fafc;
+      border: 1px solid #eef2f6;
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+
+      &.blocked { background: #fff7ed; border-color: #fed7aa; }
+      &.booked { background: #f0fdf4; border-color: #bbf7d0; }
+    }
+
+    .slot-tile-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+
+      .slot-date {
+        font-size: 0.82rem;
+        font-weight: 800;
+        color: #091e3a;
+      }
+      .slot-status-chip {
+        font-size: 0.68rem;
+        font-weight: 700;
+        padding: 3px 8px;
+        border-radius: 9999px;
+        background: #e3f8ee;
+        color: #065f46;
+      }
+    }
+
+    .slot-tile.blocked .slot-status-chip { background: #ffedd5; color: #9a3412; }
+    .slot-tile.booked .slot-status-chip { background: #dcfce7; color: #166534; }
+
+    .slot-time {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #059669;
+    }
+
+    .slot-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .slot-btn {
+      flex: 1;
+      border: none;
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+
+      &.block {
+        background: #ffedd5;
+        color: #9a3412;
+        &:hover { background: #fed7aa; }
+      }
+      &.open {
+        background: #e3f8ee;
+        color: #065f46;
+        &:hover { background: #bbf7d0; }
+      }
+    }
+
+    .slot-locked {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: #166534;
+    }
+
     /* ══════════════ 4. RÉCAPITULATIF DE LA SEMAINE ══════════════ */
     .summary-card {
       position: relative;
@@ -1049,6 +1353,214 @@ interface WeekDayCol {
       .summary-kpis { grid-template-columns: repeat(2, 1fr); }
       .hero-right { margin-right: 12px; }
     }
+
+    /* ══════════════ MODALE : DÉTAILS DU RENDEZ-VOUS ══════════════ */
+    .appt-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 30, 58, 0.45);
+      backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 1000;
+      animation: apptFade 0.15s ease;
+    }
+
+    @keyframes apptFade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes apptPop { from { transform: scale(0.96); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+    .appt-modal {
+      width: 100%;
+      max-width: 560px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: #ffffff;
+      border-radius: 20px;
+      box-shadow: 0 24px 60px rgba(9, 30, 58, 0.28);
+      padding: 22px 24px 20px;
+      animation: apptPop 0.18s ease;
+    }
+
+    .appt-modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #eef2f6;
+    }
+
+    .appt-modal-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      h3 { margin: 0; font-size: 1.05rem; color: #091e3a; font-weight: 800; }
+      p { margin: 2px 0 0; font-size: 0.78rem; color: #64748b; }
+    }
+
+    .appt-modal-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: #ecfdf5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .appt-modal-close {
+      border: none;
+      background: #f1f5f9;
+      color: #475569;
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      flex-shrink: 0;
+      transition: background 0.15s ease;
+      &:hover { background: #e2e8f0; }
+    }
+
+    .appt-modal-info {
+      padding: 34px 12px;
+      text-align: center;
+      color: #64748b;
+      font-size: 0.9rem;
+    }
+
+    .appt-modal-body { padding-top: 16px; }
+
+    .appt-modal-hero {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 18px 20px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 60%, #ecfccb 100%);
+      border: 1px solid #d1fae5;
+      margin-bottom: 18px;
+      box-shadow: 0 4px 14px rgba(5, 150, 105, 0.08);
+    }
+
+    .appt-hero-photo {
+      width: 64px;
+      height: 64px;
+      border-radius: 16px;
+      overflow: hidden;
+      flex-shrink: 0;
+      background: #d1fae5;
+      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.2);
+      border: 3px solid #ffffff;
+    }
+
+    .appt-hero-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .appt-modal-hero-main {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .appt-modal-pet {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: #064e3b;
+      line-height: 1.1;
+    }
+    .appt-modal-type {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #047857;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .appt-status-badge {
+      padding: 7px 16px;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      white-space: nowrap;
+      background: #e2e8f0;
+      color: #475569;
+      flex-shrink: 0;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.04);
+      &.st-pending { background: #fef3c7; color: #b45309; }
+      &.st-confirmed { background: #d1fae5; color: #065f46; }
+      &.st-completed { background: #dbeafe; color: #1e40af; }
+      &.st-cancelled, &.st-late_cancelled { background: #fee2e2; color: #b91c1c; }
+      &.st-checked_in { background: #e0e7ff; color: #3730a3; }
+    }
+
+    .appt-detail-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px 14px;
+    }
+
+    .appt-detail-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 12px 14px;
+      border-radius: 13px;
+      background: #f8fafc;
+      border: 1px solid #eef2f6;
+      transition: background 0.15s, transform 0.15s;
+      &:hover { background: #f1f5f9; transform: translateY(-1px); }
+    }
+
+    .appt-detail-lbl {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+    }
+
+    .appt-detail-val { font-size: 0.9rem; font-weight: 600; color: #0f172a; word-break: break-word; }
+
+    .appt-detail-notes {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 13px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      p { margin: 6px 0 0; font-size: 0.85rem; color: #78350f; line-height: 1.45; }
+    }
+
+    .appt-modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      padding-top: 18px;
+      margin-top: 6px;
+      border-top: 1px solid #eef2f6;
+    }
+
+    .appt-modal-secondary {
+      padding: 10px 18px;
+      border-radius: 12px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #475569;
+      font-weight: 700;
+      font-size: 0.84rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      &:hover { background: #f1f5f9; border-color: #cbd5e1; }
+    }
   `]
 })
 export class VetScheduleComponent implements OnInit {
@@ -1110,6 +1622,19 @@ export class VetScheduleComponent implements OnInit {
   readonly animalsMap = signal<Map<number, any>>(new Map());
   readonly slotsList = signal<any[]>([]);
 
+  /* ── Détails d'un rendez-vous (fenêtre modale) ── */
+  readonly showDetailModal = signal(false);
+  readonly detailLoading = signal(false);
+  readonly detailAppointment = signal<any | null>(null);
+
+  /* ── Créneaux de la semaine affichée ── */
+  readonly weekSlots = computed<any[]>(() => {
+    const validDates = new Set(this.weekDayCols().map(c => c.isoDate));
+    return this.slotsList()
+      .filter(s => validDates.has(((s.startTime || '') as string).split('T')[0]))
+      .sort((a, b) => ((a.startTime || '') as string).localeCompare((b.startTime || '') as string));
+  });
+
   readonly weekEvents = computed<ScheduleEvent[]>(() => {
     const cols = this.weekDayCols();
     const dateToIdx = new Map(cols.map(c => [c.isoDate, c.index]));
@@ -1136,7 +1661,7 @@ export class VetScheduleComponent implements OnInit {
           durationHours: 1,
           timeLabel: timePart,
           dateLabel: datePart,
-          status: a.status || 'CONFIRMED',
+          status: a.status || '—',
           theme: themes[idx % 3],
         } as ScheduleEvent;
       })
@@ -1171,34 +1696,39 @@ export class VetScheduleComponent implements OnInit {
     { dayIndex: 6, label: 'Dimanche', enabled: false, range: '09:00 - 13:00' },
   ]);
 
+  private authHeaders(): HttpHeaders {
+    const token = this.authService.token();
+    return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+  }
+
   ngOnInit(): void {
     const userId = this.authService.currentUser()?.id;
     const userEmail = (this.authService.userEmail() || '').toLowerCase();
+    const headers = this.authHeaders();
 
     forkJoin({
       vets: this.vetService.getVets().pipe(catchError(() => of([]))),
-      animals: this.http.get<any[]>('/api/v1/animals').pipe(catchError(() => of([]))),
+      animals: this.http.get<any[]>('/api/v1/animals', { headers }).pipe(catchError(() => of([]))),
       ownerAppts: userId
         ? this.vetService.getAppointmentsByOwner(userId).pipe(catchError(() => of([])))
         : of([]),
     }).subscribe(({ vets, animals, ownerAppts }) => {
       this.animalsMap.set(new Map((animals as any[]).map(a => [a.id, a])));
 
-      const matchedVet = (vets as any[]).find(v => (v.email || '').toLowerCase() === userEmail) || (vets as any[])[0];
+      const matchedVet = userEmail ? (vets as any[]).find(v => (v.email || '').toLowerCase() === userEmail) : undefined;
       if (matchedVet?.id) {
         this.currentVetId.set(matchedVet.id);
         if (matchedVet.rating) this.vetRating.set(Number(matchedVet.rating));
 
         forkJoin({
-          vetAppts: this.http.get<any[]>(`/api/v1/appointments/vet/${matchedVet.id}`).pipe(catchError(() => of([]))),
+          vetAppts: this.http.get<any[]>(`/api/v1/appointments/vet/${matchedVet.id}`, { headers }).pipe(catchError(() => of([]))),
           slots: this.vetService.getAllSlots(matchedVet.id).pipe(catchError(() => of([]))),
         }).subscribe(({ vetAppts, slots }) => {
-          const merged = (vetAppts && vetAppts.length > 0) ? vetAppts : (ownerAppts as any[]);
-          this.allAppointments.set(merged);
+          this.allAppointments.set(vetAppts || []);
           this.slotsList.set(slots as any[]);
         });
       } else {
-        this.allAppointments.set(ownerAppts as any[]);
+        this.allAppointments.set([]);
       }
     });
   }
@@ -1221,13 +1751,198 @@ export class VetScheduleComponent implements OnInit {
     this.weekStart.set(this.getMonday(new Date()));
   }
 
+  confirmVisit(appointmentId: number): void {
+    this.vetService.confirmAppointment(appointmentId).subscribe({
+      next: () => {
+        this.toast.show('Date de visite confirmée et ajoutée à l\'historique PetPass.', 'success');
+        this.ngOnInit();
+      },
+      error: () => this.toast.show('Impossible de confirmer ce rendez-vous.', 'error')
+    });
+  }
+
+  completeVisit(appointmentId: number): void {
+    this.vetService.completeAppointment(appointmentId).subscribe({
+      next: () => {
+        this.toast.show('Visite marquée effectuée et enregistrée dans le carnet médical.', 'success');
+        this.ngOnInit();
+      },
+      error: () => this.toast.show('Impossible de terminer ce rendez-vous.', 'error')
+    });
+  }
+
+  cancelVisit(appointmentId: number): void {
+    this.vetService.cancelAppointment(appointmentId).subscribe({
+      next: () => {
+        this.toast.show('Rendez-vous annulé.', 'success');
+        this.ngOnInit();
+      },
+      error: () => this.toast.show('Impossible d\'annuler ce rendez-vous.', 'error')
+    });
+  }
+
+  /* ── Détails d'un rendez-vous : données lues depuis PostgreSQL ── */
+  openApptDetails(ev: ScheduleEvent): void {
+    this.showDetailModal.set(true);
+    this.detailLoading.set(true);
+    this.detailAppointment.set(null);
+    this.vetService.getAppointment(ev.id).subscribe({
+      next: (appt) => {
+        this.detailAppointment.set(appt);
+        this.detailLoading.set(false);
+      },
+      error: () => {
+        // Repli sur les données déjà chargées depuis PostgreSQL
+        const cached = this.allAppointments().find(a => a.id === ev.id) || null;
+        this.detailAppointment.set(cached);
+        this.detailLoading.set(false);
+        if (!cached) {
+          this.toast.show('Impossible de charger les détails de ce rendez-vous.', 'error');
+        }
+      }
+    });
+  }
+
+  closeApptDetails(): void {
+    this.showDetailModal.set(false);
+    this.detailAppointment.set(null);
+  }
+
+  detailPetName(appt: any): string {
+    const pet = appt?.petId ? this.animalsMap().get(appt.petId) : null;
+    return pet?.name || appt?.patientName || `Patient #${appt?.petId ?? appt?.id ?? '—'}`;
+  }
+
+  detailPetPhoto(appt: any): string {
+    const pet = appt?.petId ? this.animalsMap().get(appt.petId) : null;
+    const url = pet?.photoUrl ? String(pet.photoUrl).split('#')[0].trim() : '';
+    return url || 'assets/images/buddy-avatar.png';
+  }
+
+  onAvatarErr(event: Event): void {
+    (event.target as HTMLImageElement).src = 'assets/images/buddy-avatar.png';
+  }
+
+  detailOwnerName(appt: any): string {
+    const pet = appt?.petId ? this.animalsMap().get(appt.petId) : null;
+    return pet?.ownerName || (appt?.ownerId ? `Propriétaire #${appt.ownerId}` : '—');
+  }
+
+  detailStatusLabel(status: string): string {
+    const labels: Record<string, string> = {
+      PENDING: 'En attente',
+      CONFIRMED: 'Confirmé',
+      CANCELLED: 'Annulé',
+      LATE_CANCELLED: 'Annulé tardivement',
+      COMPLETED: 'Terminé',
+      CHECKED_IN: 'Enregistré',
+    };
+    return labels[(status || '').toUpperCase()] || (status || '—');
+  }
+
+  formatDetailDate(value: string): string {
+    const d = value ? new Date(value) : null;
+    if (!d || isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('fr-FR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  }
+
+  formatDetailTime(value: string): string {
+    const d = value ? new Date(value) : null;
+    if (!d || isNaN(d.getTime())) return '—';
+    return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  formatDetailDateTime(value: string): string {
+    const d = value ? new Date(value) : null;
+    if (!d || isNaN(d.getTime())) return '—';
+    return `${d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+  }
+
+  blockSlot(slot: any): void {
+    if ((slot.status || '').toUpperCase() === 'BOOKED') {
+      this.toast.show('Ce créneau est déjà réservé : blocage impossible.', 'error');
+      return;
+    }
+    this.vetService.blockSlot(slot.id).subscribe({
+      next: () => {
+        this.toast.show('Créneau bloqué : il n\'est plus réservable.', 'success');
+        this.reloadSlots();
+      },
+      error: () => this.toast.show('Impossible de bloquer ce créneau.', 'error')
+    });
+  }
+
+  openSlot(slot: any): void {
+    this.vetService.openSlot(slot.id).subscribe({
+      next: () => {
+        this.toast.show('Créneau de nouveau disponible.', 'success');
+        this.reloadSlots();
+      },
+      error: () => this.toast.show('Impossible de rouvrir ce créneau.', 'error')
+    });
+  }
+
+  private reloadSlots(): void {
+    const vetId = this.currentVetId();
+    if (!vetId) return;
+    this.vetService.getAllSlots(vetId).pipe(catchError(() => of([])))
+      .subscribe(slots => this.slotsList.set(slots as any[]));
+  }
+
+  slotTimeLabel(slot: any): string {
+    const start = ((slot.startTime || '').split('T')[1] || '').slice(0, 5);
+    const end = ((slot.endTime || '').split('T')[1] || '').slice(0, 5);
+    return `${start} - ${end}`;
+  }
+
+  slotDateLabel(slot: any): string {
+    return (slot.startTime || '').split('T')[0];
+  }
+
+  slotStatusLabel(status: string): string {
+    switch ((status || '').toUpperCase()) {
+      case 'AVAILABLE': return 'Disponible';
+      case 'BOOKED':    return 'Réservé';
+      case 'BLOCKED':   return 'Bloqué';
+      default:          return status || '—';
+    }
+  }
+
   saveAvailabilities(): void {
     const vetId = this.currentVetId();
     if (!vetId) {
-      this.toast.show('Aucun profil vétérinaire trouvé dans PostgreSQL', 'error');
+      const user = this.authService.currentUser();
+      if (!user?.email) {
+        this.toast.show('Veuillez vous reconnecter pour enregistrer vos disponibilités.', 'error');
+        return;
+      }
+      this.savingSlots.set(true);
+      this.http.post<any>('/api/v1/vets', {
+        firstName: user.prenom || 'Vétérinaire',
+        lastName: user.nom || 'MediVet',
+        email: user.email,
+        phone: user.telephone || '',
+        clinicName: `Clinique Dr. ${user.nom || user.prenom || 'MediVet'}`,
+        address: user.adresse || '',
+        city: user.adresse || 'Paris',
+        consultationType: 'GENERAL'
+      }, { headers: this.authHeaders() }).pipe(
+        catchError(() => of(null))
+      ).subscribe(createdVet => {
+        if (createdVet?.id) {
+          this.currentVetId.set(createdVet.id);
+          this.persistSlotsForVet(createdVet.id);
+        } else {
+          this.savingSlots.set(false);
+          this.toast.show('Impossible de créer le profil vétérinaire dans PostgreSQL.', 'error');
+        }
+      });
       return;
     }
+    this.persistSlotsForVet(vetId);
+  }
 
+  private persistSlotsForVet(vetId: number): void {
     const cols = this.weekDayCols();
     const requests = this.availabilities()
       .filter(d => d.enabled)
@@ -1241,6 +1956,7 @@ export class VetScheduleComponent implements OnInit {
       });
 
     if (requests.length === 0) {
+      this.savingSlots.set(false);
       this.toast.show('Aucun jour sélectionné', 'error');
       return;
     }
@@ -1255,6 +1971,10 @@ export class VetScheduleComponent implements OnInit {
           : 'Créneaux déjà existants ou non modifiés.',
         created > 0 ? 'success' : 'info'
       );
+      if (created > 0) {
+        this.vetService.getAllSlots(vetId).pipe(catchError(() => of([])))
+          .subscribe(slots => this.slotsList.set(slots as any[]));
+      }
     });
   }
 

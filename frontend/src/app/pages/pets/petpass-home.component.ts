@@ -1,8 +1,11 @@
-import { Component, computed, inject, output, signal, HostListener } from '@angular/core';
+import { Component, OnInit, computed, inject, output, signal, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { catchError, of } from 'rxjs';
 import { PetPassService } from '../../services/petpass.service';
+import { VetService } from '../../services/vet.service';
+import { AppointmentResponse } from '../../models/appointment.model';
 import { ToastService } from '../../components/ui/toast/toast.service';
 import { Animal } from '../../models/animal.model';
 import { OVERVIEW_ICONS, ACTIVITY_ICONS, GENDER_ICONS } from '../../utils/constants/overview-icons';
@@ -161,6 +164,33 @@ import { SearchService } from '../../services/search.service';
             <!-- Dynamic Pets List from Database -->
             @for (pet of filteredPets(); track pet.id) {
               <div class="pet-tile-card">
+                <div class="pet-tile-menu" (click)="$event.stopPropagation()">
+                  <button type="button" class="pet-tile-kebab" [class.active]="openMenuPetId === pet.id" (click)="togglePetMenu($event, pet.id)" title="Actions de l'animal" aria-label="Actions de l'animal">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                      <circle cx="12" cy="5" r="2"/>
+                      <circle cx="12" cy="12" r="2"/>
+                      <circle cx="12" cy="19" r="2"/>
+                    </svg>
+                  </button>
+                  @if (openMenuPetId === pet.id) {
+                    <div class="pet-tile-dropdown" role="menu">
+                      <button type="button" class="pet-tile-action" (click)="editPet(pet)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M12 20h9"/>
+                          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+                        </svg>
+                        <span>Éditer</span>
+                      </button>
+                      <button type="button" class="pet-tile-action danger" (click)="askDeletePet(pet)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                          <polyline points="3 6 5 6 21 6"/>
+                          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                        </svg>
+                        <span>Supprimer</span>
+                      </button>
+                    </div>
+                  }
+                </div>
                 <div class="pet-tile-avatar-wrap">
                   <img src="assets/images/kpi-total-pets.png" class="avatar-paw-bg" alt="paw" aria-hidden="true" />
                   <img 
@@ -539,13 +569,34 @@ import { SearchService } from '../../services/search.service';
                   <div class="form-field-wrap full-col">
                     <label class="field-label">
                       <img src="assets/images/microchip-icon.png" alt="Puce" class="field-icon-img" />
-                      Numéro de puce (optionnel)
+                      Numéro de puce *
+                      <span class="chip-counter-pill" [class.valid]="isMicrochipValid()">
+                        {{ (newPet.microchipNumber || '').trim().length }} / 15 chiffres
+                      </span>
                     </label>
                     <div class="input-with-icon">
                       <img src="assets/images/microchip-icon.png" alt="Puce" class="prefix-icon-img" />
-                      <input type="text" [(ngModel)]="newPet.microchipNumber" maxlength="15" class="styled-input with-prefix" placeholder="ex. 123456789012345" />
-                      <span class="suffix-info" title="Vérification automatique SOAP">ⓘ</span>
+                      <input
+                        type="text"
+                        [(ngModel)]="newPet.microchipNumber"
+                        (ngModelChange)="onMicrochipInput()"
+                        (blur)="microchipTouched = true"
+                        maxlength="15"
+                        required
+                        class="styled-input with-prefix"
+                        [class.input-error]="microchipTouched && !!microchipError"
+                        [class.input-valid]="isMicrochipValid()"
+                        placeholder="ex. 250268912345678"
+                      />
+                      <span class="suffix-info" title="15 chiffres requis">ⓘ</span>
                     </div>
+                    @if (microchipTouched && microchipError) {
+                      <span class="field-error-msg">{{ microchipError }}</span>
+                    } @else if (isMicrochipValid()) {
+                      <span class="field-valid-msg">✓ Numéro de puce valide</span>
+                    } @else {
+                      <span class="field-hint-msg">15 chiffres requis (ex. 250268912345678)</span>
+                    }
                   </div>
 
                   <!-- Row 6: Photo of your pet (Full width) -->
@@ -581,6 +632,13 @@ import { SearchService } from '../../services/search.service';
                     </div>
                   </div>
                 </div>
+
+                @if (formErrorMessage) {
+                  <div class="modal-error-alert" role="alert">
+                    <span class="error-alert-icon">⚠️</span>
+                    <span class="error-alert-text">{{ formErrorMessage }}</span>
+                  </div>
+                }
 
                 <!-- Step 1 Footer -->
                 <div class="add-pet-footer-actions">
@@ -648,6 +706,15 @@ import { SearchService } from '../../services/search.service';
                           </span>
                           <span class="radio-option-text">Non vacciné</span>
                         </label>
+                      </div>
+                      <div style="margin-top: 10px;">
+                        <label class="field-label" style="font-size: 12px; margin-bottom: 4px;">Vaccins reçus par l'animal</label>
+                        <input
+                          type="text"
+                          [(ngModel)]="newPetMedical.declaredVaccines"
+                          class="styled-input"
+                          placeholder="ex. Rage, Typhus, Coryza (séparés par des virgules)"
+                        />
                       </div>
                     </div>
 
@@ -729,13 +796,20 @@ import { SearchService } from '../../services/search.service';
                   </div>
                 </div>
 
+                @if (formErrorMessage) {
+                  <div class="modal-error-alert" role="alert">
+                    <span class="error-alert-icon">⚠️</span>
+                    <span class="error-alert-text">{{ formErrorMessage }}</span>
+                  </div>
+                }
+
                 <!-- Step 2 Footer Actions -->
                 <div class="add-pet-footer-actions">
                   <button type="button" class="btn-step-prev" (click)="currentModalStep = 1">
                     ← Précédent
                   </button>
-                  <button type="button" class="btn-step-next" (click)="submitCreatePet()">
-                    Suivant →
+                  <button type="button" class="btn-step-next" [disabled]="isCreatingPet" (click)="submitCreatePet()">
+                    {{ isCreatingPet ? 'Enregistrement...' : 'Enregistrer →' }}
                   </button>
                 </div>
               }
@@ -743,9 +817,127 @@ import { SearchService } from '../../services/search.service';
           </div>
         </div>
       }
+
+      @if (petToDelete()) {
+        <div class="modal-overlay" (click)="cancelDeletePet()">
+          <div class="delete-pet-modal" (click)="$event.stopPropagation()">
+            <div class="delete-pet-head">
+              <h3 class="delete-pet-title">Supprimer cet animal</h3>
+              <button type="button" class="delete-pet-close" (click)="cancelDeletePet()" aria-label="Fermer">✕</button>
+            </div>
+            <div class="delete-pet-body">
+              <p>
+                Voulez-vous vraiment supprimer <strong>{{ petToDelete()?.name }}</strong> et l'ensemble de son dossier médical (consultations, vaccins, médicaments et autorisations) ? Cette action est définitive.
+              </p>
+            </div>
+            <div class="delete-pet-foot">
+              <button type="button" class="delete-pet-cancel" (click)="cancelDeletePet()">Annuler</button>
+              <button type="button" class="delete-pet-confirm" [disabled]="isDeletingPet" (click)="confirmDeletePet()">
+                {{ isDeletingPet ? 'Suppression...' : 'Confirmer la suppression' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
     </div>
   `,
   styles: [`
+    .delete-pet-modal {
+      background: #ffffff;
+      border-radius: 22px;
+      width: 100%;
+      max-width: 460px;
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.3);
+      animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      overflow: hidden;
+    }
+
+    .delete-pet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 24px 12px;
+    }
+
+    .delete-pet-title {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: #b91c1c;
+    }
+
+    .delete-pet-close {
+      background: none;
+      border: none;
+      font-size: 18px;
+      color: #94a3b8;
+      cursor: pointer;
+      line-height: 1;
+      transition: color 0.15s;
+
+      &:hover {
+        color: #475569;
+      }
+    }
+
+    .delete-pet-body {
+      padding: 0 24px 8px;
+
+      p {
+        margin: 0;
+        font-size: 14px;
+        color: #334155;
+        line-height: 1.55;
+      }
+    }
+
+    .delete-pet-foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+      padding: 18px 24px 22px;
+    }
+
+    .delete-pet-cancel {
+      background: #ffffff;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 9999px;
+      padding: 10px 26px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #475569;
+      cursor: pointer;
+      transition: all 0.15s;
+
+      &:hover {
+        background: #f8fafc;
+        border-color: #94a3b8;
+      }
+    }
+
+    .delete-pet-confirm {
+      background: #dc2626;
+      border: none;
+      border-radius: 9999px;
+      padding: 10px 26px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #ffffff;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(220, 38, 38, 0.28);
+      transition: all 0.15s;
+
+      &:hover:not(:disabled) {
+        background: #b91c1c;
+        transform: translateY(-1px);
+      }
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+    }
+
     .petpass-home-container {
       display: flex;
       flex-direction: column;
@@ -1406,6 +1598,7 @@ import { SearchService } from '../../services/search.service';
     }
 
     .pet-tile-card {
+      position: relative;
       flex: 0 0 168px;
       background: #ffffff;
       border: 1.5px solid #edf2f7;
@@ -1423,6 +1616,97 @@ import { SearchService } from '../../services/search.service';
         box-shadow: 0 6px 18px rgba(16, 185, 129, 0.08);
         transform: translateY(-2px);
       }
+    }
+
+    .pet-tile-menu {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 20;
+
+      .pet-tile-kebab {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        color: #64748b;
+        cursor: pointer;
+        transition: all 0.18s ease;
+
+        &:hover,
+        &.active {
+          background: #ecfdf5;
+          border-color: #a7f3d0;
+          color: #059669;
+        }
+      }
+
+      .pet-tile-dropdown {
+        position: absolute;
+        top: calc(100% + 6px);
+        right: 0;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.05);
+        padding: 5px;
+        min-width: 150px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        z-index: 30;
+        animation: moreDropAnim 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+
+        .pet-tile-action {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          background: #ffffff;
+          border: 1px solid transparent;
+          border-radius: 9px;
+          padding: 8px 12px;
+          font-size: 13px;
+          font-weight: 700;
+          color: #1e293b;
+          cursor: pointer;
+          transition: all 0.16s ease;
+
+          svg {
+            flex-shrink: 0;
+          }
+
+          span {
+            flex: 1;
+            text-align: left;
+          }
+
+          &:hover {
+            background: #f0fdf4;
+            border-color: #a7f3d0;
+            color: #047857;
+          }
+
+          &.danger {
+            color: #dc2626;
+
+            &:hover {
+              background: #fef2f2;
+              border-color: #fecaca;
+              color: #b91c1c;
+            }
+          }
+        }
+      }
+    }
+
+    @keyframes moreDropAnim {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
     }
 
     .pet-tile-avatar-wrap {
@@ -2693,6 +2977,61 @@ import { SearchService } from '../../services/search.service';
       }
 
       /* Modal Footer Actions */
+      .modal-error-alert {
+        margin-top: 14px;
+        padding: 11px 14px;
+        border-radius: 12px;
+        background: #fef2f2;
+        border: 1.5px solid #fecaca;
+        color: #b91c1c;
+        font-size: 13px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+
+      .chip-counter-pill {
+        margin-left: auto;
+        font-size: 11.5px;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 9999px;
+        background: #f1f5f9;
+        color: #64748b;
+
+        &.valid {
+          background: #dcfce7;
+          color: #15803d;
+        }
+      }
+
+      .styled-input.input-error {
+        border-color: #ef4444 !important;
+        background: #fef2f2 !important;
+      }
+
+      .styled-input.input-valid {
+        border-color: #10b981 !important;
+      }
+
+      .field-error-msg {
+        font-size: 12px;
+        font-weight: 600;
+        color: #dc2626;
+      }
+
+      .field-valid-msg {
+        font-size: 12px;
+        font-weight: 600;
+        color: #059669;
+      }
+
+      .field-hint-msg {
+        font-size: 12px;
+        color: #64748b;
+      }
+
       .add-pet-footer-actions {
         display: flex;
         align-items: center;
@@ -2763,8 +3102,9 @@ import { SearchService } from '../../services/search.service';
     }
   `]
 })
-export class PetPassHomeComponent {
+export class PetPassHomeComponent implements OnInit {
   readonly petPassService = inject(PetPassService);
+  private readonly vetService = inject(VetService);
   private readonly toast = inject(ToastService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
@@ -2772,19 +3112,27 @@ export class PetPassHomeComponent {
   readonly icons = OVERVIEW_ICONS;
   readonly activityIcons = ACTIVITY_ICONS;
   readonly genderIcons = GENDER_ICONS;
+  readonly ownerAppointments = signal<AppointmentResponse[]>([]);
+
+  ngOnInit(): void {
+    const userId = this.authService.currentUser()?.id;
+    if (userId != null) {
+      this.petPassService.loadAnimals();
+      this.vetService.getAppointmentsByOwner(userId)
+        .pipe(catchError(() => of([] as AppointmentResponse[])))
+        .subscribe(appts => this.ownerAppointments.set(appts || []));
+    }
+  }
 
   globalSearchQuery = '';
   isUserDropdownOpen = signal(false);
 
   readonly userDisplayName = computed(() => {
     const user = this.authService.currentUser();
-    if (user && user.nom?.toLowerCase().includes('refuge')) {
-      return 'Refuge Les Amis des Animaux';
-    }
     if (user && (user.prenom || user.nom)) {
       return `${user.prenom || ''} ${user.nom || ''}`.trim();
     }
-    return 'Refuge Les Amis des Animaux';
+    return this.authService.userName();
   });
 
   readonly userRole = computed(() => {
@@ -2818,6 +3166,9 @@ export class PetPassHomeComponent {
     if (this.isUserDropdownOpen()) {
       this.closeUserDropdown();
     }
+    if (this.openMenuPetId !== null) {
+      this.closePetMenu();
+    }
   }
 
   readonly firstName = computed(() => {
@@ -2826,7 +3177,7 @@ export class PetPassHomeComponent {
       return user.firstName;
     }
     const name = this.authService.userName();
-    return name ? name.split(' ')[0] : 'Mayssa';
+    return name ? name.split(' ')[0] : '';
   });
 
   readonly myPets = computed(() => {
@@ -2868,23 +3219,20 @@ export class PetPassHomeComponent {
   });
 
   readonly upcomingVisitCount = computed(() => {
-    let count = 0;
-    const today = new Date();
+    const now = new Date();
+    let count = this.ownerAppointments().filter(a => {
+      const status = (a.status || '').toUpperCase();
+      if (status !== 'CONFIRMED' && status !== 'PENDING') return false;
+      return !a.slotStartTime || new Date(a.slotStartTime) >= now;
+    }).length;
     for (const [, history] of this.petPassService.allHistories()) {
       if (history?.consultations) {
         count += history.consultations.filter((c: any) => {
-          const target = c.nextVisitDate || c.consultationDate;
+          const target = c.nextVisitDate;
           if (!target) return false;
-          return new Date(target) >= today;
+          return new Date(target) >= now;
         }).length;
       }
-    }
-    if (count === 0 && this.petPassService.currentHistory()?.consultations) {
-      count = this.petPassService.currentHistory()!.consultations.filter((c: any) => {
-        const target = c.nextVisitDate || c.consultationDate;
-        if (!target) return false;
-        return new Date(target) >= today;
-      }).length;
     }
     return count;
   });
@@ -2895,7 +3243,25 @@ export class PetPassHomeComponent {
     const animals = this.petPassService.animals();
     const animalMap = new Map(animals.map(a => [a.id, a]));
 
-    // 1. Récupère toutes les vaccinations et consultations réelles depuis PostgreSQL
+    // 1. Rendez-vous VetBooking réels depuis PostgreSQL
+    for (const appt of this.ownerAppointments()) {
+      const status = (appt.status || '').toUpperCase();
+      if ((status !== 'CONFIRMED' && status !== 'PENDING') || !appt.slotStartTime) continue;
+      const d = new Date(appt.slotStartTime);
+      if (d < new Date()) continue;
+      const petName = (appt.petId ? animalMap.get(appt.petId)?.name : null) || 'Votre animal';
+      const isDueSoon = (d.getTime() - Date.now()) <= (90 * 24 * 3600 * 1000);
+      events.push({
+        id: 20000 + appt.id,
+        date: d.toLocaleDateString('fr-FR', { month: 'short', day: 'numeric', year: 'numeric' }),
+        rawDate: d,
+        title: `Visite vétérinaire pour ${petName}`,
+        isDueSoon,
+        type: 'checkup'
+      });
+    }
+
+    // 2. Récupère toutes les vaccinations et consultations réelles depuis PostgreSQL
     for (const [animalId, history] of allHistories) {
       const pet = animalMap.get(animalId);
       const petName = pet?.name || 'Animal';
@@ -2963,15 +3329,36 @@ export class PetPassHomeComponent {
 
   getPetHealthStatus(pet: Animal): { label: string; isHealthy: boolean } {
     const history = this.petPassService.allHistories().get(pet.id);
-    if (!history || history.consultations.length === 0) {
-      return { label: '● En bonne santé', isHealthy: true };
+    const hasConsultProblem = history?.consultations?.some(c => {
+      const diag = (c.diagnosis || '').toLowerCase();
+      return diag.includes('otite') || diag.includes('malade') || diag.includes('infection') || diag.includes('urgence') || diag.includes('chronique');
+    });
+
+    if (pet.healthConditions && pet.healthConditions.trim() !== '') {
+      return { label: '● Suivi médical', isHealthy: false };
     }
-    const latest = history.consultations[0];
-    const diag = (latest.diagnosis || '').toLowerCase();
-    if (diag.includes('otite') || diag.includes('malade') || diag.includes('infection')) {
-      return { label: '● Soigné', isHealthy: true };
+    if (hasConsultProblem || (pet.currentMedications && pet.currentMedications.trim() !== '')) {
+      return { label: '● Traitement en cours', isHealthy: false };
     }
-    return { label: '● En bonne santé', isHealthy: true };
+    if (pet.allergies && pet.allergies.trim() !== '') {
+      return { label: '● Vigilance allergies', isHealthy: false };
+    }
+    const vac = (pet.vaccinationStatus || '').toUpperCase();
+    const hasVaccines = (history?.vaccinations?.length || 0) > 0;
+    if (vac === 'NOT_VACCINATED') {
+      return { label: '● Non vacciné', isHealthy: false };
+    }
+    if (vac === 'PARTIALLY') {
+      return { label: '● Vaccins partiels', isHealthy: false };
+    }
+    if (vac === 'UP_TO_DATE' || hasVaccines || (history?.consultations?.length || 0) > 0) {
+      return { label: '● Bonne santé', isHealthy: true };
+    }
+    if (pet.healthStatus && pet.healthStatus.trim() !== '') {
+      const healthy = pet.healthStatus.toLowerCase().includes('bonne');
+      return { label: `● ${pet.healthStatus}`, isHealthy: healthy };
+    }
+    return { label: '● Dossier à compléter', isHealthy: false };
   }
 
   getGenderIcon(gender: 'M' | 'F' | string | undefined | null): string {
@@ -2979,8 +3366,9 @@ export class PetPassHomeComponent {
   }
 
   getPetAvatar(pet: Animal): string {
-    if (pet.photoUrl && pet.photoUrl.trim() !== '') {
-      return pet.photoUrl;
+    const clean = (pet.photoUrl || '').split('#')[0].trim();
+    if (clean !== '') {
+      return clean;
     }
     const key = pet.name?.toLowerCase().trim();
     if (key && PET_AVATARS[key]) {
@@ -3047,6 +3435,52 @@ export class PetPassHomeComponent {
     this.viewAllPets.emit();
   }
 
+  openMenuPetId: number | null = null;
+  readonly petToDelete = signal<Animal | null>(null);
+  isDeletingPet = false;
+
+  togglePetMenu(event: MouseEvent, petId: number): void {
+    event.stopPropagation();
+    this.openMenuPetId = this.openMenuPetId === petId ? null : petId;
+  }
+
+  closePetMenu(): void {
+    this.openMenuPetId = null;
+  }
+
+  editPet(pet: Animal): void {
+    this.closePetMenu();
+    this.petPassService.selectAnimal(pet);
+    this.petPassService.pendingEdit.set(true);
+    this.viewDetails.emit();
+  }
+
+  askDeletePet(pet: Animal): void {
+    this.closePetMenu();
+    this.petToDelete.set(pet);
+  }
+
+  cancelDeletePet(): void {
+    this.petToDelete.set(null);
+  }
+
+  confirmDeletePet(): void {
+    const pet = this.petToDelete();
+    if (!pet || this.isDeletingPet) return;
+    this.isDeletingPet = true;
+    this.petPassService.deleteAnimal(pet.id).subscribe({
+      next: () => {
+        this.isDeletingPet = false;
+        this.petToDelete.set(null);
+        this.toast.show(`${pet.name} a été supprimé du carnet.`, 'success');
+      },
+      error: (err: any) => {
+        this.isDeletingPet = false;
+        this.toast.show(err?.error?.message || 'Erreur lors de la suppression de l’animal.', 'error');
+      }
+    });
+  }
+
   selectPet(pet: Animal): void {
     this.petPassService.selectAnimal(pet);
     this.toast.show(`Passeport numérique ouvert pour ${pet.name}`, 'info');
@@ -3064,6 +3498,9 @@ export class PetPassHomeComponent {
 
   showAddPetModal = false;
   currentModalStep = 1;
+  isCreatingPet = false;
+  formErrorMessage = '';
+  microchipTouched = false;
   newPetPhotoPreview: string = '';
 
   newPet: {
@@ -3090,6 +3527,7 @@ export class PetPassHomeComponent {
 
   newPetMedical: {
     vaccinationStatus: 'UP_TO_DATE' | 'PARTIALLY' | 'NOT_VACCINATED';
+    declaredVaccines: string;
     medicalRecordsFileName: string;
     healthConditions: string;
     currentMedications: string;
@@ -3097,6 +3535,7 @@ export class PetPassHomeComponent {
     additionalNotes: string;
   } = {
     vaccinationStatus: 'UP_TO_DATE',
+    declaredVaccines: '',
     medicalRecordsFileName: '',
     healthConditions: '',
     currentMedications: '',
@@ -3106,6 +3545,9 @@ export class PetPassHomeComponent {
 
   openAddPet(): void {
     this.currentModalStep = 1;
+    this.formErrorMessage = '';
+    this.microchipTouched = false;
+    this.isCreatingPet = false;
     this.newPet = {
       name: '',
       species: '',
@@ -3120,6 +3562,7 @@ export class PetPassHomeComponent {
     this.newPetPhotoPreview = '';
     this.newPetMedical = {
       vaccinationStatus: 'UP_TO_DATE',
+      declaredVaccines: '',
       medicalRecordsFileName: '',
       healthConditions: '',
       currentMedications: '',
@@ -3129,20 +3572,70 @@ export class PetPassHomeComponent {
     this.showAddPetModal = true;
   }
 
+  get microchipError(): string {
+    const chip = (this.newPet.microchipNumber || '').trim();
+    if (!chip) {
+      return 'Veuillez saisir le numéro de puce (15 chiffres).';
+    }
+    if (/\D/.test(chip)) {
+      return 'Le numéro de puce doit contenir uniquement des chiffres.';
+    }
+    if (chip.length !== 15) {
+      return 'Le numéro de puce doit contenir exactement 15 chiffres.';
+    }
+    return '';
+  }
+
+  isMicrochipValid(): boolean {
+    return !this.microchipError;
+  }
+
+  onMicrochipInput(): void {
+    this.microchipTouched = true;
+    this.formErrorMessage = '';
+  }
+
   goToStep(step: number): void {
-    if (step > 1 && !this.newPet.name.trim()) {
-      this.toast.show('Veuillez saisir le nom de votre animal', 'error');
+    if (step > 1 && !this.validateStep1()) {
       return;
     }
+    this.formErrorMessage = '';
     this.currentModalStep = step;
   }
 
   nextStepFrom1(): void {
-    if (!this.newPet.name.trim()) {
-      this.toast.show('Veuillez saisir le nom de votre animal', 'error');
+    if (!this.validateStep1()) {
       return;
     }
+    this.formErrorMessage = '';
     this.currentModalStep = 2;
+  }
+
+  private validateStep1(): boolean {
+    this.microchipTouched = true;
+    const fail = (msg: string): false => {
+      this.formErrorMessage = msg;
+      return false;
+    };
+
+    if (!this.newPet.name.trim()) {
+      return fail('Veuillez saisir le nom de votre animal.');
+    }
+    if (!this.newPet.species) {
+      return fail('Veuillez sélectionner l\'espèce de votre animal.');
+    }
+    if (this.newPet.weightKg != null && this.newPet.weightKg <= 0) {
+      return fail('Le poids de l\'animal doit être supérieur à 0 kg.');
+    }
+    if (this.newPet.birthDate && new Date(this.newPet.birthDate) > new Date()) {
+      return fail('La date de naissance ne peut pas être dans le futur.');
+    }
+    if (this.microchipError) {
+      this.formErrorMessage = '';
+      return false;
+    }
+    this.formErrorMessage = '';
+    return true;
   }
 
   onMedicalRecordSelected(event: Event): void {
@@ -3212,39 +3705,54 @@ export class PetPassHomeComponent {
   }
 
   submitCreatePet(): void {
-    if (!this.newPet.name.trim()) {
-      this.toast.show('Veuillez saisir le nom de votre animal', 'error');
+    if (this.isCreatingPet) return;
+    if (!this.validateStep1()) {
+      this.currentModalStep = 1;
       return;
     }
-    let chip = this.newPet.microchipNumber?.trim() || '';
-    if (!chip || chip.length !== 15 || !/^\d{15}$/.test(chip)) {
-      chip = `${Math.floor(100000000000000 + Math.random() * 900000000000000)}`;
-      this.newPet.microchipNumber = chip;
-    }
+    const chip = this.newPet.microchipNumber.trim();
+    this.isCreatingPet = true;
 
     this.petPassService.createAnimal({
       name: this.newPet.name,
-      species: (this.newPet.species as any) || 'CHIEN',
+      species: (this.newPet.species as any) || '',
       breed: this.newPet.breed || undefined,
-      birthDate: this.newPet.birthDate || new Date().toISOString().slice(0, 10),
-      microchipNumber: this.newPet.microchipNumber,
-      gender: (this.newPet.gender as any) || 'M',
-      weightKg: this.newPet.weightKg || 10,
+      birthDate: this.newPet.birthDate || '',
+      microchipNumber: chip,
+      gender: (this.newPet.gender as any) || '',
+      weightKg: this.newPet.weightKg ?? undefined,
       photoUrl: this.newPet.photoUrl || undefined,
       vaccinationStatus: this.newPetMedical.vaccinationStatus,
+      declaredVaccines: this.newPetMedical.declaredVaccines,
       currentMedications: this.newPetMedical.currentMedications,
       healthConditions: this.newPetMedical.healthConditions,
       allergies: this.newPetMedical.allergies,
       additionalNotes: this.newPetMedical.additionalNotes
     }).subscribe({
       next: (created) => {
-        this.toast.show(`Animal « ${created.name} » créé avec succès !`, 'success');
+        this.isCreatingPet = false;
+        this.formErrorMessage = '';
+        const status = (created.microchipStatus || 'PENDING').toUpperCase();
+        if (status === 'VERIFIED') {
+          this.toast.show(`Animal « ${created.name} » ajouté et puce vérifiée.`, 'success');
+        } else if (status === 'NOT_FOUND') {
+          this.toast.show(`Animal « ${created.name} » ajouté (puce non reconnue dans le registre).`, 'warning');
+        } else if (status === 'INCONSISTENT') {
+          this.toast.show(`Animal « ${created.name} » ajouté (informations de puce différentes du registre).`, 'warning');
+        } else if (status === 'UNDETERMINED') {
+          this.toast.show(`Animal « ${created.name} » ajouté (puce en cours de vérification).`, 'warning');
+        } else {
+          this.toast.show(`Animal « ${created.name} » ajouté (vérification de la puce en attente).`, 'info');
+        }
         this.showAddPetModal = false;
         this.currentModalStep = 1;
         this.viewDetails.emit();
       },
-      error: () => {
-        this.toast.show('Erreur lors de la création de l\'animal. Veuillez réessayer.', 'error');
+      error: (err) => {
+        this.isCreatingPet = false;
+        this.formErrorMessage = err?.status === 409
+          ? (err?.error?.message || 'Ce numéro de puce est déjà utilisé par un autre animal.')
+          : (err?.error?.message || 'Impossible d\'enregistrer l\'animal. Veuillez vérifier les informations saisies.');
       }
     });
   }

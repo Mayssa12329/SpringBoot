@@ -7,6 +7,7 @@ import com.medivet.petpass.dto.response.VaccinationResponse;
 import com.medivet.petpass.service.AnimalService;
 import com.medivet.petpass.service.MedicalRecordService;
 import com.medivet.petpass.service.VaccinationService;
+import com.medivet.petpass.service.VetAuthorizationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -36,6 +37,9 @@ public class AnimalController {
     @Autowired
     private VaccinationService vaccinationService;
 
+    @Autowired
+    private VetAuthorizationService vetAuthorizationService;
+
     @GetMapping
     @Operation(summary = "Lister tous les animaux (Usage administratif)")
     public ResponseEntity<List<AnimalResponse>> getAllAnimals() {
@@ -43,18 +47,20 @@ public class AnimalController {
     }
 
     @GetMapping("/my-pets")
-    @Operation(summary = "Lister les animaux d'un propriétaire donné (US07)")
+    @Operation(summary = "Lister les animaux du propriétaire connecté (US07)")
     public ResponseEntity<List<AnimalResponse>> getMyPets(
             @RequestParam(required = false) Long ownerId,
-            @RequestHeader(value = "X-User-Id", required = false) Long headerOwnerId) {
-        Long targetOwnerId = ownerId != null ? ownerId : headerOwnerId;
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        // Règle P01 : un propriétaire ne voit que ses propres animaux. Les rôles
+        // professionnels (VETERINAIRE / ADMINISTRATEUR / PHARMACIE) peuvent cibler un ownerId.
+        Long targetOwnerId = isOwnerSelfExempt(callerRole)
+                ? (ownerId != null ? ownerId : callerUserId)
+                : callerUserId;
         if (targetOwnerId != null) {
-            List<AnimalResponse> ownerPets = animalService.getAnimalsByOwner(targetOwnerId);
-            if (!ownerPets.isEmpty()) {
-                return ResponseEntity.ok(ownerPets);
-            }
+            return ResponseEntity.ok(animalService.getAnimalsByOwner(targetOwnerId));
         }
-        return ResponseEntity.ok(animalService.getAllAnimals());
+        return ResponseEntity.ok(java.util.Collections.emptyList());
     }
 
     @GetMapping("/owner/{ownerId}")
@@ -70,16 +76,24 @@ public class AnimalController {
     }
 
     @PostMapping
-    @Operation(summary = "Créer un nouveau profil animal (US07)")
+    @Operation(summary = "Créer un nouveau profil animal (US07 / P02)")
     public ResponseEntity<AnimalResponse> createAnimal(
-            @RequestHeader(value = "X-User-Id", required = false) Long headerOwnerId,
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole,
             @RequestBody AnimalRequest request) {
-        if (request.getOwnerId() == null && headerOwnerId != null) {
-            request.setOwnerId(headerOwnerId);
+        // Règle P02 : un propriétaire ne peut créer un animal que pour son propre compte (403 sinon).
+        // Les rôles professionnels (VETERINAIRE / ADMINISTRATEUR / PHARMACIE) peuvent cibler un propriétaire.
+        if (request.getOwnerId() == null) {
+            request.setOwnerId(callerUserId);
+        } else if (!isOwnerSelfExempt(callerRole)
+                && (callerUserId == null || !request.getOwnerId().equals(callerUserId))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         if (request.getOwnerId() == null) {
-            request.setOwnerId(7L);
+            return ResponseEntity.badRequest().build();
         }
+        // Numéro de puce invalide : validation refusée (400).
+        validerPuce(request.getMicrochipId());
         AnimalResponse created = animalService.createAnimal(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
@@ -127,8 +141,20 @@ public class AnimalController {
     @Operation(summary = "Consulter l'historique médical complet d'un animal (Consultations et Vaccins)")
     public ResponseEntity<Map<String, Object>> getMedicalHistory(
             @PathVariable Long id,
-            @RequestParam(required = false, defaultValue = "false") boolean isVet) {
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole,
+            @RequestAttribute(value = "callerEmail", required = false) String callerEmail) {
         AnimalResponse animal = animalService.getAnimal(id);
+        // Règle P01 : un vétérinaire doit disposer d'une autorisation d'accès active ;
+        // un propriétaire ne peut consulter que le dossier d'un animal qui lui appartient ;
+        // les rôles ADMINISTRATEUR / PHARMACIE sont exemptés.
+        if (isVetRole(callerRole)) {
+            vetAuthorizationService.enforceVetAccessIfVet(id, callerRole, callerUserId, callerEmail, false);
+        } else if (!isOwnerSelfExempt(callerRole)) {
+            if (callerUserId == null || !callerUserId.equals(animal.getOwnerId())) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+        }
         List<MedicalRecordResponse> consultations = medicalRecordService.getMedicalRecordsByAnimal(id);
         List<VaccinationResponse> vaccinations = vaccinationService.getVaccinationsByAnimal(id);
         return ResponseEntity.ok(Map.of(
@@ -155,5 +181,31 @@ public class AnimalController {
             "status", eligible ? "ELIGIBLE" : "NOT_ELIGIBLE",
             "reasons", reasons
         ));
+    }
+
+    /** Vrai si le rôle est un vétérinaire (règle d'autorisation dédiée). */
+    private static boolean isVetRole(String role) {
+        return role != null && "VETERINAIRE".equalsIgnoreCase(role.trim());
+    }
+
+    /** Vrai si le rôle est exempté de la contrainte « propriétaire = soi-même ». */
+    private static boolean isOwnerSelfExempt(String role) {
+        if (role == null) {
+            return false;
+        }
+        String normalized = role.trim().toUpperCase();
+        return "VETERINAIRE".equals(normalized)
+                || "ADMINISTRATEUR".equals(normalized)
+                || "PHARMACIE".equals(normalized);
+    }
+
+    /** Règle P02 : le numéro de puce, s'il est fourni, doit comporter exactement 15 chiffres. */
+    private static void validerPuce(String microchipId) {
+        if (microchipId == null || microchipId.isBlank()) {
+            return;
+        }
+        if (!microchipId.trim().matches("\\d{15}")) {
+            throw new IllegalArgumentException("Le numéro de puce doit contenir exactement 15 chiffres.");
+        }
     }
 }

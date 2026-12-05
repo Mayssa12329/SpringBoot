@@ -50,6 +50,12 @@ public class AnimalRequest {
     @Size(max = 50, message = "L'état de santé ne peut pas dépasser 50 caractères")
     private String healthStatus;
 
+    private String healthConditions;
+    private String allergies;
+    private String currentMedications;
+    private String additionalNotes;
+    private String declaredVaccines;
+
     // ── Getters & Setters ───────────────────────────────────────────────────
 
     public Long getOwnerId() {
@@ -154,5 +160,45 @@ public class AnimalRequest {
 
     public void setHealthStatus(String healthStatus) {
         this.healthStatus = healthStatus;
+    }
+
+    public String getHealthConditions() {
+        return healthConditions;
+    }
+
+    public void setHealthConditions(String healthConditions) {
+        this.healthConditions = healthConditions;
+    }
+
+    public String getAllergies() {
+        return allergies;
+    }
+
+    public void setAllergies(String allergies) {
+        this.allergies = allergies;
+    }
+
+    public String getCurrentMedications() {
+        return currentMedications;
+    }
+
+    public void setCurrentMedications(String currentMedications) {
+        this.currentMedications = currentMedications;
+    }
+
+    public String getAdditionalNotes() {
+        return additionalNotes;
+    }
+
+    public void setAdditionalNotes(String additionalNotes) {
+        this.additionalNotes = additionalNotes;
+    }
+
+    public String getDeclaredVaccines() {
+        return declaredVaccines;
+    }
+
+    public void setDeclaredVaccines(String declaredVaccines) {
+        this.declaredVaccines = declaredVaccines;
     }
 }

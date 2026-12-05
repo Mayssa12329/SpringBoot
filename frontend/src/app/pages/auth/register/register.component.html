@@ -19,10 +19,12 @@
         <span>Bienvenue sur <span class="brand-highlight">MediVet Connect !</span></span>
       </h2>
       <p class="subtitle">
-        @if (!isVet) {
-          Créez votre compte particulier (Propriétaire d'animaux)
-        } @else {
+        @if (selectedRole === 'VETERINAIRE') {
           Espace Praticien : Déposez votre candidature Vétérinaire
+        } @else if (selectedRole === 'PHARMACIE') {
+          Créez votre compte Pharmacie vétérinaire
+        } @else {
+          Créez votre compte particulier (Propriétaire d'animaux)
         }
       </p>
     </div>
@@ -57,6 +59,8 @@
             <span class="field-icon">
               @if (selectedRole === 'VETERINAIRE') {
                 <lucide-icon name="stethoscope" [size]="16" [strokeWidth]="2"></lucide-icon>
+              } @else if (selectedRole === 'PHARMACIE') {
+                <lucide-icon name="shield-check" [size]="16" [strokeWidth]="2"></lucide-icon>
               } @else {
                 <lucide-icon name="paw-print" [size]="16" [strokeWidth]="2"></lucide-icon>
               }
@@ -64,23 +68,24 @@
             <select [(ngModel)]="selectedRole" (change)="onRoleChange()" name="selectedRole" class="role-select">
               <option value="PARTICULIER">Particulier (Propriétaire d'animaux)</option>
               <option value="VETERINAIRE">Vétérinaire (Professionnel de santé)</option>
+              <option value="PHARMACIE">Pharmacie (Pharmacien vétérinaire)</option>
             </select>
           </div>
         </div>
 
         <div class="field-group">
-          <label>{{ selectedRole === 'VETERINAIRE' ? 'Email professionnel' : 'Email' }}</label>
+          <label>{{ selectedRole === 'PARTICULIER' ? 'Email' : 'Email professionnel' }}</label>
           <div class="input-wrapper">
             <span class="field-icon">
               <lucide-icon name="mail" [size]="16" [strokeWidth]="2"></lucide-icon>
             </span>
-            <input type="email" [(ngModel)]="regEmail" name="regEmail" [placeholder]="selectedRole === 'VETERINAIRE' ? 'dr.martin@clinique.fr' : 'jean@mail.com'" required>
+            <input type="email" [(ngModel)]="regEmail" name="regEmail" [placeholder]="selectedRole === 'VETERINAIRE' ? 'dr.martin@clinique.fr' : (selectedRole === 'PHARMACIE' ? 'contact@pharmacie-vet.fr' : 'jean@mail.com')" required>
           </div>
         </div>
 
         <div class="two-cols">
           <div class="field-group">
-            <label>{{ selectedRole === 'VETERINAIRE' ? 'Téléphone Pro' : 'Téléphone' }}</label>
+            <label>{{ selectedRole === 'PARTICULIER' ? 'Téléphone' : 'Téléphone Pro' }}</label>
             <div class="input-wrapper">
               <span class="field-icon">
                 <lucide-icon name="phone" [size]="16" [strokeWidth]="2"></lucide-icon>
@@ -99,9 +104,9 @@
           </div>
         </div>
 
-        @if (selectedRole === 'PARTICULIER') {
+        @if (selectedRole !== 'PARTICULIER') {
           <div class="field-group">
-            <label>Adresse (facultatif)</label>
+            <label>Adresse professionnelle (facultatif)</label>
             <div class="input-wrapper">
               <span class="field-icon">
                 <lucide-icon name="map-pin" [size]="16" [strokeWidth]="2"></lucide-icon>
@@ -111,12 +116,11 @@
           </div>
         }
 
-        <!-- SECTION DIPLÔME : AJOUTÉE SI RÔLE VÉTÉRINAIRE -->
-        @if (selectedRole === 'VETERINAIRE') {
+        @if (selectedRole !== 'PARTICULIER') {
           <div class="field-group">
-            <label>Diplôme Vétérinaire ou Justificatif Ordre</label>
+            <label>{{ selectedRole === 'VETERINAIRE' ? 'Diplôme vétérinaire ou justificatif ordinal' : 'Justificatif professionnel de la pharmacie' }}</label>
             <div class="upload-drop-area" [class.has-file]="selectedDiplomeFile">
-              <input type="file" id="diplomeFileInput" accept="image/*,.pdf" (change)="onFileSelected($event)">
+              <input type="file" id="diplomeFileInput" accept="image/png,image/jpeg,application/pdf,.pdf" (change)="onFileSelected($event)">
               <label for="diplomeFileInput" class="upload-label">
                 @if (selectedDiplomeFile) {
                   <span class="upload-status-icon success">
@@ -127,8 +131,8 @@
                   <span class="upload-status-icon">
                     <lucide-icon name="file-text" [size]="20" [strokeWidth]="2"></lucide-icon>
                   </span>
-                  <strong>Insérer une image de votre diplôme</strong>
-                  <small>JPG, PNG, PDF</small>
+                  <strong>Joindre votre justificatif professionnel</strong>
+                  <small>JPG, PNG ou PDF, 10 Mo maximum</small>
                 }
               </label>
             </div>
@@ -137,22 +141,30 @@
 
         <button type="submit" class="btn-main-submit" [disabled]="isLoading">
           @if (isLoading) {
-            <span>{{ selectedRole === 'VETERINAIRE' ? 'Envoi de la candidature...' : 'Création du compte...' }}</span>
+            <span>{{ selectedRole === 'PARTICULIER' ? 'Création du compte...' : 'Envoi de la candidature...' }}</span>
           } @else {
-            <span>{{ selectedRole === 'VETERINAIRE' ? 'Déposer ma candidature Vétérinaire' : 'Créer mon compte Particulier' }}</span>
+            <span>
+              @if (selectedRole === 'VETERINAIRE') {
+                Déposer ma candidature Vétérinaire
+              } @else if (selectedRole === 'PHARMACIE') {
+                Déposer ma candidature Pharmacie
+              } @else {
+                Créer mon compte Particulier
+              }
+            </span>
             <lucide-icon name="arrow-right" [size]="18" [strokeWidth]="2"></lucide-icon>
           }
         </button>
       </form>
     }
 
-    <!-- MESSAGE CRÉATIF DE SUCCÈS CANDIDATURE VÉTÉRINAIRE -->
+    <!-- Confirmation de candidature professionnelle en attente de validation -->
     @if (proRegistrationSuccess) {
       <div class="pro-success-view">
         <div class="pro-success-badge-card">
           <div class="pro-pulse-icon">
             <div class="icon-circle-bg">
-              <lucide-icon name="stethoscope" [size]="34" [strokeWidth]="2"></lucide-icon>
+              <lucide-icon [name]="selectedRole === 'VETERINAIRE' ? 'stethoscope' : 'shield-check'" [size]="34" [strokeWidth]="2"></lucide-icon>
             </div>
             <span class="pulse-check">
               <lucide-icon name="circle-check" [size]="18" [strokeWidth]="2.5"></lucide-icon>
@@ -163,16 +175,16 @@
           
           <div class="pro-practitioner-chip">
             <lucide-icon name="user-round" [size]="14" [strokeWidth]="2"></lucide-icon>
-            <span>Dr. {{ proNom }} {{ proPrenom }}</span>
+            <span>{{ proRoleLabel }} · {{ proPrenom }} {{ proNom }}</span>
           </div>
 
           <div class="pro-status-box">
             <div class="status-box-header">
               <lucide-icon name="clock" [size]="16" [strokeWidth]="2" class="status-clock-icon"></lucide-icon>
-              <span>Validation de votre diplôme en cours</span>
+              <span>Validation par un administrateur requise</span>
             </div>
             <p class="status-box-text">
-              Votre compte praticien a bien été créé ! Votre diplôme est en cours de validation par notre équipe sous <strong>24h à 48h</strong>.
+              Votre demande {{ proRoleLabel.toLowerCase() }} a bien été enregistrée. Votre compte reste <strong>en attente de validation administrative</strong> et ne possède pas encore les permissions professionnelles.
             </p>
           </div>
 

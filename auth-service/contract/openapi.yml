@@ -52,11 +52,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
-  /api/auth/inscription-pro:
+  /api/v1/auth/inscription-pro:
     post:
       tags:
         - Authentification & Sécurité
-      summary: Inscription professionnelle Vétérinaire avec justificatif (US01)
+      summary: Inscription professionnelle vétérinaire ou pharmacie (A03)
       operationId: registerPro
       requestBody:
         required: true
@@ -70,7 +70,8 @@ paths:
                 - email
                 - motDePasse
                 - telephone
-                - diplome
+                - roleDemande
+                - justificatif
               properties:
                 nom:
                   type: string
@@ -89,13 +90,22 @@ paths:
                 telephone:
                   type: string
                   example: "+33612345678"
-                diplome:
+                adresse:
+                  type: string
+                  example: "10 rue des Lilas, Lyon"
+                roleDemande:
+                  type: string
+                  enum:
+                    - VETERINAIRE
+                    - PHARMACIE
+                  example: VETERINAIRE
+                justificatif:
                   type: string
                   format: binary
-                  description: Justificatif ou diplôme officiel (PDF, PNG, JPG)
+                  description: Justificatif professionnel (PDF, PNG, JPG, JPEG), 10 Mo maximum
       responses:
         '201':
-          description: Compte professionnel créé en attente de validation admin
+          description: Compte créé avec le rôle effectif UTILISATEUR et une demande en attente de validation administrative
         '400':
           description: Fichier manquant ou formulaire invalide
         '409':

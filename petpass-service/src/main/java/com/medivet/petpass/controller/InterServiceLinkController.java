@@ -13,6 +13,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Map;
 
 @RestController
@@ -34,6 +36,10 @@ public class InterServiceLinkController {
         VetAuthorizationRequest req = new VetAuthorizationRequest();
         req.setVeterinarianId(Long.valueOf(body.get("veterinarianId").toString()));
         if (body.get("veterinarianName") != null) req.setVeterinarianName(body.get("veterinarianName").toString());
+        if (body.get("veterinarianEmail") != null) req.setVeterinarianEmail(body.get("veterinarianEmail").toString());
+        req.setAccessScope(body.get("accessScope") != null ? body.get("accessScope").toString() : "FULL_ACCESS");
+        req.setGrantedDate(body.get("grantedDate") != null ? LocalDate.parse(body.get("grantedDate").toString()) : LocalDate.now());
+        req.setExpiryDate(body.get("expiryDate") != null ? LocalDate.parse(body.get("expiryDate").toString()) : LocalDate.now().plusMonths(1));
         if (body.get("status") != null) req.setStatus(body.get("status").toString());
         return ResponseEntity.status(HttpStatus.CREATED).body(vetAuthorizationService.grantAccess(aId, req));
     }
@@ -43,6 +49,13 @@ public class InterServiceLinkController {
     public ResponseEntity<MedicalRecordResponse> createDirectMedicalRecord(@RequestBody Map<String, Object> body) {
         Long aId = Long.valueOf(body.get("animalId").toString());
         MedicalRecordRequest req = new MedicalRecordRequest();
+        if (body.get("consultationDate") != null) {
+            try {
+                req.setConsultationDate(LocalDateTime.parse(body.get("consultationDate").toString()));
+            } catch (Exception ignored) {
+                req.setConsultationDate(LocalDateTime.now());
+            }
+        }
         if (body.get("diagnosis") != null) req.setDiagnosis(body.get("diagnosis").toString());
         if (body.get("treatment") != null) req.setTreatment(body.get("treatment").toString());
         if (body.get("veterinarianName") != null) req.setVeterinarianName(body.get("veterinarianName").toString());

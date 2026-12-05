@@ -1,8 +1,8 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 
@@ -12,12 +12,20 @@ interface ReservationItem {
   produitNom: string;
   produitCategorie: string;
   produitUnite: string;
+  prixUnitaire?: number | null;
   pharmacieId: number;
   pharmacieNom: string;
   quantite: number;
   patientId: string;
+  animalId?: string | null;
   statut: string;
   expirationAt: string;
+}
+
+interface AnimalOption {
+  id: number;
+  name: string;
+  photoUrl?: string | null;
 }
 
 interface CatalogueItem {
@@ -41,6 +49,8 @@ interface TempMedRow {
   pharmacieNom: string;
   nom: string;
   subtitle: string;
+  animalName: string;
+  animalPhotoUrl: string;
   quantite: number;
   unitPrice: number;
   prixDt: string;
@@ -106,23 +116,28 @@ interface TempMedRow {
           <!-- Left: Featured Reservation Summary -->
           <div class="summary-left">
             <div class="pet-avatar-box">
-              <img
-                src="assets/images/luna-pet-avatar.png"
-                alt="Animal"
-                class="pet-avatar-img"
-                (error)="onPetErr($event)"
-              />
+              @if (featuredRow()?.animalPhotoUrl) {
+                <img
+                  [src]="featuredRow()!.animalPhotoUrl"
+                  [alt]="featuredRow()!.animalName"
+                  class="pet-avatar-img"
+                  (error)="onPetErr($event)"
+                />
+              }
             </div>
             <div class="summary-meta">
-              <h2 class="summary-title">{{ featuredRow()?.nom || 'Amoxicilline 250mg' }}</h2>
+              <h2 class="summary-title">{{ featuredRow()?.animalName }}</h2>
+              @if (featuredRow()?.nom) {
+                <div class="summary-medication">{{ featuredRow()!.nom }}</div>
+              }
               <div class="summary-pharma">
                 <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" width="15" height="15">
                   <line x1="8.5" y1="15.5" x2="15.5" y2="8.5"></line>
                   <path d="M10.5 4.5l-6 6a5 5 0 0 0 7.07 7.07l6-6a5 5 0 0 0-7.07-7.07z"></path>
                 </svg>
-                <span>{{ featuredRow()?.pharmacieNom || 'Pharmacie El Amel' }}</span>
+                <span>{{ featuredRow()?.pharmacieNom }}</span>
               </div>
-              <div class="summary-price">{{ totalPriceDt() }} DT</div>
+              <div class="summary-price">{{ totalPriceDt() }}</div>
             </div>
           </div>
 
@@ -203,24 +218,38 @@ interface TempMedRow {
                   </select>
                 </div>
 
-                <!-- Actions -->
+                <!-- Statut + Actions -->
                 <div class="row-actions">
-                  <button
-                    type="button"
-                    class="btn-row-confirm"
-                    [disabled]="row.busy || row.statut === 'CONFIRMEE'"
-                    (click)="confirmRow(row)"
-                  >
-                    ✓ {{ row.statut === 'CONFIRMEE' ? 'Confirmée' : 'Confirmer' }}
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-row-cancel"
-                    [disabled]="row.busy || row.statut === 'ANNULEE'"
-                    (click)="cancelRow(row)"
-                  >
-                    ✕ {{ row.statut === 'ANNULEE' ? 'Annulée' : 'Annuler' }}
-                  </button>
+                  <span class="status-badge" [class]="badgeClass(row.statut)">
+                    {{ statutLabel(row.statut) }}
+                  </span>
+                  @if (row.statut === 'EN_ATTENTE') {
+                    <button
+                      type="button"
+                      class="btn-row-confirm"
+                      [disabled]="row.busy"
+                      (click)="confirmRow(row)"
+                    >
+                      ✓ Confirmer
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-row-cancel"
+                      [disabled]="row.busy"
+                      (click)="cancelRow(row)"
+                    >
+                      ✕ Annuler
+                    </button>
+                  } @else if (row.statut === 'CONFIRMEE') {
+                    <button
+                      type="button"
+                      class="btn-row-cancel"
+                      [disabled]="row.busy"
+                      (click)="cancelRow(row)"
+                    >
+                      ✕ Annuler
+                    </button>
+                  }
                 </div>
               </div>
             }
@@ -422,6 +451,12 @@ interface TempMedRow {
       margin: 0;
     }
 
+    .summary-medication {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #64748b;
+    }
+
     .summary-pharma {
       display: inline-flex;
       align-items: center;
@@ -588,6 +623,23 @@ interface TempMedRow {
       flex-shrink: 0;
     }
 
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 14px;
+      border-radius: 9999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      white-space: nowrap;
+      background: #f1f5f9;
+      color: #475569;
+      &.badge-pending { background: #fef3c7; color: #b45309; }
+      &.badge-confirmed { background: #dcfce7; color: #15803d; }
+      &.badge-refused { background: #fee2e2; color: #b91c1c; }
+      &.badge-expired { background: #e2e8f0; color: #475569; }
+      &.badge-cancelled { background: #f1f5f9; color: #64748b; }
+    }
+
     .btn-row-confirm {
       padding: 8px 18px;
       border-radius: 9999px;
@@ -706,7 +758,7 @@ interface TempMedRow {
     }
   `]
 })
-export class VetPharmaTempReservationComponent implements OnInit {
+export class VetPharmaTempReservationComponent implements OnInit, OnDestroy {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
@@ -718,69 +770,68 @@ export class VetPharmaTempReservationComponent implements OnInit {
   toastMsg = signal('');
   toastError = signal(false);
 
+  /** Rafraîchissement automatique du suivi (les statuts changent côté pharmacie). */
+  private refreshTimer?: ReturnType<typeof setInterval>;
+
   readonly featuredRow = computed(() => this.rows()[0] || null);
 
   readonly totalPriceDt = computed(() => {
-    const sum = this.rows()
-      .filter(r => r.statut !== 'ANNULEE')
-      .reduce((acc, r) => acc + r.unitPrice * r.quantite, 0);
-    return sum.toFixed(3);
+    const priced = this.rows().filter(r =>
+      r.statut !== 'ANNULEE' && r.statut !== 'REFUSEE' && r.statut !== 'EXPIREE' && r.unitPrice > 0);
+    if (priced.length === 0) return '';
+    const sum = priced.reduce((acc, r) => acc + r.unitPrice * r.quantite, 0);
+    return `${sum.toFixed(3)} DT`;
   });
 
   ngOnInit(): void {
     this.loadData();
+    this.refreshTimer = setInterval(() => this.loadData(true), 30_000);
   }
 
-  loadData(): void {
-    this.loading.set(true);
-    forkJoin({
-      reservations: this.http.get<ReservationItem[]>('/api/v1/produits/reservations').pipe(catchError(() => of([]))),
-      catalogue: this.http.get<CatalogueItem[]>('/api/v1/produits/catalogue').pipe(catchError(() => of([])))
-    }).subscribe(({ reservations, catalogue }) => {
-      const pending = reservations.filter(r => r.statut === 'EN_ATTENTE');
+  ngOnDestroy(): void {
+    if (this.refreshTimer) clearInterval(this.refreshTimer);
+  }
 
-      if (pending.length > 0) {
-        const mapped: TempMedRow[] = pending.map(r => {
-          const price = this.computePrice(r.produitCategorie, r.produitNom);
-          return {
-            key: `res-${r.reservationId}`,
-            reservationId: r.reservationId,
-            produitId: r.produitId,
-            pharmacieId: r.pharmacieId,
-            pharmacieNom: r.pharmacieNom,
-            nom: r.produitNom,
-            subtitle: `${r.produitCategorie} • ${r.produitUnite}`,
-            quantite: r.quantite,
-            unitPrice: price,
-            prixDt: price.toFixed(3),
-            statut: r.statut,
-            imageUrl: this.resolveImage(r.produitNom, r.produitCategorie),
-            busy: false
-          };
-        });
-        this.rows.set(mapped);
-      } else {
-        // Fallback: load available products from PostgreSQL catalogue so user can reserve & confirm directly
-        const mapped: TempMedRow[] = catalogue.slice(0, 5).map(c => {
-          const price = this.computePrice(c.categorie, c.nom);
-          return {
-            key: `cat-${c.stockId}-${c.produitId}`,
-            reservationId: null,
-            produitId: c.produitId,
-            pharmacieId: c.pharmacieId,
-            pharmacieNom: c.pharmacieNom,
-            nom: c.nom,
-            subtitle: `${c.categorie} • ${c.unite}`,
-            quantite: 1,
-            unitPrice: price,
-            prixDt: price.toFixed(3),
-            statut: 'EN_ATTENTE',
-            imageUrl: this.resolveImage(c.nom, c.categorie),
-            busy: false
-          };
-        });
-        this.rows.set(mapped);
-      }
+  loadData(silent = false): void {
+    if (!silent) this.loading.set(true);
+    const user = this.auth.currentUser();
+    const token = this.auth.token();
+    const headers = token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+    const patientFilter = [user?.id != null ? String(user.id) : '', user?.email || '']
+      .filter(Boolean)
+      .join(',');
+    const reservationsUrl = patientFilter
+      ? `/api/v1/produits/reservations?patientId=${encodeURIComponent(patientFilter)}`
+      : '/api/v1/produits/reservations';
+
+    forkJoin({
+      reservations: patientFilter
+        ? this.http.get<ReservationItem[]>(reservationsUrl, { headers }).pipe(catchError(() => of([])))
+        : of([]),
+      animals: this.http.get<AnimalOption[]>('/api/v1/animals/my-pets', { headers }).pipe(catchError(() => of([])))
+    }).subscribe(({ reservations, animals }) => {
+      const previous = new Map(this.rows().map(r => [r.key, r.busy]));
+      const animalById = new Map<number, AnimalOption>(
+        animals.map(animal => [animal.id, animal] as const)
+      );
+      const mapped: TempMedRow[] = reservations.map(r => ({
+        key: `res-${r.reservationId}`,
+        reservationId: r.reservationId,
+        produitId: r.produitId,
+        pharmacieId: r.pharmacieId,
+        pharmacieNom: r.pharmacieNom,
+        nom: r.produitNom,
+        subtitle: `${r.produitCategorie} • ${r.produitUnite}`,
+        animalName: animalById.get(Number(r.animalId))?.name || '',
+        animalPhotoUrl: animalById.get(Number(r.animalId))?.photoUrl || '',
+        quantite: r.quantite,
+        unitPrice: Number(r.prixUnitaire || 0),
+        prixDt: r.prixUnitaire == null ? '' : `${Number(r.prixUnitaire).toFixed(2)} DT`,
+        statut: r.statut,
+        imageUrl: this.resolveImage(r.produitNom, r.produitCategorie),
+        busy: previous.get(`res-${r.reservationId}`) ?? false
+      }));
+      this.rows.set(mapped);
       this.loading.set(false);
     });
   }
@@ -800,10 +851,17 @@ export class VetPharmaTempReservationComponent implements OnInit {
             row.statut = 'CONFIRMEE';
             this.rows.set([...this.rows()]);
             this.toast(`Réservation #${row.reservationId} (${row.nom}) confirmée !`, false);
+            this.loadData(true);
           }
         });
     } else {
-      const patientId = this.auth.userEmail() || 'guest';
+      const user = this.auth.currentUser();
+      const patientId = user?.id != null ? String(user.id) : this.auth.userEmail();
+      if (!patientId) {
+        row.busy = false;
+        this.toast('Connectez-vous pour confirmer la réservation', true);
+        return;
+      }
       this.http.post<any>('/api/v1/produits/reservations', {
         produitId: row.produitId,
         pharmacieId: row.pharmacieId,
@@ -846,6 +904,7 @@ export class VetPharmaTempReservationComponent implements OnInit {
             row.statut = 'ANNULEE';
             this.rows.set([...this.rows()]);
             this.toast(`Réservation #${row.reservationId} annulée`, false);
+            this.loadData(true);
           }
         });
     } else {
@@ -871,16 +930,28 @@ export class VetPharmaTempReservationComponent implements OnInit {
     this.router.navigate(['/vetpharma']);
   }
 
-  private computePrice(categorie: string, nom: string): number {
-    const c = (categorie || '').toLowerCase();
-    const n = (nom || '').toLowerCase();
-    if (n.includes('amoxicilline')) return 18.5;
-    if (n.includes('vermifuge') || n.includes('milbemax') || n.includes('praziquantel')) return 12.0;
-    if (n.includes('frontline') || n.includes('nexgard') || c.includes('antiparasitaire')) return 20.0;
-    if (n.includes('shampooing') || n.includes('douxo') || c.includes('hygiène')) return 32.0;
-    if (c.includes('vaccin')) return 38.0;
-    if (c.includes('ains')) return 19.0;
-    return 18.5;
+  /** Libellé français du statut de réservation. */
+  statutLabel(statut: string): string {
+    switch (statut) {
+      case 'EN_ATTENTE': return 'En attente';
+      case 'CONFIRMEE':  return 'Confirmée';
+      case 'REFUSEE':    return 'Refusée';
+      case 'EXPIREE':    return 'Expirée';
+      case 'ANNULEE':    return 'Annulée';
+      default:           return statut;
+    }
+  }
+
+  /** Classe CSS du badge de statut. */
+  badgeClass(statut: string): string {
+    switch (statut) {
+      case 'EN_ATTENTE': return 'badge-pending';
+      case 'CONFIRMEE':  return 'badge-confirmed';
+      case 'REFUSEE':    return 'badge-refused';
+      case 'EXPIREE':    return 'badge-expired';
+      case 'ANNULEE':    return 'badge-cancelled';
+      default:           return '';
+    }
   }
 
   private resolveImage(nom: string, categorie: string): string {
@@ -892,7 +963,7 @@ export class VetPharmaTempReservationComponent implements OnInit {
     if (n.includes('ivermectine') || n.includes('frontline') || n.includes('nexgard')) return 'assets/images/med-ivermectine.png';
     if (n.includes('meloxicam') || c.includes('ains')) return 'assets/images/med-meloxicam.png';
     if (n.includes('praziquantel') || n.includes('milbemax')) return 'assets/images/med-praziquantel.png';
-    return 'assets/images/med-paracetamol.png';
+    return 'assets/images/tab-medications.png';
   }
 
   private toast(msg: string, isError: boolean): void {
@@ -902,11 +973,11 @@ export class VetPharmaTempReservationComponent implements OnInit {
   }
 
   onPetErr(e: Event): void {
-    (e.target as HTMLImageElement).src = 'assets/images/buddy-avatar.png';
+    (e.target as HTMLImageElement).style.display = 'none';
   }
 
   onMedErr(e: Event): void {
-    (e.target as HTMLImageElement).src = 'assets/images/med-amoxicilline.webp';
+    (e.target as HTMLImageElement).src = 'assets/images/tab-medications.png';
   }
 
   hideOnErr(e: Event): void {

@@ -1,6 +1,7 @@
 package com.medivet.vetpharma.entity;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "produit")
@@ -22,29 +23,41 @@ public class Produit {
     @Column(nullable = false, length = 30)
     private String unite;   // mg | ml | comprimé | dose …
 
+    /** Prix unitaire en dinars tunisiens (DT) — optionnel (Flyway V2). */
+    @Column(precision = 10, scale = 2)
+    private BigDecimal prix;
+
     protected Produit() {}
 
     public Produit(String nom, String description, String categorie, String unite) {
+        this(nom, description, categorie, unite, null);
+    }
+
+    public Produit(String nom, String description, String categorie, String unite, BigDecimal prix) {
         this.nom         = nom;
         this.description = description;
         this.categorie   = categorie;
         this.unite       = unite;
+        this.prix        = prix;
     }
 
     // ── Mutation US33 ─────────────────────────────────────────────────────
 
     /** Met à jour tous les champs modifiables du produit (US33 – ModifierProduit). */
-    public void mettreAJour(String nom, String description, String categorie, String unite) {
+    public void mettreAJour(String nom, String description, String categorie, String unite, BigDecimal prix) {
         this.nom         = nom;
         this.description = description;
         this.categorie   = categorie;
         this.unite       = unite;
+        this.prix        = prix;
     }
 
     // ── Accesseurs ────────────────────────────────────────────────────────
-    public Long   getProduitId()   { return produitId; }
-    public String getNom()         { return nom; }
-    public String getDescription() { return description; }
-    public String getCategorie()   { return categorie; }
-    public String getUnite()       { return unite; }
+    public Long       getProduitId()   { return produitId; }
+    public String     getNom()         { return nom; }
+    public String     getDescription() { return description; }
+    public String     getCategorie()   { return categorie; }
+    public String     getUnite()       { return unite; }
+    public BigDecimal getPrix()        { return prix; }
+    public void       setPrix(BigDecimal prix) { this.prix = prix; }
 }

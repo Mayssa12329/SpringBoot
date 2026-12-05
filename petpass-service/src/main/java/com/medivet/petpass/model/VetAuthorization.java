@@ -21,6 +21,12 @@ public class VetAuthorization {
     @Column(name = "veterinarian_name", length = 150)
     private String veterinarianName;
 
+    @Column(name = "veterinarian_email", length = 150)
+    private String veterinarianEmail;
+
+    @Column(name = "access_scope", length = 50)
+    private String accessScope = "FULL_ACCESS";
+
     @Column(name = "granted_date")
     private LocalDate grantedDate;
 
@@ -51,6 +57,12 @@ public class VetAuthorization {
 
     public String getVeterinarianName() { return veterinarianName; }
     public void setVeterinarianName(String veterinarianName) { this.veterinarianName = veterinarianName; }
+
+    public String getVeterinarianEmail() { return veterinarianEmail; }
+    public void setVeterinarianEmail(String veterinarianEmail) { this.veterinarianEmail = veterinarianEmail; }
+
+    public String getAccessScope() { return accessScope; }
+    public void setAccessScope(String accessScope) { this.accessScope = accessScope; }
 
     public LocalDate getGrantedDate() { return grantedDate; }
     public void setGrantedDate(LocalDate grantedDate) { this.grantedDate = grantedDate; }

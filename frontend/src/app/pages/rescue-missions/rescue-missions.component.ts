@@ -1,10 +1,11 @@
-import { Component, inject, OnInit, signal, computed } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, signal, computed, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { catchError, forkJoin, of } from 'rxjs';
+import { catchError, finalize, forkJoin, map, of, switchMap } from 'rxjs';
+import * as L from 'leaflet';
 import { AuthService } from '../../services/auth.service';
-import { ReportService } from '../helpanimal/core/report.service';
-import { ReportCategory, ReportDetail, ReportStatus, ReportSummary, STATUS_LABELS, CATEGORY_LABELS } from '../helpanimal/core/models';
+import { apiErrorMessage, ReportService } from '../helpanimal/core/report.service';
+import { ReportCategory, ReportDetail, ReportStatus, ReportSummary, StatusHistory, STATUS_LABELS, CATEGORY_LABELS } from '../helpanimal/core/models';
 
 /** Mapping approximatif lat/lng -> ville (Tunisie) pour l'affichage. */
 const TUNISIA_CITIES: { name: string; lat: number; lng: number }[] = [
@@ -72,10 +73,12 @@ interface MissionView {
             <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
             Toutes les missions
           </button>
+          @if (!isOwner()) {
           <button class="tab" [class.active]="activeTab() === 'mine'" (click)="setTab('mine')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             Mes missions
           </button>
+          }
           <button class="tab" [class.active]="activeTab() === 'in_progress'" (click)="setTab('in_progress')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polygon points="5 3 19 12 5 21 5 3"/></svg>
             En cours
@@ -87,8 +90,8 @@ interface MissionView {
         </div>
         <div class="notif-toggle">
           <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" width="18" height="18"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          <span>Notifications en temps réel</span>
-          <button class="toggle" [class.on]="notificationsEnabled()" (click)="notificationsEnabled.set(!notificationsEnabled())">
+          <span>Actualisation automatique</span>
+          <button class="toggle" [class.on]="autoRefreshEnabled()" (click)="toggleAutoRefresh()" [attr.aria-pressed]="autoRefreshEnabled()">
             <span class="toggle-knob"></span>
           </button>
         </div>
@@ -99,26 +102,23 @@ interface MissionView {
         <div class="filters-left">
           <div class="filter-group">
             <span class="filter-label">Localisation :</span>
-            <select class="filter-select" [(ngModel)]="filterLocation">
+            <select class="filter-select" [ngModel]="filterLocation()" (ngModelChange)="setFilterLocation($event)">
               <option value="">Toutes</option>
               @for (c of cities(); track c) { <option [value]="c">{{ c }}</option> }
             </select>
           </div>
           <div class="filter-group">
             <span class="filter-label">Type :</span>
-            <select class="filter-select" [(ngModel)]="filterType">
+            <select class="filter-select" [ngModel]="filterType()" (ngModelChange)="setFilterType($event)">
               <option value="">Tous</option>
-              <option value="BLESSE">Blessé</option>
-              <option value="MALADE">Malade</option>
-              <option value="ABANDONNE">Abandonné</option>
-              <option value="PERDU">Perdu</option>
-              <option value="MALTRAITE">Maltraité</option>
-              <option value="AUTRE">Autre</option>
+              @for (category of categories(); track category) {
+                <option [value]="category">{{ categoryLabel(category) }}</option>
+              }
             </select>
           </div>
           <div class="filter-group">
             <span class="filter-label">Urgence :</span>
-            <select class="filter-select" [(ngModel)]="filterUrgency">
+            <select class="filter-select" [ngModel]="filterUrgency()" (ngModelChange)="setFilterUrgency($event)">
               <option value="">Toutes</option>
               <option value="high">Urgente</option>
               <option value="medium">Moyenne</option>
@@ -128,7 +128,7 @@ interface MissionView {
         </div>
         <div class="filters-right">
           <span class="filter-label">Trier par :</span>
-          <select class="filter-select sort-select" [(ngModel)]="sortBy">
+          <select class="filter-select sort-select" [ngModel]="sortBy()" (ngModelChange)="setSortBy($event)">
             <option value="recent">Plus récentes</option>
             <option value="urgent">Plus urgentes</option>
           </select>
@@ -136,11 +136,17 @@ interface MissionView {
       </div>
 
       <!-- ══════════ MAIN CONTENT ══════════ -->
-      <div class="main-content">
+      <div class="main-content" [class.details-open]="selectedId() !== null">
 
         <!-- Left: Mission List -->
         <div class="missions-list">
-          @if (loading()) {
+          @if (loadError()) {
+            <div class="load-error" role="alert">
+              <span>{{ loadError() }}</span>
+              <button type="button" (click)="loadMissions()">Réessayer</button>
+            </div>
+          }
+          @if (loading() && missions().length === 0) {
             <div class="loading-state">
               <div class="spinner"></div>
               <span>Chargement des missions...</span>
@@ -153,7 +159,7 @@ interface MissionView {
             </div>
           } @else {
             @for (m of filteredMissions(); track m.summary.id) {
-              <div class="mission-card" [class.selected]="selectedId() === m.summary.id" (click)="selectMission(m.summary.id)">
+              <div class="mission-card" [class.selected]="selectedId() === m.summary.id">
                 <div class="mission-photo-wrap">
                   <img [src]="m.summary.photoUrl || 'assets/images/buddy-avatar.png'" [alt]="m.summary.species" class="mission-photo" (error)="onAvatarErr($event)" />
                 </div>
@@ -162,9 +168,11 @@ interface MissionView {
                     <span class="status-badge" [class]="getBadgeClass(m.summary)">
                       {{ getBadgeLabel(m.summary) }}
                     </span>
+                    @if (!isOwner()) {
                     <button class="check-btn" title="Marquer">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg>
                     </button>
+                    }
                   </div>
                   <h3 class="mission-title">{{ getTitle(m.summary) }}</h3>
                   <div class="mission-meta">
@@ -180,28 +188,47 @@ interface MissionView {
                   <p class="mission-desc">{{ getDescription(m) }}</p>
                 </div>
                 <div class="mission-actions-col">
-                  @if (canAccept(m.summary)) {
-                    <button class="btn-accept" (click)="$event.stopPropagation(); acceptMission(m.summary.id)">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14"><polyline points="20 6 9 17 4 12"/></svg>
-                      Accepter la mission
+                  @if (isVeterinaire()) {
+                    @if (canQualify(m.summary)) {
+                      <button class="btn-qualify" (click)="$event.stopPropagation(); qualifyMission(m.summary.id)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                        Qualifier
+                      </button>
+                    } @else if (canAccept(m.summary)) {
+                      <button class="btn-accept" (click)="$event.stopPropagation(); acceptMission(m.summary.id)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14"><polyline points="20 6 9 17 4 12"/></svg>
+                        Accepter la mission
+                      </button>
+                    } @else {
+                      <button class="btn-in-progress" disabled>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                        {{ isMissionActive(m.summary) ? 'Mission en cours' : 'Non disponible' }}
+                      </button>
+                    }
+                    @if (canRefuse(m.summary)) {
+                      <button class="btn-refuse" (click)="$event.stopPropagation(); refuseMission(m.summary.id)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        Refuser
+                      </button>
+                    }
+                    <button class="btn-details" [class.active]="selectedId() === m.summary.id" (click)="selectMission(m.summary.id)">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      {{ selectedId() === m.summary.id ? 'Détails affichés' : 'Voir détails' }}
                     </button>
                   } @else {
-                    <button class="btn-in-progress" disabled>
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
-                      Mission en cours
+                    <button class="btn-details" [class.active]="selectedId() === m.summary.id" (click)="selectMission(m.summary.id)">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      {{ selectedId() === m.summary.id ? 'Détails affichés' : 'Voir détails' }}
                     </button>
                   }
-                  <button class="btn-details" (click)="$event.stopPropagation(); selectMission(m.summary.id)">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                    Voir détails
-                  </button>
                 </div>
               </div>
             }
           }
         </div>
 
-        <!-- Right: Detail Panel -->
+        @if (selectedId() !== null) {
+        <!-- Right: Detail Panel, opened only from "Voir détails" -->
         <div class="detail-panel">
           @if (selectedDetail(); as d) {
             <div class="detail-photo-wrap">
@@ -236,18 +263,76 @@ interface MissionView {
                 <h4>Informations supplémentaires</h4>
               </div>
               <div class="detail-info">
-                <p><strong>Contact :</strong> 98 765 432</p>
                 <p><strong>Adresse :</strong> {{ getLocation(d) }}</p>
+                <p><strong>Coordonnées :</strong> {{ d.latitude }}, {{ d.longitude }}</p>
               </div>
-              @if (canAccept(d)) {
+
+              <!-- Historique des changements d'etat (report_status_history) -->
+              <div class="detail-section">
+                <div class="section-icon" style="background:#ede9fe;">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                </div>
+                <h4>Historique</h4>
+              </div>
+              @if (selectedHistory().length) {
+                <ul class="history-list">
+                  @for (h of selectedHistory(); track $index) {
+                    <li>
+                      <span class="history-dot"></span>
+                      <div class="history-content">
+                        <strong>{{ statusLabel(h.toStatus) }}</strong>
+                        <small>{{ h.changedAt | date: 'dd/MM/yyyy HH:mm' }}</small>
+                        @if (h.comment) { <span>{{ h.comment }}</span> }
+                      </div>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p class="history-empty">
+                  Historique visible par l'auteur, l'intervenant attribué et l'administrateur.
+                </p>
+              }
+
+              <!-- Carte du trajet de sauvetage -->
+              <div class="detail-section">
+                <div class="section-icon" style="background:#dbeafe;">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" width="16" height="16"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                </div>
+                <h4>Trajet de sauvetage</h4>
+              </div>
+              @if (hasGpsPosition(d)) {
+                <div class="detail-map" #rescueMap></div>
+                <p class="map-hint">Position GPS enregistrée dans le signalement · Base de coordination de Sfax → animal.</p>
+              } @else {
+                <div class="map-unavailable" role="status">
+                  Aucune position GPS valide n'est enregistrée pour ce signalement.
+                </div>
+              }
+
+              @if (isVeterinaire() && canQualify(d)) {
+                <button class="btn-qualify-large" (click)="qualifyMission(d.id)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="18" height="18"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                  Qualifier le signalement
+                </button>
+              } @else if (isVeterinaire() && canAccept(d)) {
                 <button class="btn-accept-large" (click)="acceptMission(d.id)">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="18" height="18"><polyline points="20 6 9 17 4 12"/></svg>
                   Accepter la mission
                 </button>
-              } @else {
+              } @else if (isVeterinaire() && isMissionActive(d)) {
                 <button class="btn-accept-large" disabled style="opacity:0.6;cursor:not-allowed;">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
                   Mission en cours
+                </button>
+              } @else if (isVeterinaire()) {
+                <button class="btn-accept-large" disabled style="opacity:0.6;cursor:not-allowed;">
+                  Non disponible
+                </button>
+              }
+              @if (isVeterinaire() && canRefuse(d)) {
+                <button class="btn-refuse-large" (click)="refuseMission(d.id)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="18" height="18"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  Refuser le signalement
                 </button>
               }
               <button class="btn-contact">
@@ -255,14 +340,19 @@ interface MissionView {
                 Contacter le demandeur
               </button>
             </div>
+          } @else if (detailLoading()) {
+            <div class="detail-empty" role="status">
+              <div class="spinner"></div>
+              <p>Chargement des détails...</p>
+            </div>
           } @else {
-            <div class="detail-empty">
-              <svg viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.5" width="56" height="56"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-              <p>Sélectionnez une mission</p>
-              <span>pour voir les détails</span>
+            <div class="detail-empty" role="alert">
+              <p>{{ detailError() || 'Les détails de cette mission sont momentanément indisponibles.' }}</p>
+              <button type="button" class="btn-details" (click)="retrySelectedMission()">Réessayer</button>
             </div>
           }
         </div>
+        }
 
       </div>
 
@@ -455,6 +545,7 @@ interface MissionView {
       gap: 18px;
       align-items: start;
     }
+    .main-content:not(.details-open) { grid-template-columns: 1fr; }
 
     /* ══ MISSION LIST ══ */
     .missions-list {
@@ -490,7 +581,6 @@ interface MissionView {
       border: 1.5px solid #eef2f7;
       border-radius: 16px;
       padding: 14px;
-      cursor: pointer;
       transition: all 0.22s ease;
       align-items: stretch;
       &:hover { border-color: #059669; box-shadow: 0 6px 20px rgba(5,150,105,0.1); }
@@ -586,6 +676,40 @@ interface MissionView {
       white-space: nowrap;
       &:hover { transform: translateY(-1px); box-shadow: 0 3px 12px rgba(5,150,105,0.35); }
     }
+    .btn-qualify {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #fff;
+      border: none;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      white-space: nowrap;
+      &:hover { transform: translateY(-1px); box-shadow: 0 3px 12px rgba(245,158,11,0.35); }
+    }
+    .btn-refuse {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      background: #fff;
+      color: #dc2626;
+      border: 1.5px solid #fecaca;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      white-space: nowrap;
+      &:hover { background: #fef2f2; border-color: #dc2626; }
+    }
     .btn-in-progress {
       display: flex;
       align-items: center;
@@ -617,6 +741,7 @@ interface MissionView {
       transition: all 0.2s;
       white-space: nowrap;
       &:hover { border-color: #059669; color: #059669; }
+      &.active { border-color: #059669; background: #ecfdf5; color: #047857; }
     }
 
     /* ══ DETAIL PANEL ══ */
@@ -665,6 +790,21 @@ interface MissionView {
     .detail-desc { font-size: 0.84rem; color: #475569; line-height: 1.5; margin: 0; }
     .detail-info { display: flex; flex-direction: column; gap: 4px; }
     .detail-info p { font-size: 0.82rem; color: #475569; margin: 0; }
+    .history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+    .history-list li { display: flex; gap: 10px; }
+    .history-dot {
+      flex: none;
+      width: 10px; height: 10px;
+      margin-top: 4px;
+      border-radius: 50%;
+      background: #7c3aed;
+      box-shadow: 0 0 0 3px #ede9fe;
+    }
+    .history-content { display: flex; flex-direction: column; gap: 1px; }
+    .history-content strong { font-size: 0.82rem; color: #0f2942; }
+    .history-content small { font-size: 0.72rem; color: #94a3b8; }
+    .history-content span { font-size: 0.78rem; color: #64748b; }
+    .history-empty { font-size: 0.78rem; color: #94a3b8; margin: 0; }
     .btn-accept-large {
       display: flex;
       align-items: center;
@@ -680,6 +820,63 @@ interface MissionView {
       cursor: pointer;
       transition: all 0.2s;
       &:hover { transform: translateY(-1px); box-shadow: 0 5px 16px rgba(5,150,105,0.35); }
+    }
+    .btn-qualify-large {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 20px;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #fff;
+      border: none;
+      border-radius: 14px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      &:hover { transform: translateY(-1px); box-shadow: 0 5px 16px rgba(245,158,11,0.35); }
+    }
+    .btn-refuse-large {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      background: #fff;
+      color: #dc2626;
+      border: 1.5px solid #fecaca;
+      border-radius: 14px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      &:hover { background: #fef2f2; border-color: #dc2626; }
+    }
+    .detail-map {
+      width: 100%;
+      height: 250px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1.5px solid #e2e8f0;
+    }
+    .map-unavailable {
+      min-height: 120px;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      border: 1.5px dashed #cbd5e1;
+      border-radius: 12px;
+      background: #f8fafc;
+      color: #64748b;
+      text-align: center;
+      font-size: 0.88rem;
+    }
+    .map-hint {
+      font-size: 0.74rem;
+      color: #94a3b8;
+      margin: 6px 0 0 0;
+      text-align: center;
     }
     .btn-contact {
       display: flex;
@@ -751,23 +948,53 @@ interface MissionView {
     }
   `]
 })
-export class RescueMissionsComponent implements OnInit {
+export class RescueMissionsComponent implements OnInit, OnDestroy {
   private readonly authService = inject(AuthService);
   private readonly reportService = inject(ReportService);
 
   // State
   readonly loading = signal(true);
+  readonly loadError = signal<string | null>(null);
   readonly missions = signal<MissionView[]>([]);
   readonly selectedId = signal<number | null>(null);
   readonly selectedDetail = signal<ReportDetail | null>(null);
-  readonly notificationsEnabled = signal(true);
+  readonly selectedHistory = signal<StatusHistory[]>([]);
+  readonly detailLoading = signal(false);
+  readonly detailError = signal<string | null>(null);
+  readonly autoRefreshEnabled = signal(true);
+  private refreshTimer?: ReturnType<typeof setInterval>;
+
+  // Carte du trajet de sauvetage
+  @ViewChild('rescueMap')
+  set rescueMap(container: ElementRef<HTMLDivElement> | undefined) {
+    this.mapContainer = container;
+    if (!container) {
+      this.map?.remove();
+      this.map = undefined;
+      return;
+    }
+
+    queueMicrotask(() => {
+      if (this.mapContainer !== container) return;
+      if (!this.map) {
+        this.initMap();
+      } else {
+        this.map.invalidateSize();
+        this.renderRouteForSelected();
+      }
+    });
+  }
+  private mapContainer?: ElementRef<HTMLDivElement>;
+  private map?: L.Map;
+  private routeLayer = L.layerGroup();
+  private missionMarker?: L.Marker;
 
   // Filters
   activeTab = signal<'all' | 'mine' | 'in_progress' | 'completed'>('all');
-  filterLocation = '';
-  filterType = '';
-  filterUrgency = '';
-  sortBy = 'recent';
+  filterLocation = signal('');
+  filterType = signal('');
+  filterUrgency = signal('');
+  sortBy = signal<'recent' | 'urgent'>('recent');
 
   // Toast
   toastMsg = signal('');
@@ -775,11 +1002,19 @@ export class RescueMissionsComponent implements OnInit {
 
   private currentUserId = computed(() => this.authService.currentUser()?.id ?? null);
 
+  readonly isOwner = computed(() => this.authService.userRole() === 'UTILISATEUR');
+
+  /** Les actions de mission (qualifier, accepter, refuser) restent reservees au veterinaire. */
+  readonly isVeterinaire = computed(() => this.authService.userRole() === 'VETERINAIRE');
+
   readonly cities = computed(() => {
     const set = new Set<string>();
     this.missions().forEach(m => set.add(this.getLocation(m.summary)));
     return Array.from(set);
   });
+
+  readonly categories = computed(() =>
+    Array.from(new Set(this.missions().map(m => m.summary.category))));
 
   readonly filteredMissions = computed(() => {
     let list = this.missions().slice();
@@ -790,31 +1025,31 @@ export class RescueMissionsComponent implements OnInit {
       const uid = this.currentUserId();
       list = list.filter(m => m.detail?.assigneeId != null && Number(m.detail.assigneeId) === uid);
     } else if (tab === 'in_progress') {
-      list = list.filter(m => m.summary.status === 'EN_COURS');
+      list = list.filter(m => m.summary.status === 'ATTRIBUE' || m.summary.status === 'EN_COURS');
     } else if (tab === 'completed') {
       list = list.filter(m => m.summary.status === 'TERMINE');
     }
 
     // Location
-    if (this.filterLocation) {
-      list = list.filter(m => this.getLocation(m.summary) === this.filterLocation);
+    if (this.filterLocation()) {
+      list = list.filter(m => this.getLocation(m.summary) === this.filterLocation());
     }
     // Type
-    if (this.filterType) {
-      list = list.filter(m => m.summary.category === this.filterType);
+    if (this.filterType()) {
+      list = list.filter(m => m.summary.category === this.filterType());
     }
     // Urgency
-    if (this.filterUrgency) {
+    if (this.filterUrgency()) {
       list = list.filter(m => {
         const sev = m.summary.severity;
-        if (this.filterUrgency === 'high') return sev >= 4;
-        if (this.filterUrgency === 'medium') return sev === 2 || sev === 3;
+        if (this.filterUrgency() === 'high') return sev >= 4;
+        if (this.filterUrgency() === 'medium') return sev === 2 || sev === 3;
         return sev <= 1;
       });
     }
 
     // Sort
-    if (this.sortBy === 'urgent') {
+    if (this.sortBy() === 'urgent') {
       list.sort((a, b) => b.summary.priorityScore - a.summary.priorityScore);
     } else {
       list.sort((a, b) => new Date(b.summary.createdAt).getTime() - new Date(a.summary.createdAt).getTime());
@@ -825,58 +1060,303 @@ export class RescueMissionsComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadMissions();
+    this.refreshTimer = setInterval(() => {
+      if (this.autoRefreshEnabled() && !document.hidden && !this.loading()) {
+        this.loadMissions();
+      }
+    }, 30_000);
+
   }
 
-  private loadMissions(): void {
-    this.loading.set(true);
-    this.reportService.list().pipe(
-      catchError(() => of([]))
-    ).subscribe(summaries => {
-      const list = summaries || [];
-      // Fetch details for each to know assigneeId (for "Mes missions")
-      const detailCalls = list.map(s =>
-        this.reportService.get(s.id).pipe(catchError(() => of(null)))
-      );
+  ngOnDestroy(): void {
+    if (this.refreshTimer) clearInterval(this.refreshTimer);
+    if (this.map) this.map.remove();
+  }
 
-      forkJoin(detailCalls).subscribe(details => {
-        const views: MissionView[] = list.map((summary, i) => ({
-          summary,
-          detail: details[i] || undefined
-        }));
-        this.missions.set(views);
-        this.loading.set(false);
-
-        // Auto-select first mission
-        if (views.length > 0) {
-          this.selectMission(views[0].summary.id);
-        }
-      });
+  // ── Carte du trajet de sauvetage ──────────────────────────────────
+  private initMap(): void {
+    const detail = this.selectedDetail();
+    if (!this.mapContainer?.nativeElement || !detail || !this.hasGpsPosition(detail)) return;
+    this.map = L.map(this.mapContainer.nativeElement, {
+      center: [detail.latitude, detail.longitude],
+      zoom: 13,
+      zoomControl: true,
     });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap',
+    }).addTo(this.map);
+    this.routeLayer.addTo(this.map);
+    this.renderRouteForSelected();
+  }
+
+  /** Affiche le trajet base -> animal sur la carte pour la mission selectionnee. */
+  private renderRouteForSelected(): void {
+    if (!this.map) return;
+    this.routeLayer.clearLayers();
+    this.missionMarker = undefined;
+
+    const d = this.selectedDetail();
+    if (!d || !this.hasGpsPosition(d)) return;
+
+    const target: L.LatLngExpression = [d.latitude, d.longitude];
+    // Reprend le point de coordination deja utilise par le tableau de coordination.
+    const base: L.LatLngExpression = [34.747, 10.758];
+
+    // Marqueur de la base
+    L.circleMarker(base, {
+      radius: 9, color: '#2563eb', fillColor: '#3b82f6', fillOpacity: 1, weight: 3,
+    }).bindPopup('<b>Base de départ</b><br>Centre de coordination').addTo(this.routeLayer);
+
+    // Marqueur de l'animal avec l'icone publique fournie.
+    const pawIcon = L.icon({
+      iconUrl: '/paw-green.png',
+      iconSize: [48, 30],
+      iconAnchor: [24, 15],
+      popupAnchor: [0, -15],
+      className: 'paw-image-pin',
+    });
+    L.marker(target, { icon: pawIcon }).bindPopup(`<b>${d.species}</b><br>${this.getLocation(d)}`).addTo(this.routeLayer);
+
+    // Ligne du trajet (bleu pointille)
+    L.polyline([base, target], {
+      color: '#2563eb', weight: 4, opacity: 0.85, dashArray: '8, 8', lineCap: 'round',
+    }).addTo(this.routeLayer);
+
+    this.map.fitBounds(L.latLngBounds([base, target]).pad(0.3));
+  }
+
+  hasGpsPosition(report: ReportDetail): boolean {
+    return Number.isFinite(report.latitude)
+      && Number.isFinite(report.longitude)
+      && report.latitude >= -90
+      && report.latitude <= 90
+      && report.longitude >= -180
+      && report.longitude <= 180;
+  }
+
+  loadMissions(): void {
+    this.loading.set(true);
+    this.loadError.set(null);
+    // Le proprietaire ne suit que les missions liees a ses propres signalements ;
+    // le veterinaire voit toutes les missions ouvertes pour intervenir.
+    const source = this.isOwner() ? this.reportService.mine() : this.reportService.list();
+    source.pipe(
+      catchError(error => {
+        this.loadError.set(apiErrorMessage(error));
+        return of(null as ReportSummary[] | null);
+      }),
+      switchMap(summaries => {
+        if (summaries === null) return of(null);
+        if (summaries.length === 0) {
+          return of({ summaries, details: [] as Array<ReportDetail | null> });
+        }
+
+        const detailCalls = summaries.map(summary =>
+          this.reportService.get(summary.id).pipe(catchError(error => {
+            this.loadError.set(apiErrorMessage(error));
+            return of(null);
+          }))
+        );
+        return forkJoin(detailCalls).pipe(map(details => ({ summaries, details })));
+      }),
+      finalize(() => this.loading.set(false))
+    ).subscribe(result => {
+      if (result === null) return;
+
+      const views: MissionView[] = result.summaries.map((summary, index) => ({
+        summary,
+        detail: result.details[index] ?? undefined,
+      }));
+      this.missions.set(views);
+
+      const currentId = this.selectedId();
+      const selected = currentId === null
+        ? undefined
+        : views.find(view => view.summary.id === currentId);
+
+      if (!selected) {
+        this.clearSelectedMission();
+        return;
+      }
+
+      this.selectedDetail.set(selected.detail ?? null);
+      this.detailLoading.set(false);
+      this.detailError.set(selected.detail ? null : this.loadError());
+      if (selected.detail) this.loadHistory(selected.summary.id, selected.detail.history);
+      this.renderRouteForSelected();
+    });
+  }
+
+  toggleAutoRefresh(): void {
+    const enabled = !this.autoRefreshEnabled();
+    this.autoRefreshEnabled.set(enabled);
+    if (enabled && !document.hidden && !this.loading()) this.loadMissions();
   }
 
   selectMission(id: number): void {
     this.selectedId.set(id);
+    this.selectedHistory.set([]);
+    this.detailError.set(null);
     const view = this.missions().find(m => m.summary.id === id);
     if (view?.detail) {
+      this.detailLoading.set(false);
       this.selectedDetail.set(view.detail);
+      this.loadHistory(id, view.detail.history);
+      this.renderRouteForSelected();
     } else {
-      // Fetch detail if not loaded
-      this.reportService.get(id).pipe(catchError(() => of(null))).subscribe(d => {
-        if (d) {
-          this.selectedDetail.set(d);
-          this.missions.update(list => list.map(m => m.summary.id === id ? { ...m, detail: d } : m));
-        }
-      });
+      this.selectedDetail.set(null);
+      this.loadSelectedDetail(id);
     }
+  }
+
+  private loadSelectedDetail(id: number): void {
+    this.detailLoading.set(true);
+    this.reportService.get(id).pipe(
+      catchError(error => {
+        if (this.selectedId() === id) this.detailError.set(apiErrorMessage(error));
+        return of(null);
+      }),
+      finalize(() => {
+        if (this.selectedId() === id) this.detailLoading.set(false);
+      })
+    ).subscribe(detail => {
+      if (!detail || this.selectedId() !== id) return;
+      this.selectedDetail.set(detail);
+      this.missions.update(list => list.map(m => m.summary.id === id ? { ...m, detail } : m));
+      this.loadHistory(id, detail.history);
+      this.renderRouteForSelected();
+    });
+  }
+
+  retrySelectedMission(): void {
+    const id = this.selectedId();
+    if (id === null) return;
+    this.detailError.set(null);
+    this.loadSelectedDetail(id);
+  }
+
+  private clearSelectedMission(): void {
+    this.selectedId.set(null);
+    this.selectedDetail.set(null);
+    this.selectedHistory.set([]);
+    this.detailLoading.set(false);
+    this.detailError.set(null);
+    this.renderRouteForSelected();
+  }
+
+  /**
+   * US24 : charge l'historique (report_status_history) du signalement selectionne.
+   * L'endpoint le detaille deja pour l'auteur/l'intervenant ; on l'utilise sinon en repli.
+   */
+  private loadHistory(id: number, fallback?: StatusHistory[] | null): void {
+    if (fallback && fallback.length > 0) {
+      this.selectedHistory.set(fallback);
+      return;
+    }
+    this.reportService.history(id).pipe(catchError(() => of([] as StatusHistory[]))).subscribe(history => {
+      if (this.selectedId() === id) this.selectedHistory.set(history);
+    });
+  }
+
+  statusLabel(status: ReportStatus): string {
+    return STATUS_LABELS[status];
   }
 
   setTab(tab: 'all' | 'mine' | 'in_progress' | 'completed'): void {
     this.activeTab.set(tab);
+    this.clearSelectionIfFilteredOut();
+  }
+
+  setFilterLocation(value: string): void {
+    this.filterLocation.set(value);
+    this.clearSelectionIfFilteredOut();
+  }
+
+  setFilterType(value: string): void {
+    this.filterType.set(value);
+    this.clearSelectionIfFilteredOut();
+  }
+
+  setFilterUrgency(value: string): void {
+    this.filterUrgency.set(value);
+    this.clearSelectionIfFilteredOut();
+  }
+
+  setSortBy(value: string): void {
+    this.sortBy.set(value === 'urgent' ? 'urgent' : 'recent');
+  }
+
+  categoryLabel(category: ReportCategory): string {
+    return CATEGORY_LABELS[category];
+  }
+
+  private clearSelectionIfFilteredOut(): void {
+    const selectedId = this.selectedId();
+    if (selectedId !== null && !this.filteredMissions().some(m => m.summary.id === selectedId)) {
+      this.clearSelectedMission();
+    }
+  }
+
+  /** Un signalement NOUVEAU doit d'abord etre qualifie avant de pouvoir etre accepte. */
+  canQualify(report: ReportSummary | ReportDetail): boolean {
+    return (report as any).status === 'NOUVEAU';
   }
 
   canAccept(report: ReportSummary | ReportDetail): boolean {
+    return (report as any).status === 'QUALIFIE';
+  }
+
+  /** Refus possible tant que la mission n'est pas attribuee (NOUVEAU / QUALIFIE). */
+  canRefuse(report: ReportSummary | ReportDetail): boolean {
+    const status = (report as any).status as ReportStatus;
+    return status === 'NOUVEAU' || status === 'QUALIFIE';
+  }
+
+  isMissionActive(report: ReportSummary | ReportDetail): boolean {
     const s = (report as any).status as ReportStatus;
-    return s === 'QUALIFIE';
+    return s === 'ATTRIBUE' || s === 'EN_COURS' || s === 'TERMINE';
+  }
+
+  qualifyMission(id: number): void {
+    this.reportService.changeStatus(id, 'QUALIFIE', 'Qualification pour prise en charge').pipe(
+      catchError(err => {
+        this.showToast(err?.error?.message || 'Qualification impossible.', 'error');
+        return of(null);
+      })
+    ).subscribe(res => {
+      if (res) {
+        this.showToast('Signalement qualifié, vous pouvez maintenant l\'accepter.', 'success');
+        this.missions.update(list => list.map(m =>
+          m.summary.id === id
+            ? { summary: { ...m.summary, status: 'QUALIFIE' as ReportStatus }, detail: res as ReportDetail }
+            : m
+        ));
+        if (this.selectedId() === id) this.selectedDetail.set(res as ReportDetail);
+      }
+    });
+  }
+
+  refuseMission(id: number): void {
+    this.reportService.changeStatus(id, 'REJETE', 'Signalement refusé par le vétérinaire').pipe(
+      catchError(err => {
+        this.showToast(err?.error?.message || 'Refus impossible.', 'error');
+        return of(null);
+      })
+    ).subscribe(res => {
+      if (res) {
+        this.showToast('Signalement refusé.', 'success');
+        this.missions.update(list => list.map(m =>
+          m.summary.id === id
+            ? { summary: { ...m.summary, status: 'REJETE' as ReportStatus }, detail: res as ReportDetail }
+            : m
+        ));
+        if (this.selectedId() === id) {
+          this.selectedDetail.set(res as ReportDetail);
+          this.loadHistory(id, res.history);
+        }
+      }
+    });
   }
 
   acceptMission(id: number): void {
@@ -889,15 +1369,12 @@ export class RescueMissionsComponent implements OnInit {
     ).subscribe(res => {
       if (res) {
         this.showToast('Mission acceptée avec succès !', 'success');
-        // Update local state
         this.missions.update(list => list.map(m =>
           m.summary.id === id
             ? { summary: { ...m.summary, status: 'ATTRIBUE' as ReportStatus }, detail: res as ReportDetail }
             : m
         ));
-        if (this.selectedId() === id) {
-          this.selectedDetail.set(res as ReportDetail);
-        }
+        if (this.selectedId() === id) this.selectedDetail.set(res as ReportDetail);
       }
     });
   }
