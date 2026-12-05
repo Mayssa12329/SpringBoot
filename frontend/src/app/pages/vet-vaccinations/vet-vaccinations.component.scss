@@ -90,10 +90,11 @@
     gap: 16px;
 
     .hero-pets {
-      height: 120px;
+      height: 160px;
       width: auto;
       object-fit: contain;
       filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.1));
+      transform: scale(1.1);
     }
 
     .hero-badge {

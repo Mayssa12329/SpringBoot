@@ -247,6 +247,10 @@ export class VetVaccinationsComponent implements OnInit {
     (event.target as HTMLImageElement).src = 'assets/images/pet-placeholder.png';
   }
 
+  onHeroImgErr(event: Event): void {
+    (event.target as HTMLImageElement).src = 'assets/images/dogcat.png';
+  }
+
   getAge(birthDate: string): number {
     const today = new Date();
     const birth = new Date(birthDate);
