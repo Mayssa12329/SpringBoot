@@ -71,7 +71,8 @@ export class PetsComponent implements OnInit {
       } else if (view === 'carnet') {
         this.currentView.set('carnet');
       } else {
-        this.currentView.set('home');
+        const role = (localStorage.getItem('userRole') || '').toUpperCase();
+        this.currentView.set(role === 'VETERINAIRE' ? 'consultations' : 'home');
       }
     });
   }

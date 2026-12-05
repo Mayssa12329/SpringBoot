@@ -88,6 +88,9 @@ public class AppointmentService {
         if (slot.getStatus() != SlotStatus.AVAILABLE) {
             throw new SlotAlreadyBookedException(slot.getId());
         }
+        if (slot.getStartTime().isBefore(LocalDateTime.now())) {
+            throw new InvalidOperationException("Impossible de r?server un cr?neau pass?.");
+        }
 
         Vet vet = slot.getVet();
         if (vet.getConsultationType() != request.getConsultationType()) {
@@ -96,14 +99,12 @@ public class AppointmentService {
                     request.getConsultationType().name());
         }
 
-        // PetPass link: Validate animal existence if petId is provided
         if (request.getPetId() != null && restTemplate != null) {
             try {
                 restTemplate.getForEntity(petpassServiceUrl + "/api/v1/animals/" + request.getPetId(), Object.class);
             } catch (HttpClientErrorException.NotFound e) {
                 throw new ResourceNotFoundException("Animal", request.getPetId());
             } catch (Exception ignored) {
-                // Resilient fallback
             }
         }
 
@@ -113,37 +114,32 @@ public class AppointmentService {
         appointment.setPetId(request.getPetId());
         appointment.setConsultationType(request.getConsultationType());
         appointment.setNotes(request.getNotes());
-        appointment.setStatus(AppointmentStatus.CONFIRMED);
+        appointment.setStatus(AppointmentStatus.PENDING);
 
         slot.setStatus(SlotStatus.BOOKED);
         slotRepository.save(slot);
         Appointment saved = appointmentRepository.save(appointment);
 
-        // PetPass link (US12 / RM09): Automatically grant vet authorization for this pet
-        if (request.getPetId() != null && restTemplate != null) {
-            try {
-                Map<String, Object> auth = new HashMap<>();
-                auth.put("animalId", request.getPetId());
-                auth.put("veterinarianId", vet.getId());
-                auth.put("veterinarianName", "Dr. " + vet.getFirstName() + " " + vet.getLastName());
-                auth.put("grantedDate", LocalDate.now().toString());
-                auth.put("expiryDate", LocalDate.now().plusMonths(1).toString());
-                auth.put("status", "Actif");
-                restTemplate.postForLocation(petpassServiceUrl + "/api/v1/vet-authorizations", auth);
-            } catch (Exception e) {
-                // Resilient error handling
-            }
-        }
-
-        // US17 — notify owner of confirmation
         publishNotification(
-                NotificationType.APPOINTMENT_CONFIRMED,
+                NotificationType.APPOINTMENT_REQUESTED,
                 request.getOwnerId(),
                 saved.getId(),
-                String.format("Votre rendez-vous avec Dr %s %s est confirmé pour le %s.",
+                String.format("Votre demande de rendez-vous avec Dr %s %s le %s a ?t? envoy?e (en attente de confirmation).",
                         vet.getFirstName(), vet.getLastName(),
                         slot.getStartTime().format(SLOT_FMT))
         );
+
+        Long vetRecipientId = resolveVetUserIdByEmail(vet.getEmail());
+        if (vetRecipientId != null) {
+            publishNotification(
+                    NotificationType.APPOINTMENT_REQUESTED,
+                    vetRecipientId,
+                    saved.getId(),
+                    String.format("Nouvelle demande de rendez-vous le %s (motif: %s).",
+                            slot.getStartTime().format(SLOT_FMT),
+                            request.getNotes() != null && !request.getNotes().isBlank() ? request.getNotes() : "Non pr?cis?")
+            );
+        }
 
         return mapper.toAppointmentResponse(saved);
     }
@@ -170,48 +166,33 @@ public class AppointmentService {
     public AppointmentResponse modify(Long appointmentId, AppointmentModifyRequest request) {
         Appointment appointment = findOrThrow(appointmentId);
 
-        if (appointment.getStatus() != AppointmentStatus.CONFIRMED) {
-            throw new InvalidOperationException(
-                    "Only CONFIRMED appointments can be modified. Current status: "
-                    + appointment.getStatus());
+        if (appointment.getStatus() != AppointmentStatus.CONFIRMED && appointment.getStatus() != AppointmentStatus.PENDING) {
+            throw new InvalidOperationException("Only CONFIRMED/PENDING appointments can be modified. Current status: " + appointment.getStatus());
         }
 
-        // Notes-only update
         if (request.getNewSlotId() == null) {
-            appointment.setNotes(request.getNotes());
+            if (request.getNotes() != null) appointment.setNotes(request.getNotes());
             Appointment saved = appointmentRepository.save(appointment);
-
-            // US17 — notify owner of notes change
-            publishNotification(
-                    NotificationType.APPOINTMENT_MODIFIED,
-                    appointment.getOwnerId(),
-                    saved.getId(),
-                    String.format("Les notes de votre rendez-vous du %s ont été mises à jour.",
-                            appointment.getSlot().getStartTime().format(SLOT_FMT))
-            );
-
+            publishNotification(NotificationType.APPOINTMENT_MODIFIED, appointment.getOwnerId(), saved.getId(),
+                    String.format("Les informations de votre rendez-vous du %s ont ?t? mises ? jour.", appointment.getSlot().getStartTime().format(SLOT_FMT)));
             return mapper.toAppointmentResponse(saved);
         }
 
-        // Reschedule
         Slot oldSlot = appointment.getSlot();
-
         if (oldSlot.getId().equals(request.getNewSlotId())) {
-            throw new InvalidOperationException(
-                    "The new slot is the same as the current slot. No change made.");
+            throw new InvalidOperationException("The new slot is the same as the current slot. No change made.");
         }
 
         Slot newSlot = slotRepository.findByIdWithLock(request.getNewSlotId())
                 .orElseThrow(() -> new ResourceNotFoundException("Slot", request.getNewSlotId()));
-
         if (!newSlot.getVet().getId().equals(oldSlot.getVet().getId())) {
-            throw new InvalidOperationException(
-                    "Cannot reschedule to a different veterinarian. "
-                    + "Cancel and create a new appointment instead.");
+            throw new InvalidOperationException("Cannot reschedule to a different veterinarian.");
         }
-
         if (newSlot.getStatus() != SlotStatus.AVAILABLE) {
             throw new SlotAlreadyBookedException(newSlot.getId());
+        }
+        if (newSlot.getStartTime().isBefore(LocalDateTime.now())) {
+            throw new InvalidOperationException("Impossible de proposer un cr?neau pass?.");
         }
 
         oldSlot.setStatus(SlotStatus.AVAILABLE);
@@ -223,24 +204,15 @@ public class AppointmentService {
 
         appointment.setSlot(newSlot);
         if (request.getNotes() != null) appointment.setNotes(request.getNotes());
-
+        appointment.setStatus(AppointmentStatus.PENDING);
         Appointment saved = appointmentRepository.save(appointment);
         Vet vet = newSlot.getVet();
 
-        // US17 — notify owner of reschedule
-        publishNotification(
-                NotificationType.APPOINTMENT_MODIFIED,
-                appointment.getOwnerId(),
-                saved.getId(),
-                String.format("Votre rendez-vous avec Dr %s %s a été déplacé au %s.",
-                        vet.getFirstName(), vet.getLastName(),
-                        newSlot.getStartTime().format(SLOT_FMT))
-        );
-
+        publishNotification(NotificationType.APPOINTMENT_MODIFIED, appointment.getOwnerId(), saved.getId(),
+                String.format("Votre rendez-vous avec Dr %s %s a ?t? d?plac?/propos? au %s (en attente de confirmation).",
+                        vet.getFirstName(), vet.getLastName(), newSlot.getStartTime().format(SLOT_FMT)));
         return mapper.toAppointmentResponse(saved);
     }
-
-    // ── Cancel (US16) ─────────────────────────────────────────────────────────
 
     @Transactional
     public AppointmentResponse cancel(Long appointmentId) {
@@ -255,12 +227,9 @@ public class AppointmentService {
         }
 
         LocalDateTime slotStart = appointment.getSlot().getStartTime();
-        boolean isLate = LocalDateTime.now().isAfter(
-                slotStart.minusHours(LATE_CANCELLATION_THRESHOLD_HOURS));
+        boolean isLate = LocalDateTime.now().isAfter(slotStart.minusHours(LATE_CANCELLATION_THRESHOLD_HOURS));
 
-        appointment.setStatus(isLate
-                ? AppointmentStatus.LATE_CANCELLED
-                : AppointmentStatus.CANCELLED);
+        appointment.setStatus(isLate ? AppointmentStatus.LATE_CANCELLED : AppointmentStatus.CANCELLED);
 
         Slot slot = appointment.getSlot();
         slot.setStatus(SlotStatus.AVAILABLE);
@@ -269,24 +238,47 @@ public class AppointmentService {
         Appointment saved = appointmentRepository.save(appointment);
         waitingListService.processNextInQueue(slot);
 
-        // US17 — notify owner of cancellation
         String msg = isLate
-                ? String.format("Votre rendez-vous du %s a été annulé tardivement (< 2 h avant l'heure).",
-                        slotStart.format(SLOT_FMT))
-                : String.format("Votre rendez-vous du %s a été annulé.",
-                        slotStart.format(SLOT_FMT));
+                ? String.format("Votre rendez-vous du %s a ?t? annul? tardivement (< 2 h avant l'heure).", slotStart.format(SLOT_FMT))
+                : String.format("Votre rendez-vous du %s a ?t? annul?.", slotStart.format(SLOT_FMT));
+        publishNotification(NotificationType.APPOINTMENT_CANCELLED, appointment.getOwnerId(), saved.getId(), msg);
 
-        publishNotification(
-                NotificationType.APPOINTMENT_CANCELLED,
-                appointment.getOwnerId(),
-                saved.getId(),
-                msg
-        );
+        Long vetRecipientId = resolveVetUserIdByEmail(slot.getVet().getEmail());
+        if (vetRecipientId != null) {
+            publishNotification(NotificationType.APPOINTMENT_CANCELLED, vetRecipientId, saved.getId(),
+                    String.format("Le rendez-vous du %s a ?t? annul?.", slotStart.format(SLOT_FMT)));
+        }
 
         return mapper.toAppointmentResponse(saved);
     }
 
-    // ── Confirm (Vet) ─────────────────────────────────────────────────────────
+    @Transactional
+    public AppointmentResponse reject(Long appointmentId, String reason) {
+        Appointment appointment = findOrThrow(appointmentId);
+        if (appointment.getStatus() != AppointmentStatus.PENDING) {
+            throw new InvalidOperationException("Only PENDING appointments can be rejected. Current status: " + appointment.getStatus());
+        }
+        appointment.setStatus(AppointmentStatus.REJECTED);
+        if (reason != null && !reason.isBlank()) {
+            String existing = appointment.getNotes();
+            appointment.setNotes((existing == null || existing.isBlank() ? "" : existing + "\n") + "Motif refus: " + reason.trim());
+        }
+        Slot slot = appointment.getSlot();
+        slot.setStatus(SlotStatus.AVAILABLE);
+        slotRepository.save(slot);
+        Appointment saved = appointmentRepository.save(appointment);
+        waitingListService.processNextInQueue(slot);
+
+        publishNotification(
+                NotificationType.APPOINTMENT_REJECTED,
+                saved.getOwnerId(),
+                saved.getId(),
+                String.format("Votre demande de rendez-vous du %s a ?t? refus?e%s",
+                        slot.getStartTime().format(SLOT_FMT),
+                        (reason != null && !reason.isBlank()) ? (" : " + reason.trim()) : ".")
+        );
+        return mapper.toAppointmentResponse(saved);
+    }
 
     @Transactional
     public AppointmentResponse confirm(Long appointmentId) {
@@ -300,20 +292,33 @@ public class AppointmentService {
         }
         appointment.setStatus(AppointmentStatus.CONFIRMED);
         Appointment saved = appointmentRepository.save(appointment);
-
         Vet vet = saved.getSlot().getVet();
+
+        if (saved.getPetId() != null && restTemplate != null) {
+            try {
+                Map<String, Object> auth = new HashMap<>();
+                auth.put("animalId", saved.getPetId());
+                auth.put("veterinarianId", vet.getId());
+                auth.put("veterinarianName", "Dr. " + vet.getFirstName() + " " + vet.getLastName());
+                auth.put("veterinarianEmail", vet.getEmail());
+                auth.put("grantedDate", LocalDate.now().toString());
+                auth.put("expiryDate", LocalDate.now().plusMonths(1).toString());
+                auth.put("status", "Actif");
+                restTemplate.postForLocation(petpassServiceUrl + "/api/v1/animals/" + saved.getPetId() + "/authorizations", auth);
+            } catch (Exception ignored) {
+            }
+        }
+
         publishNotification(
                 NotificationType.APPOINTMENT_CONFIRMED,
                 saved.getOwnerId(),
                 saved.getId(),
-                String.format("Votre rendez-vous avec Dr %s %s du %s a été confirmé.",
+                String.format("Votre rendez-vous avec Dr %s %s du %s a ?t? confirm?.",
                         vet.getFirstName(), vet.getLastName(),
                         saved.getSlot().getStartTime().format(SLOT_FMT))
         );
         return mapper.toAppointmentResponse(saved);
     }
-
-    // ── Complete (US09 / E09) ─────────────────────────────────────────────────
 
     @Transactional
     public AppointmentResponse complete(Long appointmentId) {
@@ -358,6 +363,7 @@ public class AppointmentService {
      */
     private void publishNotification(NotificationType type, Long recipientId,
                                      Long appointmentId, String message) {
+        if (recipientId == null) return;
         NotificationEvent event = NotificationEvent.builder(this)
                 .type(type)
                 .recipientId(recipientId)
@@ -366,5 +372,31 @@ public class AppointmentService {
                 .autoKey()
                 .build();
         eventPublisher.publishEvent(event);
+    }
+
+    /**
+     * Best-effort resolution of a vet's user id from auth-service by email.
+     * Uses existing public authenticated endpoint /api/utilisateurs/veterinaires.
+     * Returns null when unavailable (notification is then skipped for vet side).
+     */
+    private Long resolveVetUserIdByEmail(String email) {
+        if (email == null || email.isBlank() || restTemplate == null) return null;
+        String[] bases = new String[]{"http://localhost:8091", "http://localhost:8081"};
+        for (String base : bases) {
+            try {
+                @SuppressWarnings("unchecked")
+                java.util.List<java.util.Map<String, Object>> vets = restTemplate.getForObject(
+                        base + "/api/utilisateurs/veterinaires", java.util.List.class);
+                if (vets == null) continue;
+                for (java.util.Map<String, Object> v : vets) {
+                    Object e = v.get("email");
+                    if (e != null && email.equalsIgnoreCase(String.valueOf(e)) && v.get("id") != null) {
+                        return Long.valueOf(String.valueOf(v.get("id")));
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
     }
 }

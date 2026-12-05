@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
@@ -6,6 +6,9 @@ import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { VetService } from '../../services/vet.service';
 import { ToastService } from '../../components/ui/toast/toast.service';
+import { VetAvailability, VetAvailabilityRequest, DayOfWeek } from '../../models/vet-availability.model';
+import { AppointmentResponse } from '../../models/appointment.model';
+import { Slot } from '../../models/slot.model';
 
 interface ScheduleEvent {
   id: number;
@@ -20,11 +23,18 @@ interface ScheduleEvent {
   theme: 'mint' | 'blue' | 'indigo';
 }
 
+interface SlotOption {
+  value: string;
+  label: string;
+  start: string;
+  end: string;
+}
+
 interface DayAvailability {
   dayIndex: number; // 0 = Lundi .. 6 = Dimanche
   label: string;
   enabled: boolean;
-  range: string;
+  selectedSlots: string[]; // ex: ['08:00-09:00', ...]
 }
 
 interface WeekDayCol {
@@ -158,7 +168,7 @@ interface WeekDayCol {
           type="button"
           class="status-badge-pill"
           [class.offline]="!masterAvailable()"
-          (click)="masterAvailable.set(!masterAvailable())"
+          (click)="toggleMasterAvailability()"
         >
           <span class="dot"></span>
           {{ masterAvailable() ? 'Disponible' : 'Indisponible' }}
@@ -277,7 +287,7 @@ interface WeekDayCol {
               <h3>Mes disponibilités</h3>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" [ngModel]="masterAvailable()" (ngModelChange)="masterAvailable.set($event)" />
+              <input type="checkbox" [ngModel]="masterAvailable()" (ngModelChange)="onMasterAvailabilityChange($event)" />
               <span class="slider"></span>
             </label>
           </div>
@@ -290,17 +300,30 @@ interface WeekDayCol {
                 <span class="day-label">{{ day.label }}</span>
 
                 @if (day.enabled) {
-                  <select class="range-select" [(ngModel)]="day.range">
-                    <option value="08:00 - 17:00">08:00 - 17:00</option>
-                    <option value="08:00 - 16:00">08:00 - 16:00</option>
-                    <option value="09:00 - 18:00">09:00 - 18:00</option>
-                    <option value="09:00 - 13:00">09:00 - 13:00</option>
-                    <option value="14:00 - 18:00">14:00 - 18:00</option>
-                  </select>
+                  <div class="slot-picker">
+                    <button type="button" class="slot-picker-trigger" (click)="toggleSlotPicker(day.dayIndex)">
+                      <span>{{ slotSummary(day) }}</span>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                        <polyline points="6 9 12 15 18 9"/>
+                      </svg>
+                    </button>
+                    @if (openSlotPickerDay() === day.dayIndex) {
+                      <div class="slot-picker-panel">
+                        @for (opt of slotOptions; track opt.value) {
+                          <label class="slot-option">
+                            <input type="checkbox"
+                              [checked]="isSlotSelected(day, opt.value)"
+                              (change)="toggleSlot(day.dayIndex, opt.value, $any($event.target).checked)" />
+                            <span>{{ opt.label }}</span>
+                          </label>
+                        }
+                      </div>
+                    }
+                  </div>
                 } @else {
                   <div class="day-off-toggle">
                     <label class="toggle-switch small">
-                      <input type="checkbox" [(ngModel)]="day.enabled" />
+                      <input type="checkbox" [ngModel]="day.enabled" (ngModelChange)="onDayEnabledChange(day.dayIndex, $event)" />
                       <span class="slider"></span>
                     </label>
                   </div>
@@ -530,14 +553,13 @@ interface WeekDayCol {
 
               <div class="appt-modal-actions">
                 @if ((appt.status || '').toUpperCase() === 'PENDING') {
-                  <button type="button" class="btn-today" (click)="confirmVisit(appt.id); closeApptDetails()">✓ Confirmer</button>
+                  <button type="button" class="btn-today" (click)="confirmVisit(appt.id); closeApptDetails()">Confirmer</button>
+                  <button type="button" class="appt-modal-secondary" (click)="rejectVisit(appt.id)">Refuser</button>
                 } @else if ((appt.status || '').toUpperCase() === 'CONFIRMED') {
-                  <button type="button" class="btn-today" (click)="completeVisit(appt.id); closeApptDetails()">✓ Terminer la visite</button>
+                  <button type="button" class="btn-today" (click)="completeVisit(appt.id); closeApptDetails()">Terminer</button>
+                  <button type="button" class="appt-modal-secondary" (click)="cancelVisit(appt.id)">Annuler</button>
                 }
-                <button type="button" class="appt-modal-secondary" (click)="closeApptDetails()">Fermer</button>
-              </div>
-            } @else {
-              <div class="appt-modal-info">Impossible de charger les détails de ce rendez-vous.</div>
+                <button type="button" class="appt-modal-secondary" (click)="closeApptDetails()">Fermer</button></div>
             }
           </div>
         </div>
@@ -1078,6 +1100,54 @@ interface WeekDayCol {
       cursor: pointer;
     }
 
+    .slot-picker { position: relative; width: 180px; }
+    .slot-picker-trigger {
+      width: 100%;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 6px 30px 6px 12px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #091e3a;
+      background: #ffffff;
+      cursor: pointer;
+      span { text-align: center; width: 100%; }
+      svg { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); }
+    }
+    .slot-picker-panel {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      z-index: 20;
+      width: 240px;
+      max-height: 260px;
+      overflow: auto;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      box-shadow: 0 10px 24px rgba(9, 30, 58, 0.12);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .slot-option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 6px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      color: #334155;
+      cursor: pointer;
+      &:hover { background: #f0fdf4; }
+      input[type="checkbox"] { accent-color: #0d9468; width: 15px; height: 15px; cursor: pointer; }
+    }
+
     /* Toggle Switch */
     .toggle-switch {
       position: relative;
@@ -1570,12 +1640,24 @@ export class VetScheduleComponent implements OnInit {
   private readonly toast = inject(ToastService);
 
   readonly hours = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+  readonly slotOptions: SlotOption[] = [
+    { value: '08:00-09:00', label: '08h00 - 09h00', start: '08:00', end: '09:00' },
+    { value: '09:00-10:00', label: '09h00 - 10h00', start: '09:00', end: '10:00' },
+    { value: '10:00-11:00', label: '10h00 - 11h00', start: '10:00', end: '11:00' },
+    { value: '11:00-12:00', label: '11h00 - 12h00', start: '11:00', end: '12:00' },
+    { value: '12:00-13:00', label: '12h00 - 13h00', start: '12:00', end: '13:00' },
+    { value: '13:00-14:00', label: '13h00 - 14h00', start: '13:00', end: '14:00' },
+    { value: '14:00-15:00', label: '14h00 - 15h00', start: '14:00', end: '15:00' },
+    { value: '15:00-16:00', label: '15h00 - 16h00', start: '15:00', end: '16:00' },
+    { value: '16:00-17:00', label: '16h00 - 17h00', start: '16:00', end: '17:00' },
+  ];
   readonly displayMode = signal<'calendar' | 'list'>('calendar');
   readonly granularity = signal<'week' | 'month' | 'day'>('week');
   readonly masterAvailable = signal(true);
   readonly savingSlots = signal(false);
   readonly currentVetId = signal<number | null>(null);
   readonly vetRating = signal<number | null>(null);
+  readonly openSlotPickerDay = signal<number | null>(null);
 
   /* ── Semaine affichée (démarre au lundi de la semaine courante) ── */
   readonly weekStart = signal<Date>(this.getMonday(new Date()));
@@ -1687,13 +1769,13 @@ export class VetScheduleComponent implements OnInit {
 
   /* ── Disponibilités (config hebdomadaire) ── */
   readonly availabilities = signal<DayAvailability[]>([
-    { dayIndex: 0, label: 'Lundi',    enabled: true,  range: '08:00 - 17:00' },
-    { dayIndex: 1, label: 'Mardi',    enabled: true,  range: '08:00 - 17:00' },
-    { dayIndex: 2, label: 'Mercredi', enabled: true,  range: '08:00 - 17:00' },
-    { dayIndex: 3, label: 'Jeudi',    enabled: true,  range: '08:00 - 17:00' },
-    { dayIndex: 4, label: 'Vendredi', enabled: true,  range: '08:00 - 16:00' },
-    { dayIndex: 5, label: 'Samedi',   enabled: false, range: '09:00 - 13:00' },
-    { dayIndex: 6, label: 'Dimanche', enabled: false, range: '09:00 - 13:00' },
+    { dayIndex: 0, label: 'Lundi',    enabled: true,  selectedSlots: ['08:00-09:00','09:00-10:00','10:00-11:00','11:00-12:00','12:00-13:00','13:00-14:00','14:00-15:00','15:00-16:00','16:00-17:00'] },
+    { dayIndex: 1, label: 'Mardi',    enabled: true,  selectedSlots: ['08:00-09:00','09:00-10:00','10:00-11:00','11:00-12:00','12:00-13:00','13:00-14:00','14:00-15:00','15:00-16:00','16:00-17:00'] },
+    { dayIndex: 2, label: 'Mercredi', enabled: true,  selectedSlots: ['08:00-09:00','09:00-10:00','10:00-11:00','11:00-12:00','12:00-13:00','13:00-14:00','14:00-15:00','15:00-16:00','16:00-17:00'] },
+    { dayIndex: 3, label: 'Jeudi',    enabled: true,  selectedSlots: ['08:00-09:00','09:00-10:00','10:00-11:00','11:00-12:00','12:00-13:00','13:00-14:00','14:00-15:00','15:00-16:00','16:00-17:00'] },
+    { dayIndex: 4, label: 'Vendredi', enabled: true,  selectedSlots: ['08:00-09:00','09:00-10:00','10:00-11:00','11:00-12:00','12:00-13:00','13:00-14:00'] },
+    { dayIndex: 5, label: 'Samedi',   enabled: false, selectedSlots: ['08:00-09:00','09:00-10:00','10:00-11:00','11:00-12:00','12:00-13:00','13:00-14:00','14:00-15:00','15:00-16:00','16:00-17:00'] },
+    { dayIndex: 6, label: 'Dimanche', enabled: false, selectedSlots: ['08:00-09:00','09:00-10:00','10:00-11:00','11:00-12:00','12:00-13:00','13:00-14:00','14:00-15:00','15:00-16:00','16:00-17:00'] },
   ]);
 
   private authHeaders(): HttpHeaders {
@@ -1723,14 +1805,78 @@ export class VetScheduleComponent implements OnInit {
         forkJoin({
           vetAppts: this.http.get<any[]>(`/api/v1/appointments/vet/${matchedVet.id}`, { headers }).pipe(catchError(() => of([]))),
           slots: this.vetService.getAllSlots(matchedVet.id).pipe(catchError(() => of([]))),
-        }).subscribe(({ vetAppts, slots }) => {
+          availabilities: this.vetService.getVetAvailabilities(matchedVet.id).pipe(catchError(() => of([]))),
+        }).subscribe(({ vetAppts, slots, availabilities }) => {
           this.allAppointments.set(vetAppts || []);
           this.slotsList.set(slots as any[]);
+          
+          // Load existing availabilities into the UI
+          if (availabilities && availabilities.length > 0) {
+            this.loadExistingAvailabilities(availabilities);
+          }
         });
       } else {
         this.allAppointments.set([]);
       }
     });
+  }
+
+  private loadExistingAvailabilities(availabilities: VetAvailability[]): void {
+    const dayOfWeekMap: Record<string, number> = {
+      'MONDAY': 0,
+      'TUESDAY': 1,
+      'WEDNESDAY': 2,
+      'THURSDAY': 3,
+      'FRIDAY': 4,
+      'SATURDAY': 5,
+      'SUNDAY': 6
+    };
+
+    const currentAvails = this.availabilities().map(d => ({ ...d, selectedSlots: [] as string[], enabled: false }));
+    const byDay = new Map<number, VetAvailability[]>();
+    for (const avail of availabilities) {
+      const dayIndex = dayOfWeekMap[avail.dayOfWeek];
+      if (dayIndex === undefined) continue;
+      if (!byDay.has(dayIndex)) byDay.set(dayIndex, []);
+      byDay.get(dayIndex)!.push(avail);
+    }
+
+    byDay.forEach((dayAvails, dayIndex) => {
+      if (dayIndex < 0 || dayIndex >= currentAvails.length) return;
+      const slots = new Set<string>();
+      let enabled = false;
+      for (const avail of dayAvails) {
+        if (avail.enabled) enabled = true;
+        const start = this.toMinutes(avail.startTime.substring(0, 5));
+        const end = this.toMinutes(avail.endTime.substring(0, 5));
+        const step = avail.slotDurationMinutes || 60;
+        for (let t = start; t + step <= end; t += step) {
+          const s = this.fromMinutes(t);
+          const e = this.fromMinutes(t + step);
+          const key = `${s}-${e}`;
+          if (this.slotOptions.some(o => o.value === key)) slots.add(key);
+        }
+      }
+      currentAvails[dayIndex].enabled = enabled;
+      currentAvails[dayIndex].selectedSlots = this.slotOptions.map(o => o.value).filter(v => slots.has(v));
+    });
+
+    // Keep default selection for days with no saved availability (but keep them disabled as before)
+    this.availabilities.set(currentAvails.map((d, i) => {
+      const had = byDay.has(i);
+      if (had) return d;
+      const def = this.defaultSelectedSlotsForDay(i);
+      return { ...d, enabled: this.defaultEnabledForDay(i), selectedSlots: def };
+    }));
+  }
+
+  private defaultSelectedSlotsForDay(dayIndex: number): string[] {
+    if (dayIndex === 4) return this.slotOptions.filter(o => o.start >= '08:00' && o.end <= '14:00').map(o => o.value);
+    return this.slotOptions.map(o => o.value);
+  }
+
+  private defaultEnabledForDay(dayIndex: number): boolean {
+    return dayIndex >= 0 && dayIndex <= 4;
   }
 
   eventsForCell(dayIndex: number, hour: number): ScheduleEvent[] {
@@ -1739,6 +1885,67 @@ export class VetScheduleComponent implements OnInit {
 
   formatHour(h: number): string {
     return `${h < 10 ? '0' : ''}${h}:00`;
+  }
+
+  toggleSlotPicker(dayIndex: number): void {
+    if (!this.masterAvailable()) {
+      this.toast.show('Activez “Disponible” pour modifier les créneaux.', 'info');
+      return;
+    }
+    this.openSlotPickerDay.set(this.openSlotPickerDay() === dayIndex ? null : dayIndex);
+  }
+
+  toggleMasterAvailability(): void {
+    this.onMasterAvailabilityChange(!this.masterAvailable());
+  }
+
+  onMasterAvailabilityChange(next: boolean): void {
+    this.masterAvailable.set(next);
+    this.openSlotPickerDay.set(null);
+    if (next) {
+      this.toast.show('Disponibilité activée.', 'success');
+    } else {
+      this.availabilities.update(days => days.map(d => ({ ...d, enabled: false })));
+      this.toast.show('Mode indisponible : créneaux désactivés.', 'info');
+    }
+  }
+
+  isSlotSelected(day: DayAvailability, slotValue: string): boolean {
+    return day.selectedSlots.includes(slotValue);
+  }
+
+  toggleSlot(dayIndex: number, slotValue: string, checked: boolean): void {
+    if (!this.masterAvailable()) {
+      this.toast.show('Activez “Disponible” avant de choisir des créneaux.', 'info');
+      return;
+    }
+    this.availabilities.update(days => days.map(d => {
+      if (d.dayIndex !== dayIndex) return d;
+      const set = new Set(d.selectedSlots);
+      if (checked) set.add(slotValue); else set.delete(slotValue);
+      const ordered = this.slotOptions.map(o => o.value).filter(v => set.has(v));
+      return { ...d, selectedSlots: ordered };
+    }));
+  }
+
+  onDayEnabledChange(dayIndex: number, enabled: boolean): void {
+    if (!this.masterAvailable() && enabled) {
+      this.toast.show('Activez “Disponible” d’abord.', 'info');
+      this.availabilities.update(days => days.map(d => d.dayIndex === dayIndex ? { ...d, enabled: false } : d));
+      return;
+    }
+    this.availabilities.update(days => days.map(d => d.dayIndex === dayIndex ? { ...d, enabled } : d));
+    if (!enabled && this.openSlotPickerDay() === dayIndex) this.openSlotPickerDay.set(null);
+  }
+
+  slotSummary(day: DayAvailability): string {
+    if (day.selectedSlots.length === 0) return 'Choisir des créneaux';
+    const selected = this.slotOptions.filter(o => day.selectedSlots.includes(o.value));
+    const first = selected[0];
+    const last = selected[selected.length - 1];
+    if (!first || !last) return 'Choisir des créneaux';
+    if (selected.length === 1) return first.label;
+    return `${first.start.replace(':', 'h')} - ${last.end.replace(':', 'h')}`;
   }
 
   shiftWeek(delta: number): void {
@@ -1754,30 +1961,44 @@ export class VetScheduleComponent implements OnInit {
   confirmVisit(appointmentId: number): void {
     this.vetService.confirmAppointment(appointmentId).subscribe({
       next: () => {
-        this.toast.show('Date de visite confirmée et ajoutée à l\'historique PetPass.', 'success');
+        this.toast.show('Rendez-vous confirmé.', 'success');
         this.ngOnInit();
       },
-      error: () => this.toast.show('Impossible de confirmer ce rendez-vous.', 'error')
+      error: () => this.toast.show('Confirmation impossible.', 'error')
     });
   }
 
   completeVisit(appointmentId: number): void {
     this.vetService.completeAppointment(appointmentId).subscribe({
       next: () => {
-        this.toast.show('Visite marquée effectuée et enregistrée dans le carnet médical.', 'success');
+        this.toast.show('Visite terminée.', 'success');
         this.ngOnInit();
       },
-      error: () => this.toast.show('Impossible de terminer ce rendez-vous.', 'error')
+      error: () => this.toast.show('Action impossible.', 'error')
     });
   }
 
-  cancelVisit(appointmentId: number): void {
+    cancelVisit(appointmentId: number): void {
+    if (!confirm('Annuler ce rendez-vous ?')) return;
     this.vetService.cancelAppointment(appointmentId).subscribe({
       next: () => {
         this.toast.show('Rendez-vous annulé.', 'success');
+        this.closeApptDetails();
         this.ngOnInit();
       },
-      error: () => this.toast.show('Impossible d\'annuler ce rendez-vous.', 'error')
+      error: () => this.toast.show('Annulation impossible.', 'error')
+    });
+  }
+
+  rejectVisit(appointmentId: number): void {
+    const reason = prompt('Motif du refus (optionnel) :') || '';
+    this.vetService.rejectAppointment(appointmentId, reason).subscribe({
+      next: () => {
+        this.toast.show('Demande refusée.', 'success');
+        this.closeApptDetails();
+        this.ngOnInit();
+      },
+      error: (err: any) => this.toast.show(err?.error?.message || 'Refus impossible.', 'error')
     });
   }
 
@@ -1797,7 +2018,7 @@ export class VetScheduleComponent implements OnInit {
         this.detailAppointment.set(cached);
         this.detailLoading.set(false);
         if (!cached) {
-          this.toast.show('Impossible de charger les détails de ce rendez-vous.', 'error');
+          this.toast.show('Chargement du rendez-vous impossible.', 'error');
         }
       }
     });
@@ -1860,25 +2081,25 @@ export class VetScheduleComponent implements OnInit {
 
   blockSlot(slot: any): void {
     if ((slot.status || '').toUpperCase() === 'BOOKED') {
-      this.toast.show('Ce créneau est déjà réservé : blocage impossible.', 'error');
+      this.toast.show('Créneau réservé : blocage impossible.', 'info');
       return;
     }
     this.vetService.blockSlot(slot.id).subscribe({
       next: () => {
-        this.toast.show('Créneau bloqué : il n\'est plus réservable.', 'success');
+        this.toast.show('Créneau bloqué.', 'success');
         this.reloadSlots();
       },
-      error: () => this.toast.show('Impossible de bloquer ce créneau.', 'error')
+      error: () => this.toast.show('Blocage impossible.', 'error')
     });
   }
 
   openSlot(slot: any): void {
     this.vetService.openSlot(slot.id).subscribe({
       next: () => {
-        this.toast.show('Créneau de nouveau disponible.', 'success');
+        this.toast.show('Créneau rouvert.', 'success');
         this.reloadSlots();
       },
-      error: () => this.toast.show('Impossible de rouvrir ce créneau.', 'error')
+      error: () => this.toast.show('Réouverture impossible.', 'error')
     });
   }
 
@@ -1913,7 +2134,7 @@ export class VetScheduleComponent implements OnInit {
     if (!vetId) {
       const user = this.authService.currentUser();
       if (!user?.email) {
-        this.toast.show('Veuillez vous reconnecter pour enregistrer vos disponibilités.', 'error');
+        this.toast.show('Session expirée. Reconnectez-vous.', 'error');
         return;
       }
       this.savingSlots.set(true);
@@ -1931,7 +2152,7 @@ export class VetScheduleComponent implements OnInit {
       ).subscribe(createdVet => {
         if (createdVet?.id) {
           this.currentVetId.set(createdVet.id);
-          this.persistSlotsForVet(createdVet.id);
+          this.persistAvailabilitiesForVet(createdVet.id);
         } else {
           this.savingSlots.set(false);
           this.toast.show('Impossible de créer le profil vétérinaire dans PostgreSQL.', 'error');
@@ -1939,43 +2160,74 @@ export class VetScheduleComponent implements OnInit {
       });
       return;
     }
-    this.persistSlotsForVet(vetId);
+    this.persistAvailabilitiesForVet(vetId);
   }
 
-  private persistSlotsForVet(vetId: number): void {
-    const cols = this.weekDayCols();
-    const requests = this.availabilities()
-      .filter(d => d.enabled)
-      .map(d => {
-        const isoDate = cols[d.dayIndex]?.isoDate;
-        const [start, end] = d.range.split(' - ').map(s => s.trim());
-        return this.vetService.createSlot(vetId, {
-          startTime: `${isoDate}T${start}:00`,
-          endTime: `${isoDate}T${end}:00`,
-        }).pipe(catchError(() => of(null)));
-      });
+  private persistAvailabilitiesForVet(vetId: number): void {
+    const availabilityRequests: VetAvailabilityRequest[] = [];
+    const dayOfWeekMap: DayOfWeek[] = [
+      DayOfWeek.MONDAY,
+      DayOfWeek.TUESDAY,
+      DayOfWeek.WEDNESDAY,
+      DayOfWeek.THURSDAY,
+      DayOfWeek.FRIDAY,
+      DayOfWeek.SATURDAY,
+      DayOfWeek.SUNDAY
+    ];
 
-    if (requests.length === 0) {
+    this.availabilities().forEach((day) => {
+      if (!day.enabled) return;
+      for (const slotValue of day.selectedSlots) {
+        const opt = this.slotOptions.find(o => o.value === slotValue);
+        if (!opt) continue;
+        availabilityRequests.push({
+          dayOfWeek: dayOfWeekMap[day.dayIndex],
+          startTime: opt.start + ':00',
+          endTime: opt.end + ':00',
+          slotDurationMinutes: 60,
+          enabled: true
+        });
+      }
+    });
+
+    if (availabilityRequests.length === 0) {
       this.savingSlots.set(false);
-      this.toast.show('Aucun jour sélectionné', 'error');
+      this.toast.show('Aucun créneau sélectionné.', 'info');
       return;
     }
 
     this.savingSlots.set(true);
-    forkJoin(requests).subscribe(results => {
+    this.vetService.saveVetAvailabilities(vetId, availabilityRequests).pipe(
+      catchError(() => {
+        this.savingSlots.set(false);
+        this.toast.show('Enregistrement impossible. Réessayez.', 'error');
+        return of([]);
+      })
+    ).subscribe(savedAvailabilities => {
       this.savingSlots.set(false);
-      const created = results.filter(Boolean).length;
-      this.toast.show(
-        created > 0
-          ? `${created} créneau(x) enregistré(s) dans PostgreSQL !`
-          : 'Créneaux déjà existants ou non modifiés.',
-        created > 0 ? 'success' : 'info'
-      );
-      if (created > 0) {
+      if (savedAvailabilities.length > 0) {
+        this.openSlotPickerDay.set(null);
+        this.toast.show('Créneaux enregistrés.', 'success');
+
+        // Reload slots to reflect the new schedule
         this.vetService.getAllSlots(vetId).pipe(catchError(() => of([])))
-          .subscribe(slots => this.slotsList.set(slots as any[]));
+          .subscribe(slots => {
+            this.slotsList.set(slots as any[]);
+            this.ngOnInit();
+          });
       }
     });
+  }
+
+  private toMinutes(value: string): number {
+    const [h, m] = (value || '').split(':').map(Number);
+    return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+  }
+
+  private fromMinutes(total: number): string {
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   }
 
   onHeroImgErr(event: Event): void {

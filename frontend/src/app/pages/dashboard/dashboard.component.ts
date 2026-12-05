@@ -3,9 +3,7 @@ import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, forkJoin, of } from 'rxjs';
-import { AppointmentService } from '../../services/appointment.service';
 import { RescueService } from '../../services/rescue.service';
-import { SearchService } from '../../services/search.service';
 import { AuthService } from '../../services/auth.service';
 
 interface VetAppointment {
@@ -110,7 +108,7 @@ interface CareItem {
       <div class="stats-row">
 
         <!-- 1. Rendez-vous aujourd'hui -->
-        <div class="stat-card" (click)="goTo('/agenda')">
+        <div class="stat-card">
           <div class="stat-icon-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" width="34" height="34">
               <rect x="3" y="4" width="18" height="18" rx="2"/>
@@ -134,7 +132,7 @@ interface CareItem {
         </div>
 
         <!-- 2. Dossiers autorisés -->
-        <div class="stat-card" (click)="goTo('/mes-patients')">
+        <div class="stat-card">
           <div class="stat-icon-wrap">
             <svg viewBox="0 0 24 24" fill="#059669" width="34" height="34">
               <path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/>
@@ -153,7 +151,7 @@ interface CareItem {
         </div>
 
         <!-- 3. Demandes en attente -->
-        <div class="stat-card" (click)="goTo('/mes-patients')">
+        <div class="stat-card">
           <div class="stat-icon-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" width="34" height="34">
               <circle cx="12" cy="12" r="9"/>
@@ -176,7 +174,7 @@ interface CareItem {
         </div>
 
         <!-- 4. Missions de sauvetage -->
-        <div class="stat-card" (click)="goTo('/rescuecoordination')">
+        <div class="stat-card">
           <div class="stat-icon-wrap">
             <img src="assets/images/green-paw-3d.png" alt="Missions" class="kpi-paw-img"
                  (error)="onPawErr($event)" />
@@ -650,21 +648,10 @@ interface CareItem {
       gap: 16px;
       border: 1px solid #edf2f7;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.025);
-      cursor: pointer;
+      cursor: default;
       transition: all 0.25s ease;
       position: relative;
       overflow: hidden;
-
-      &:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 22px rgba(16, 185, 129, 0.1);
-        border-color: #d1fae5;
-        .stat-arrow-btn {
-          background: #059669;
-          color: #ffffff;
-          border-color: #059669;
-        }
-      }
     }
 
     .stat-icon-wrap {
@@ -1089,9 +1076,7 @@ export class DashboardComponent implements OnInit {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   private readonly http = inject(HttpClient);
-  readonly appointmentService = inject(AppointmentService);
   private readonly rescueService = inject(RescueService);
-  readonly searchService = inject(SearchService);
 
   /* ── Nom du vétérinaire depuis la session réelle ── */
   readonly vetFirstName = computed(() => {
@@ -1130,9 +1115,6 @@ export class DashboardComponent implements OnInit {
 
     forkJoin({
       vets: this.http.get<any[]>('/api/v1/vets', { headers }).pipe(catchError(() => of([]))),
-      ownerAppointments: userId
-        ? this.http.get<any[]>(`/api/v1/appointments/owner/${userId}`, { headers }).pipe(catchError(() => of([])))
-        : of([]),
       rescueKpis: this.rescueService.getKpis().pipe(
         catchError(() => of({ activeMissions: 0, respondersAvailable: 0, rescuedToday: 0, avgResponseTime: '--' }))
       ),
@@ -1140,7 +1122,7 @@ export class DashboardComponent implements OnInit {
       events: this.rescueService.getEvents().pipe(catchError(() => of([]))),
       reports: this.http.get<any[]>('/api/v1/reports', { headers }).pipe(catchError(() => of([]))),
       animals: this.http.get<any[]>('/api/v1/animals', { headers }).pipe(catchError(() => of([]))),
-    }).subscribe(({ vets, ownerAppointments, rescueKpis, missions, events, reports, animals }) => {
+    }).subscribe(({ vets, rescueKpis, missions, events, reports, animals }) => {
       const userEmail = (this.authService.userEmail() || '').toLowerCase();
       const matchedVet = userEmail ? (vets as any[]).find(v => (v.email || '').toLowerCase() === userEmail) : undefined;
 
@@ -1359,7 +1341,7 @@ export class DashboardComponent implements OnInit {
   }
 
   goTo(path: string): void {
-    this.router.navigate([path]);
+    this.router.navigateByUrl(path);
   }
 
   onAlertClick(alert: VetAlert): void {

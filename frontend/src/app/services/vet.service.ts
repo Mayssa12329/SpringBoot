@@ -6,6 +6,7 @@ import { Slot } from '../models/slot.model';
 import { SlotRequest } from '../models/slot-request.model';
 import { AppointmentRequest, AppointmentResponse, AppointmentModifyRequest } from '../models/appointment.model';
 import { WaitingListEntry, WaitingListRequest } from '../models/waiting-list.model';
+import { VetAvailability, VetAvailabilityRequest, VetException, VetExceptionRequest } from '../models/vet-availability.model';
 import { AuthService } from './auth.service';
 
 @Injectable({ providedIn: 'root' })
@@ -71,21 +72,31 @@ export class VetService {
         });
         (authVets || []).forEach(u => {
           const emailKey = (u.email || `auth-${u.id}`).toLowerCase();
-          if (!byEmail.has(emailKey)) {
+          const existing = byEmail.get(emailKey);
+          const avatarUrl = this.normalizeAvatar(u.avatarUrl ?? u.avatar_url);
+          if (existing) {
             byEmail.set(emailKey, {
-              id: Number(u.id),
-              firstName: u.prenom || '',
-              lastName: u.nom || '',
-              email: u.email || '',
-              phone: u.telephone || '',
-              clinicName: u.adresse || '',
-              address: u.adresse || '',
-              city: u.adresse || '',
-              consultationType: undefined,
-              active: true,
-              hasBookingProfile: false
+              ...existing,
+              avatarUrl: existing.avatarUrl || avatarUrl,
+              phone: existing.phone || u.telephone || '',
+              address: existing.address || u.adresse || ''
             });
+            return;
           }
+          byEmail.set(emailKey, {
+            id: Number(u.id),
+            firstName: u.prenom || '',
+            lastName: u.nom || '',
+            email: u.email || '',
+            phone: u.telephone || '',
+            clinicName: u.adresse || '',
+            address: u.adresse || '',
+            city: u.adresse || '',
+            consultationType: undefined,
+            active: true,
+            hasBookingProfile: false,
+            avatarUrl
+          });
         });
         return Array.from(byEmail.values()).sort((a, b) =>
           `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`, 'fr')
@@ -94,6 +105,13 @@ export class VetService {
     );
   }
 
+  private normalizeAvatar(value?: string | null): string {
+    if (!value) return '';
+    const trimmed = value.trim();
+    if (!trimmed) return '';
+    if (/^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('data:') || trimmed.startsWith('/')) return trimmed;
+    return '/' + trimmed.replace(/^\/+/, '');
+  }
   // ── Slots ─────────────────────────────────────────────────────────────────
 
   getAvailableSlots(vetId: number, date: string): Observable<Slot[]> {
@@ -128,6 +146,61 @@ export class VetService {
   /** Re-opens a BLOCKED slot — US14. */
   openSlot(slotId: number): Observable<Slot> {
     return this.http.patch<Slot>(`${this.apiBase}/vets/slots/${slotId}/open`, {}, {
+      headers: this.authHeaders()
+    });
+  }
+
+  // ── Vet Availabilities (new) ─────────────────────────────────────────────
+
+  /** Get recurring availabilities for a vet */
+  getVetAvailabilities(vetId: number): Observable<VetAvailability[]> {
+    return this.http.get<VetAvailability[]>(`${this.apiBase}/vets/${vetId}/availabilities`, {
+      headers: this.authHeaders()
+    });
+  }
+
+  /** Save/update recurring availabilities for a vet */
+  saveVetAvailabilities(vetId: number, availabilities: VetAvailabilityRequest[]): Observable<VetAvailability[]> {
+    return this.http.post<VetAvailability[]>(`${this.apiBase}/vets/${vetId}/availabilities`, availabilities, {
+      headers: this.authHeaders()
+    });
+  }
+
+  /** Delete a specific availability */
+  deleteVetAvailability(vetId: number, availabilityId: number): Observable<void> {
+    return this.http.delete<void>(`${this.apiBase}/vets/${vetId}/availabilities/${availabilityId}`, {
+      headers: this.authHeaders()
+    });
+  }
+
+  /** Add an exception (absence or special hours) */
+  addVetException(vetId: number, exception: VetExceptionRequest): Observable<void> {
+    return this.http.post<void>(`${this.apiBase}/vets/${vetId}/availabilities/exceptions`, exception, {
+      headers: this.authHeaders()
+    });
+  }
+
+  /** Get exceptions for a vet in a date range */
+  getVetExceptions(vetId: number, fromDate: string, toDate: string): Observable<VetException[]> {
+    const params = new HttpParams().set('fromDate', fromDate).set('toDate', toDate);
+    return this.http.get<VetException[]>(`${this.apiBase}/vets/${vetId}/availabilities/exceptions`, {
+      params,
+      headers: this.authHeaders()
+    });
+  }
+
+  /** Delete an exception */
+  deleteVetException(vetId: number, exceptionId: number): Observable<void> {
+    return this.http.delete<void>(`${this.apiBase}/vets/${vetId}/availabilities/exceptions/${exceptionId}`, {
+      headers: this.authHeaders()
+    });
+  }
+
+  /** Manually trigger slot generation */
+  generateSlots(vetId: number, fromDate: string, toDate: string): Observable<{message: string}> {
+    const params = new HttpParams().set('fromDate', fromDate).set('toDate', toDate);
+    return this.http.post<{message: string}>(`${this.apiBase}/vets/${vetId}/availabilities/generate-slots`, {}, {
+      params,
       headers: this.authHeaders()
     });
   }
@@ -168,7 +241,12 @@ export class VetService {
     });
   }
 
-  /** Confirm a pending appointment date (Vet). */
+  rejectAppointment(id: number, reason?: string): Observable<AppointmentResponse> {
+    return this.http.patch<AppointmentResponse>(`${this.apiBase}/appointments/${id}/reject`, { reason: reason || '' }, {
+      headers: this.authHeaders()
+    });
+  }
+
   confirmAppointment(id: number): Observable<AppointmentResponse> {
     return this.http.patch<AppointmentResponse>(`${this.apiBase}/appointments/${id}/confirm`, {}, {
       headers: this.authHeaders()

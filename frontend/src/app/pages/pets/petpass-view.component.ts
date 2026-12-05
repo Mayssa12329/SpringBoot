@@ -812,22 +812,25 @@ import { Vet } from '../../models/vet.model';
                     <td class="col-vet">
                       <div class="vet-avatar-small">Dr</div>
                       <div class="vet-text">
-                        <span class="vet-name">{{ auth.veterinarianName || '—' }}</span>
+                        <span class="vet-name">{{ auth.veterinarianName || 'V?t?rinaire' }}</span>
                       </div>
                     </td>
                     <td><span class="scope-pill {{ (auth.accessScope || auth.scope || '').toLowerCase() }}">{{ formatScopeLabel(auth.accessScope || auth.scope) }}</span></td>
-                    <td>{{ auth.grantedAt | date:'dd/MM/yyyy' }}</td>
+                    <td>{{ (auth.grantedAt || auth.expiresAt) | date:'dd/MM/yyyy' }}</td>
                     <td>{{ auth.expiresAt | date:'dd/MM/yyyy' }}</td>
                     <td>
-                      <span class="status-indicator" [class.active]="auth.active">
-                        {{ auth.isRevoked ? 'RÉVOQUÉ' : (auth.expired ? 'EXPIRÉ' : (auth.active ? 'ACTIF' : (auth.status || 'INACTIF'))) }}
+                      <span class="status-indicator" [class.active]="auth.active" [class.pending]="isPendingAuth(auth)">
+                        {{ getAuthStatusLabel(auth) }}
                       </span>
                     </td>
-                    <td>
-                      @if (auth.active) {
-                        <button class="btn-revoke" (click)="revokeAccess(auth.id)">Révoquer</button>
+                    <td class="auth-actions-cell">
+                      @if (isPendingAuth(auth)) {
+                        <button class="btn-approve-auth" (click)="approveAccessRequest(auth)">Accepter</button>
+                        <button class="btn-revoke" (click)="rejectAccessRequest(auth.id)">Refuser</button>
+                      } @else if (auth.active) {
+                        <button class="btn-revoke" (click)="revokeAccess(auth.id)">R?voquer</button>
                       } @else {
-                        <span class="revoked-label">{{ auth.expired ? 'Expiré' : 'Révoqué' }}</span>
+                        <span class="revoked-label">{{ auth.expired ? 'Expir?' : 'R?voqu?' }}</span>
                       }
                     </td>
                   </tr>
@@ -4998,15 +5001,61 @@ export class PetPassViewComponent implements OnInit {
     });
   }
 
-  revokeAccess(authId: number): void {
+    revokeAccess(authId: number): void {
     const petId = this.currentPet().id;
     this.petPassService.revokeAccess(petId, authId).subscribe({
       next: () => {
-        this.toast.show('Autorisation révoquée avec succès', 'info');
+        this.toast.show('Autorisation r?voqu?e.', 'info');
       }
     });
   }
 
+  isPendingAuth(auth: any): boolean {
+    const s = String(auth?.status || '').toUpperCase();
+    return (s === 'PENDING' || s === 'EN_ATTENTE') && !auth?.isRevoked && !auth?.expired;
+  }
+
+  getAuthStatusLabel(auth: any): string {
+    if (this.isPendingAuth(auth)) return 'EN ATTENTE';
+    if (auth?.isRevoked) return 'R?VOQU?';
+    if (auth?.expired) return 'EXPIR?';
+    if (auth?.active) return 'ACTIF';
+    return String(auth?.status || 'INACTIF').toUpperCase();
+  }
+
+  approveAccessRequest(auth: any): void {
+    const petId = this.currentPet().id;
+    const today = new Date();
+    const expiry = new Date(today); expiry.setDate(expiry.getDate() + 30);
+    this.petPassService.grantAccess(petId, {
+      veterinarianId: Number(auth.veterinarianId),
+      veterinarianName: auth.veterinarianName || '',
+      veterinarianEmail: auth.veterinarianEmail || '',
+      accessScope: (auth.accessScope || auth.scope || 'FULL_ACCESS') as any,
+      expiresAt: expiry.toISOString().slice(0, 19),
+      grantedDate: today.toISOString().slice(0, 10),
+      status: 'Actif'
+    }).subscribe({
+      next: () => {
+        // best-effort: marquer l'ancienne demande comme r?voqu?e (endpoint r?el existant)
+        if (auth?.id) this.petPassService.revokeAccess(petId, Number(auth.id)).subscribe({ next: () => {}, error: () => {} });
+        this.toast.show('Demande accept?e. Acc?s v?t?rinaire accord?.', 'success');
+        this.petPassService.loadAuthorizations(petId);
+      },
+      error: (err: any) => this.toast.show(err?.error?.message || "Erreur lors de l'acceptation", 'error')
+    });
+  }
+
+  rejectAccessRequest(authId: number): void {
+    const petId = this.currentPet().id;
+    this.petPassService.revokeAccess(petId, authId).subscribe({
+      next: () => {
+        this.toast.show('Demande refus?e.', 'info');
+        this.petPassService.loadAuthorizations(petId);
+      },
+      error: () => this.toast.show('Impossible de refuser cette demande.', 'error')
+    });
+  }
   refreshEligibility(): void {
     const petId = this.currentPet().id;
     this.petPassService.loadEligibility(petId);

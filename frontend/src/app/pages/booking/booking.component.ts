@@ -163,10 +163,19 @@ export class BookingComponent implements OnInit {
     this.loading = true;
     this.loadError = '';
 
-    // Charge tous les vétérinaires depuis vetbooking-service (+ auth-service si ALL)
     const vets$ = consultationType
-      ? this.vetService.getVets(undefined, consultationType).pipe(
-          map(list => (list || []).map(v => ({ ...v, hasBookingProfile: true })))
+      ? forkJoin({
+          bookingVets: this.vetService.getVets(undefined, consultationType).pipe(catchError(() => of([] as Vet[]))),
+          profiles: this.vetService.getVetProfiles()
+        }).pipe(
+          map(({ bookingVets, profiles }) => {
+            const profileByEmail = new Map((profiles || []).map(p => [(p.email || '').toLowerCase(), p]));
+            return (bookingVets || []).map(v => {
+              const p = profileByEmail.get((v.email || '').toLowerCase());
+              const avatarUrl = this.normalizeAvatar(p?.avatarUrl || v.avatarUrl);
+              return { ...v, hasBookingProfile: true, avatarUrl: avatarUrl || v.avatarUrl };
+            });
+          })
         )
       : this.vetService.getAllAvailableVets();
 
@@ -313,10 +322,25 @@ private getSlotsFor(vetId: number, dateKey: string): Observable<Slot[]> {
           byId.set(s.id, s);
         }
       }
+      // Source principale pour le propri?taire: les slots AVAILABLE r?els en DB.
       for (const s of (avail || [])) {
-        byId.set(s.id, s);
+        if ((s.startTime || '').startsWith(dateKey)) byId.set(s.id, s);
       }
-      return Array.from(byId.values()).sort((a, b) => a.startTime.localeCompare(b.startTime));
+      const slots = Array.from(byId.values())
+        .filter(s => (s.startTime || '').startsWith(dateKey))
+        .sort((a, b) => {
+          const t = (a.startTime || '').localeCompare(b.startTime || '');
+          if (t !== 0) return t;
+          const da = new Date(a.endTime).getTime() - new Date(a.startTime).getTime();
+          const db = new Date(b.endTime).getTime() - new Date(b.startTime).getTime();
+          return da - db; // pr?f?rer le cr?neau le plus pr?cis
+        });
+      const byStart = new Map<string, Slot>();
+      for (const s of slots) {
+        const key = (s.startTime || '').slice(0, 16);
+        if (!byStart.has(key)) byStart.set(key, s);
+      }
+      return Array.from(byStart.values());
     }),
     shareReplay(1),
     tap(slots => this.slotCache.set(cacheKey, slots)),
@@ -366,13 +390,16 @@ formatDateForApi(date: Date): string {
     this.cdr.detectChanges();
   }
 
- formatSlotTime(isoTime: string): string {
-  const time = isoTime.includes('T') ? isoTime.split('T')[1].slice(0, 5) : isoTime.slice(0, 5);
-  const [hourValue, minuteValue] = time.split(':').map(Number);
-  if (!Number.isFinite(hourValue) || !Number.isFinite(minuteValue)) return isoTime;
-  const hour = hourValue % 12 || 12;
-  const period = hourValue >= 12 ? 'PM' : 'AM';
-  return `${hour}:${String(minuteValue).padStart(2, '0')} ${period}`;
+ formatSlotTime(isoTime: string, endIsoTime?: string): string {
+  const fmt = (v: string) => {
+    const time = v.includes('T') ? v.split('T')[1].slice(0, 5) : v.slice(0, 5);
+    const [hourValue, minuteValue] = time.split(':').map(Number);
+    if (!Number.isFinite(hourValue) || !Number.isFinite(minuteValue)) return time;
+    return `${String(hourValue).padStart(2, '0')}:${String(minuteValue).padStart(2, '0')}`;
+  };
+  const start = fmt(isoTime);
+  if (!endIsoTime) return start;
+  return `${start} - ${fmt(endIsoTime)}`;
 }
   // ── Calendar ──────────────────────────────────────────────────────────────
 
@@ -493,7 +520,8 @@ selectDay(day: CalendarDay): void {
       slotId: this.selectedSlot.id,
       ownerId: user.id,
       petId: this.selectedPetId,
-      consultationType: this.selectedVet.consultationType
+      consultationType: this.selectedVet.consultationType,
+      notes: ''
     }).subscribe({
       next: () => {
         this.bookingSuccess = true;
@@ -695,6 +723,14 @@ selectDay(day: CalendarDay): void {
       DENTISTRY: 'Dentiste',            EMERGENCY: 'Vétérinaire urgentiste'
     };
     return map[type] ?? type;
+  }
+
+  private normalizeAvatar(value?: string | null): string {
+    if (!value) return '';
+    const trimmed = value.trim();
+    if (!trimmed) return '';
+    if (/^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('data:') || trimmed.startsWith('/')) return trimmed;
+    return '/' + trimmed.replace(/^\/+/, '');
   }
 
   scrollToBooking(): void {

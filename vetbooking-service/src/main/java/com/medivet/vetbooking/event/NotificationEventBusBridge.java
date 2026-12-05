@@ -33,12 +33,14 @@ public class NotificationEventBusBridge {
             null));
     }
 
-    private static String titre(NotificationType type) {
+        private static String titre(NotificationType type) {
         return switch (type) {
-            case APPOINTMENT_CONFIRMED -> "Rendez-vous confirmé";
-            case APPOINTMENT_MODIFIED -> "Rendez-vous modifié";
-            case APPOINTMENT_CANCELLED -> "Rendez-vous annulé";
-            case WAITING_LIST_OFFER -> "Créneau disponible";
+            case APPOINTMENT_REQUESTED -> "Demande de rendez-vous";
+            case APPOINTMENT_CONFIRMED -> "Rendez-vous confirm?";
+            case APPOINTMENT_MODIFIED  -> "Rendez-vous modifi?";
+            case APPOINTMENT_CANCELLED -> "Rendez-vous annul?";
+            case APPOINTMENT_REJECTED  -> "Demande refus?e";
+            case WAITING_LIST_OFFER    -> "Cr?neau disponible";
         };
     }
 }

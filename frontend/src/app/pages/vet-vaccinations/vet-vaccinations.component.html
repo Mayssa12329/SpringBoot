@@ -1,0 +1,351 @@
+<div class="vaccinations-page">
+  
+  <!-- HERO SECTION -->
+  <section class="hero-banner">
+    <div class="hero-bg">
+      <svg class="wave-bg" viewBox="0 0 1200 180" preserveAspectRatio="none">
+        <path d="M0,0 L1200,0 L1200,180 Q900,120 600,140 T0,120 Z" fill="url(#heroGrad)"/>
+        <defs>
+          <linearGradient id="heroGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#d4f6e7"/>
+            <stop offset="50%" stop-color="#bcefd8"/>
+            <stop offset="100%" stop-color="#a0e7c9"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      
+      <!-- Paw prints decorations -->
+      <div class="paw-print paw-1">
+        <svg viewBox="0 0 24 24" fill="#10b981">
+          <path d="M12 10.5c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+        </svg>
+      </div>
+      <div class="paw-print paw-2">
+        <svg viewBox="0 0 24 24" fill="#10b981">
+          <path d="M12 10.5c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+        </svg>
+      </div>
+      <div class="paw-print paw-3">
+        <svg viewBox="0 0 24 24" fill="#10b981">
+          <path d="M12 10.5c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="hero-content">
+      <div class="hero-left">
+        <div class="syringe-icon">
+          <svg viewBox="0 0 24 24" fill="#fff" width="48" height="48">
+            <path d="M17.73 12.02l3.98-3.98a.996.996 0 000-1.41l-4.34-4.34a.996.996 0 00-1.41 0l-3.98 3.98L8 2.29a.996.996 0 00-1.41 0L2.29 6.6a.996.996 0 000 1.41l3.98 3.98-2.69 2.69a.996.996 0 000 1.41l4.34 4.34c.39.39 1.02.39 1.41 0l2.69-2.69 3.98 3.98c.39.39 1.02.39 1.41 0l4.34-4.34a.996.996 0 000-1.41l-3.98-3.98z"/>
+          </svg>
+        </div>
+        <div class="hero-text">
+          <h1>Vaccinations et Traitements</h1>
+          <p>Suivez les vaccinations, traitements et soins de vos patients</p>
+        </div>
+      </div>
+      
+      <div class="hero-right">
+        <img src="assets/images/pets-hero.png" alt="Chien et chat" class="hero-pets" (error)="onImageError($event)">
+        <div class="hero-badge">
+          <span>Une santé optimale</span>
+          <span>pour vos animaux</span>
+          <svg viewBox="0 0 24 24" fill="#10b981" width="20" height="20">
+            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN CONTENT -->
+  <div class="main-container">
+    
+    <!-- LEFT SIDEBAR: PATIENTS LIST -->
+    <aside class="patients-sidebar">
+      <div class="sidebar-header">
+        <svg viewBox="0 0 24 24" fill="#10b981" width="20" height="20">
+          <path d="M12 10.5c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+        </svg>
+        <h2>Mes patients</h2>
+      </div>
+
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" width="18" height="18">
+          <circle cx="11" cy="11" r="8"/>
+          <path d="m21 21-4.35-4.35"/>
+        </svg>
+        <input 
+          type="text" 
+          placeholder="Rechercher un animal..." 
+          [(ngModel)]="searchQuery"
+          (ngModelChange)="searchQuery.set($event)"
+        >
+      </div>
+
+      <div class="patients-list">
+        @for (animal of animals(); track animal.id) {
+          <div 
+            class="patient-item" 
+            [class.selected]="selectedAnimal()?.id === animal.id"
+            (click)="selectAnimal(animal)"
+          >
+            <img [src]="animal.photoUrl" [alt]="animal.name" class="patient-photo" (error)="onImageError($event)">
+            <div class="patient-info">
+              <strong>{{ animal.name }}</strong>
+              <span>{{ animal.species }} • {{ getAge(animal.birthDate) }} ans</span>
+            </div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" width="18" height="18">
+              <polyline points="9 18 15 12 9 6"/>
+            </svg>
+          </div>
+        }
+      </div>
+
+      <button class="btn-add-animal" (click)="addAnimal()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" width="18" height="18">
+          <line x1="12" y1="5" x2="12" y2="19"/>
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+        Ajouter un animal
+      </button>
+
+      <div class="sidebar-banner">
+        <img src="assets/images/pets-care.png" alt="Soins" class="banner-img" (error)="onImageError($event)">
+        <div class="banner-content">
+          <h3>Ensemble pour<br>la santé animale</h3>
+          <svg viewBox="0 0 24 24" fill="#10b981" width="28" height="28">
+            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+          </svg>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MIDDLE: TREATMENTS HISTORY -->
+    <main class="treatments-main">
+      <div class="treatments-header">
+        <div class="header-left">
+          <svg viewBox="0 0 24 24" fill="#10b981" width="20" height="20">
+            <rect x="3" y="4" width="18" height="18" rx="3"/>
+            <line x1="16" y1="2" x2="16" y2="6" stroke="#10b981" stroke-width="2"/>
+            <line x1="8" y1="2" x2="8" y2="6" stroke="#10b981" stroke-width="2"/>
+            <line x1="3" y1="10" x2="21" y2="10" stroke="#10b981" stroke-width="2"/>
+          </svg>
+          <h2>Historique des soins</h2>
+        </div>
+
+        <div class="filter-dropdown">
+          <span>Toutes les actions</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" width="16" height="16">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="treatments-list">
+        @for (treatment of filteredTreatments(); track treatment.id) {
+          <div class="treatment-card">
+            <div class="treatment-status">
+              <div class="status-indicator"></div>
+            </div>
+            
+            <div class="treatment-icon" [class]="'icon-' + treatment.type">
+              @if (treatment.type === 'vaccination') {
+                <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
+                  <path d="M17.73 12.02l3.98-3.98a.996.996 0 000-1.41l-4.34-4.34a.996.996 0 00-1.41 0l-3.98 3.98L8 2.29a.996.996 0 00-1.41 0L2.29 6.6a.996.996 0 000 1.41l3.98 3.98-2.69 2.69a.996.996 0 000 1.41l4.34 4.34c.39.39 1.02.39 1.41 0l2.69-2.69 3.98 3.98c.39.39 1.02.39 1.41 0l4.34-4.34a.996.996 0 000-1.41l-3.98-3.98z"/>
+                </svg>
+              }
+              @else if (treatment.type === 'traitement') {
+                <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
+                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/>
+                </svg>
+              }
+              @else {
+                <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
+                  <path d="M19.5 3.5L18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2 4.5 3.5 3 2v20l1.5-1.5L6 22l1.5-1.5L9 22l1.5-1.5L12 22l1.5-1.5L15 22l1.5-1.5L18 22l1.5-1.5L21 22V2l-1.5 1.5z"/>
+                </svg>
+              }
+            </div>
+
+            <div class="treatment-content">
+              <h3>{{ treatment.title }}</h3>
+              <p>{{ treatment.description }}</p>
+            </div>
+
+            <span class="treatment-badge" [class]="'badge-' + treatment.badgeColor">
+              {{ treatment.status }}
+            </span>
+
+            <div class="treatment-meta">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" width="16" height="16">
+                <rect x="3" y="4" width="18" height="18" rx="3"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+              </svg>
+              <span>{{ treatment.date }}</span>
+            </div>
+
+            <div class="treatment-time">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" width="16" height="16">
+                <circle cx="12" cy="12" r="10"/>
+                <polyline points="12 6 12 12 16 14"/>
+              </svg>
+              <span>{{ treatment.time }}</span>
+            </div>
+          </div>
+        }
+      </div>
+
+      <!-- DETAILS SECTION (when animal selected) -->
+      @if (selectedAnimal()) {
+        <div class="care-details-section">
+          <div class="details-header">
+            <svg viewBox="0 0 24 24" fill="#10b981" width="18" height="18">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="M12 16v-4M12 8h.01" stroke="#10b981" stroke-width="2" fill="none"/>
+            </svg>
+            <h3>Détails du soin</h3>
+          </div>
+
+          <div class="details-card">
+            <div class="details-pet">
+              <img [src]="selectedAnimal()!.photoUrl" [alt]="selectedAnimal()!.name" (error)="onImageError($event)">
+              <div class="pet-info-block">
+                <h4>{{ selectedAnimal()!.name }}</h4>
+                <p>{{ selectedAnimal()!.species }} • {{ getAge(selectedAnimal()!.birthDate) }} ans</p>
+                <span class="health-badge">En bonne santé</span>
+              </div>
+            </div>
+
+            <div class="details-grid">
+              <div class="detail-item">
+                <span class="detail-label">Dernière vaccination</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
+                    <rect x="3" y="4" width="18" height="18" rx="3"/>
+                  </svg>
+                  <span>12/12/2026</span>
+                </div>
+              </div>
+
+              <div class="detail-item">
+                <span class="detail-label">Prochain rappel</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
+                    <rect x="3" y="4" width="18" height="18" rx="3"/>
+                  </svg>
+                  <span>12/06/2027</span>
+                </div>
+              </div>
+
+              <div class="detail-item">
+                <span class="detail-label">Vaccin</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="#10b981" width="16" height="16">
+                    <path d="M9 11.24V7.5a2.5 2.5 0 015 0v3.74c1.21.81 2 2.18 2 3.76 0 2.49-2.01 4.5-4.5 4.5S7 17.49 7 15c0-1.58.79-2.95 2-3.76z"/>
+                  </svg>
+                  <span>Rage</span>
+                </div>
+              </div>
+
+              <div class="detail-item">
+                <span class="detail-label">Traitements en cours</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="#10b981" width="16" height="16">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/>
+                  </svg>
+                  <span>NexGard</span>
+                </div>
+              </div>
+            </div>
+
+            <button class="btn-view-detail" (click)="viewCareDetails(selectedAnimal()!.id)">
+              Voir le détail
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      }
+    </main>
+
+    <!-- RIGHT SIDEBAR: UPCOMING & ACTIONS -->
+    <aside class="actions-sidebar">
+      <div class="upcoming-section">
+        <div class="upcoming-header">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="18" height="18">
+            <circle cx="12" cy="12" r="10"/>
+            <polyline points="12 6 12 12 16 14"/>
+          </svg>
+          <h3>Prochaines échéances</h3>
+        </div>
+
+        <div class="upcoming-link">
+          <span>Voir tout</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
+            <polyline points="9 18 15 12 9 6"/>
+          </svg>
+        </div>
+
+        <div class="upcoming-list">
+          @for (event of upcomingEvents(); track event.id) {
+            <div class="upcoming-card">
+              <img [src]="event.animalPhoto" [alt]="event.title" (error)="onImageError($event)">
+              <div class="upcoming-info">
+                <strong>{{ event.title }}</strong>
+                <span>{{ event.description }}</span>
+                <span class="upcoming-date">{{ event.date }}</span>
+              </div>
+              <div class="upcoming-action">
+                <svg viewBox="0 0 24 24" fill="#10b981" width="20" height="20">
+                  <circle cx="12" cy="12" r="10"/>
+                  <path d="M9 12l2 2 4-4" stroke="#fff" stroke-width="2" fill="none"/>
+                </svg>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="quick-actions">
+        <h3>
+          <svg viewBox="0 0 24 24" fill="#10b981" width="18" height="18">
+            <path d="M13 10V3L4 14h7v7l9-11h-7z"/>
+          </svg>
+          Actions rapides
+        </h3>
+
+        <button class="action-btn btn-primary" (click)="addVaccination()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" width="18" height="18">
+            <line x1="12" y1="5" x2="12" y2="19"/>
+            <line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          Ajouter une vaccination
+        </button>
+
+        <button class="action-btn btn-secondary" (click)="prescribeTreatment()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="18" height="18">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+            <polyline points="10 9 9 9 8 9"/>
+          </svg>
+          Prescrire un traitement
+        </button>
+
+        <button class="action-btn btn-secondary" (click)="viewHealthRecord()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="18" height="18">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+          </svg>
+          Voir le carnet de santé
+        </button>
+      </div>
+    </aside>
+
+  </div>
+
+</div>

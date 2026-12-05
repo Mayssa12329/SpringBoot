@@ -55,6 +55,7 @@ export class AppComponent {
     if (this.isVet()) {
       if (tab === 'dashboard') { this.router.navigateByUrl('/dashboard'); return; }
       if (tab === 'vetbooking') { this.router.navigateByUrl('/vet-schedule'); return; }
+      if (tab === 'consultations') { this.router.navigateByUrl('/agenda'); return; }
     }
 
     const routes: Partial<Record<NavTab, string>> = {
@@ -68,7 +69,7 @@ export class AppComponent {
       perfil:           '/profile',
       settings:         '/profile',
       'mes-patients':   '/vet-patients',
-      'demandes-acces': '/vet-patients',
+      'demandes-acces': '/vet-patients?tab=demandes',
       consultations:    '/pets?view=consultations',
       vaccinations:     '/dashboard',
       'missions-sauvetage': '/rescue-missions',
@@ -82,6 +83,14 @@ export class AppComponent {
       'annonces-adoption': '/adoptanimal',
       'candidatures':   '/mes-candidatures',
     };
+
+    if (this.isVet()) {
+      routes['consultations'] = '/agenda';
+      routes['demandes-acces'] = '/vet-patients?tab=demandes';
+      routes['mes-patients'] = '/vet-patients?tab=patients';
+      routes['dashboard'] = '/dashboard';
+      routes['vaccinations'] = '/dashboard';
+    }
 
     const route = routes[tab];
     if (route) {
@@ -136,14 +145,23 @@ export class AppComponent {
       '/rescue-missions':    'missions-sauvetage',
       '/missions-sauvetage': 'missions-sauvetage',
     };
+    if (path === '/vet-patients') {
+      const tab = new URLSearchParams(this.router.url.split('?')[1]?.split('#')[0] || '').get('tab');
+      this.activeTab.set(tab === 'demandes' ? 'demandes-acces' : 'mes-patients');
+      return;
+    }
     if (path === '/pets') {
       if (view === 'consultations' || view === 'visits') {
-        this.activeTab.set('consultations');
+        this.activeTab.set(this.isVet() ? 'dashboard' : 'consultations');
       } else if (view === 'all-pets' || view === 'all' || view === 'animaux' || view === 'carnet' || view === 'vaccinations') {
         this.activeTab.set('petpass');
       } else {
-        this.activeTab.set('dashboard');
+        this.activeTab.set(this.isVet() ? 'dashboard' : 'dashboard');
       }
+      return;
+    }
+    if (path === '/vet-schedule' || path === '/agenda') {
+      this.activeTab.set('vetbooking');
       return;
     }
     this.activeTab.set(tabsByPath[path] || 'petpass');

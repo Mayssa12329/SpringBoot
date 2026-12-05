@@ -19,6 +19,7 @@ export interface Vet {
   /** True when this veterinarian has an active profile in vetbooking_db.public.vets */
   hasBookingProfile?: boolean;
   rating?: number;
+  avatarUrl?: string;
 }
 
 /** Profil vétérinaire issu de auth-service (PostgreSQL) — utilisé pour résoudre l'avatar de profil. */

@@ -132,16 +132,6 @@ export type NavTab =
               <span class="nav-label">Mes patients</span>
             </button>
 
-            <!-- Demandes d'accès -->
-            <button type="button" class="nav-item"
-              [class.active]="activeTab() === 'demandes-acces'"
-              (click)="selectTab('demandes-acces')" title="Demandes d'accès">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                <path d="m9 12 2 2 4-4"></path>
-              </svg>
-              <span class="nav-label">Demandes d'accès</span>
-            </button>
 
             <!-- Consultations -->
             <button type="button" class="nav-item"

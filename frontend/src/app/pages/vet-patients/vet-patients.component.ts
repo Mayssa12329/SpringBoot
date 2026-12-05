@@ -1,7 +1,7 @@
 import { Component, inject, OnInit, signal, computed, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
@@ -17,80 +17,91 @@ import { Animal } from '../../models/animal.model';
 
       <!-- ══════════ 1. HEADER ══════════ -->
       <section class="patients-panel">
-        <div class="panel-header">
+                <div class="panel-header">
           <div class="panel-title-wrap">
             <div class="panel-icon">
               <img src="assets/images/green-paw-3d.png" alt="Paw" class="panel-icon-img" />
             </div>
             <div>
-              <h1>Mes patients</h1>
-              <p class="panel-subtitle">Animaux dont vous avez l'accès au dossier médical</p>
+              <h1>{{ activeSection() === 'demandes' ? "Demandes d'acc?s" : 'Mes patients' }}</h1>
+              <p class="panel-subtitle">{{ activeSection() === 'demandes' ? "Suivez vos demandes d'autorisation PetPass (en attente / accept?es / refus?es)." : "Animaux dont vous avez l'acc?s au dossier m?dical" }}</p>
             </div>
           </div>
           <div class="header-actions">
-            <div class="search-wrap">
-              <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-                <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-              </svg>
-              <input
-                type="text"
-                class="search-input"
-                placeholder="Rechercher un patient..."
-                [(ngModel)]="searchQuery"
-              />
+            <div class="section-tabs">
+              <button type="button" class="section-tab" [class.active]="activeSection() === 'patients'" (click)="activeSection.set('patients')">Patients</button>
+              <button type="button" class="section-tab" [class.active]="activeSection() === 'demandes'" (click)="activeSection.set('demandes')">Demandes d'acc?s</button>
             </div>
-            <button class="btn-add-patient" (click)="showAddModal()">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="15" height="15">
-                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-              </svg>
-              Ajouter un patient
-            </button>
+            @if (activeSection() === 'patients') {
+              <div class="search-wrap">
+                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                  <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input type="text" class="search-input" placeholder="Rechercher un patient..." [(ngModel)]="searchQuery" />
+              </div>
+            }
           </div>
         </div>
 
-        <!-- Patient Cards Row -->
+                <!-- Patient Cards Row -->
+        @if (activeSection() === 'patients') {
         <div class="patients-scroll-row">
           @if (loading()) {
-            <div class="loading-state">
-              <div class="spinner"></div>
-              <span>Chargement des patients...</span>
-            </div>
+            <div class="loading-state"><div class="spinner"></div><span>Chargement des patients...</span></div>
           } @else if (filteredPatients().length === 0) {
             <div class="empty-patients">
-              <svg viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.5" width="48" height="48">
-                <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-              </svg>
-              <p>Aucun patient autorisé pour le moment</p>
-              <span>Envoyez une demande d'accès pour voir les dossiers médicaux</span>
+              <p>Aucun patient autoris? pour le moment</p>
+              <span>Envoyez une demande d'acc?s ; apr?s acceptation par le propri?taire, le dossier appara?tra ici.</span>
             </div>
           } @else {
             @for (p of filteredPatients(); track p.id) {
               <div class="patient-card" (click)="openMedicalRecord(p)">
-                <div class="card-top-row">
-                  <span class="check-badge">✓</span>
-                  <button class="menu-btn" title="Options" (click)="$event.stopPropagation()">⋮</button>
-                </div>
+                <div class="card-top-row"><span class="check-badge">?</span></div>
                 <div class="avatar-wrap">
-                  <img
-                    [src]="p.photoUrl || 'assets/images/buddy-avatar.png'"
-                    [alt]="p.name"
-                    class="pet-avatar-img"
-                    (error)="onAvatarErr($event)"
-                  />
+                  <img [src]="p.photoUrl || 'assets/images/buddy-avatar.png'" [alt]="p.name" class="pet-avatar-img" (error)="onAvatarErr($event)" />
                 </div>
                 <div class="pet-name-line">
                   <span class="pet-name">{{ p.name }}</span>
-                  <span class="gender-sym" [class.female]="p.gender === 'F' || p.gender === 'Femelle'" [class.male]="p.gender === 'M' || p.gender === 'Male'">
-                    {{ (p.gender === 'F' || p.gender === 'Femelle') ? '♀' : '♂' }}
-                  </span>
+                  <span class="gender-sym" [class.female]="p.gender === 'F' || p.gender === 'Femelle'" [class.male]="p.gender === 'M' || p.gender === 'Male'">{{ (p.gender === 'F' || p.gender === 'Femelle') ? '?' : '?' }}</span>
                 </div>
-                <div class="pet-species-age">{{ p.species }} • {{ getAge(p) }} ans</div>
-                <div class="pet-owner">Propriétaire : {{ p.ownerName || 'N/A' }}</div>
-                <span class="badge-autorised">✓ Autorisé</span>
+                <div class="pet-species-age">{{ p.species }} ? {{ getAge(p) }} ans</div>
+                <div class="pet-owner">Propri?taire : {{ p.ownerName || 'N/A' }}</div>
+                <span class="badge-autorised">Acc?s autoris?</span>
               </div>
             }
           }
         </div>
+        } @else {
+        <div class="requests-panel">
+          <p class="requests-note">Les demandes sont enregistr?es dans PetPass (PostgreSQL). Tant que le propri?taire n'a pas autoris? l'acc?s, le dossier m?dical reste inaccessible.</p>
+          @if (pendingRequests().length === 0 && decidedRequests().length === 0) {
+            <div class="empty-history"><p>Aucune demande d'acc?s.</p></div>
+          } @else {
+            @if (pendingRequests().length > 0) {
+              <h3 class="requests-title">En attente</h3>
+              <div class="history-rows">
+                @for (h of pendingRequests(); track h.id) {
+                  <div class="history-row">
+                    <div class="history-pet"><div class="history-info"><span class="history-pet-name">{{ h.petName }}</span><span class="history-types">{{ h.infoTypes }}</span></div></div>
+                    <div class="history-right"><span class="history-date">{{ formatDate(h.createdAt) }}</span><span class="history-status status-pending">En attente</span></div>
+                  </div>
+                }
+              </div>
+            }
+            @if (decidedRequests().length > 0) {
+              <h3 class="requests-title">Trait?es</h3>
+              <div class="history-rows">
+                @for (h of decidedRequests(); track h.id) {
+                  <div class="history-row">
+                    <div class="history-pet"><div class="history-info"><span class="history-pet-name">{{ h.petName }}</span><span class="history-types">{{ h.infoTypes }}</span></div></div>
+                    <div class="history-right"><span class="history-date">{{ formatDate(h.createdAt) }}</span><span class="history-status" [class]="getStatusClass(h.status)">{{ getStatusLabel(h.status) }}</span></div>
+                  </div>
+                }
+              </div>
+            }
+          }
+        </div>
+        }
       </section>
 
       <!-- ══════════ 2. BOTTOM GRID: Form + History ══════════ -->
@@ -406,7 +417,19 @@ import { Animal } from '../../models/animal.model';
       display: flex;
       align-items: center;
       gap: 12px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
     }
+
+    .section-tabs { display:flex; gap:8px; }
+    .section-tab {
+      padding: 8px 14px; border-radius: 9999px; border: 1px solid #dbe5ee; background:#fff;
+      color:#475569; font-size:.82rem; font-weight:700; cursor:pointer;
+    }
+    .section-tab.active { background:#059669; color:#fff; border-color:#059669; }
+    .requests-panel { padding: 8px 4px; }
+    .requests-note { margin: 0 0 14px; color:#64748b; font-size:.84rem; }
+    .requests-title { margin: 10px 0 8px; font-size:.9rem; color:#0f2942; }
 
     .search-wrap {
       position: relative;
@@ -1106,8 +1129,11 @@ import { Animal } from '../../models/animal.model';
 export class VetPatientsComponent implements OnInit {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly http = inject(HttpClient);
   private readonly petPassService = inject(PetPassService);
+
+  readonly activeSection = signal<'patients' | 'demandes'>('patients');
 
   // State
   loading = signal(true);
@@ -1141,6 +1167,9 @@ export class VetPatientsComponent implements OnInit {
       (p.ownerName || '').toLowerCase().includes(q)
     );
   });
+
+  readonly pendingRequests = computed(() => this.authHistory().filter(h => this.isPendingStatus(h.status)));
+  readonly decidedRequests = computed(() => this.authHistory().filter(h => !this.isPendingStatus(h.status)));
 
   // Getter (et non computed) : dépend de selectedAnimalId qui est une propriété simple
   // et non un signal — un computed ne se recalculerait jamais lors du changement d'animal.
@@ -1180,6 +1209,10 @@ export class VetPatientsComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.route.queryParamMap.subscribe(params => {
+      this.activeSection.set(params.get('tab') === 'demandes' ? 'demandes' : 'patients');
+    });
+
     const user = this.authService.currentUser();
     const userEmail = (this.authService.userEmail() || '').toLowerCase();
     const firstName = user?.prenom || '';
@@ -1324,10 +1357,15 @@ export class VetPatientsComponent implements OnInit {
 
   getStatusClass(status: string): string {
     const s = (status || '').toUpperCase();
-    if (s === 'EXPIRED' || s === 'EXPIRÉ' || s === 'EXPIRE') return 'status-rejected';
+    if (s === 'EXPIRED' || s === 'EXPIRE') return 'status-rejected';
     if (s === 'APPROVED' || s === 'ACTIVE' || s === 'ACTIF') return 'status-approved';
     if (s === 'PENDING' || s === 'EN_ATTENTE') return 'status-pending';
     return 'status-rejected';
+  }
+
+  isPendingStatus(status: string): boolean {
+    const s = (status || '').toUpperCase();
+    return s === 'PENDING' || s === 'EN_ATTENTE';
   }
 
   showAddModal(): void {
@@ -1425,6 +1463,7 @@ export class VetPatientsComponent implements OnInit {
       grantedDate: today.toISOString().split('T')[0],
       expiryDate: expiry.toISOString().split('T')[0],
       status: 'PENDING',
+      // motif conserv? c?t? UI; le backend PetPass actuel ne stocke pas de colonne motif.
     };
 
     this.http.post(`/api/v1/animals/${this.selectedAnimalId}/authorizations`, body, { headers: this.authHeaders() }).pipe(

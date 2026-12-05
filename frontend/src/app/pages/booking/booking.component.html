@@ -85,7 +85,8 @@
             <!-- Avatar -->
             <div class="vet-avatar">
               <div class="avatar-circle">
-                {{ (vet.firstName || 'D').charAt(0) }}{{ (vet.lastName || 'R').charAt(0) }}
+                <img *ngIf="vet.avatarUrl" [src]="vet.avatarUrl" [alt]="'Dr. ' + vet.firstName + ' ' + vet.lastName" class="avatar-img" />
+                <span *ngIf="!vet.avatarUrl">{{ (vet.firstName || 'D').charAt(0) }}{{ (vet.lastName || 'R').charAt(0) }}</span>
               </div>
               <span class="online-dot" [class.green]="hasAvailableToday(vet)"></span>
             </div>
@@ -187,13 +188,13 @@
             (click)="selectSlot(slot)"
             [title]="slot.status === 'BOOKED' ? 'Créneau complet — cliquez pour rejoindre la liste d’attente' : 'Disponible'"
           >
-            {{ formatSlotTime(slot.startTime) }}
+            {{ formatSlotTime(slot.startTime, slot.endTime) }}
             <span *ngIf="slot.status === 'BOOKED'" style="display:block;font-size:10px;opacity:0.85;">Complet</span>
           </button>
         </div>
 
         <div class="waitlist-banner" *ngIf="selectedFullSlot">
-          <span>Créneau de {{ formatSlotTime(selectedFullSlot.startTime) }} complet.</span>
+          <span>Créneau de {{ formatSlotTime(selectedFullSlot.startTime, selectedFullSlot.endTime) }} complet.</span>
           <button type="button" class="btn-waitlist-join" [disabled]="waitingListLoading" (click)="joinSelectedWaitingList()">
             {{ waitingListLoading ? 'Inscription...' : 'Rejoindre la liste d’attente' }}
           </button>
@@ -284,7 +285,7 @@
           class="time-slot"
           [class.active]="modifySlotId === s.id"
           (click)="modifySlotId = (modifySlotId === s.id ? null : s.id)">
-          {{ formatSlotTime(s.startTime) }}
+                    {{ formatSlotTime(s.startTime, s.endTime) }}
         </button>
       </div>
       <label>Notes</label>

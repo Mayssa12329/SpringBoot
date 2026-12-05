@@ -25,6 +25,7 @@ import { AdminGuard } from './admin.guard';
 import { RoleGuard } from './role.guard';
 import { AdminDashboardComponent } from './pages/admin-dashboard/admin-dashboard.component';
 import { AdminModerationComponent } from './pages/admin-moderation/admin-moderation.component';
+import { VetVaccinationsComponent } from './pages/vet-vaccinations/vet-vaccinations.component';
 
 export const routes: Routes = [
   { path: '',              redirectTo: '/auth/login', pathMatch: 'full' },
@@ -41,7 +42,7 @@ export const routes: Routes = [
   { path: 'admin/roles', component: AdminModerationComponent, canActivate: [AdminGuard] },
   { path: 'admin/moderation-preview', component: AdminModerationComponent, canActivate: [AdminGuard], data: { preview: true } },
   { path: 'admin-roles', component: AdminModerationComponent, canActivate: [AdminGuard] },
-  { path: 'pets', component: PetsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR'] } },
+  { path: 'pets', component: PetsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE'] } },
   { path: 'profile',       component: ProfileComponent, canActivate: [AuthGuard] },
   { path: 'booking', component: BookingComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR'] } },
   { path: 'dashboard', component: DashboardComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['VETERINAIRE'] } },
@@ -49,6 +50,8 @@ export const routes: Routes = [
   { path: 'agenda', component: VetScheduleComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['VETERINAIRE'] } },
   { path: 'vet-patients', component: VetPatientsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['VETERINAIRE'] } },
   { path: 'mes-patients', component: VetPatientsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['VETERINAIRE'] } },
+  { path: 'vet-vaccinations', component: VetVaccinationsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['VETERINAIRE'] } },
+  { path: 'vaccinations-traitements', component: VetVaccinationsComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['VETERINAIRE'] } },
   { path: 'adoptanimal',   component: AdoptAnimalComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'REFUGE'] } },
   { path: 'mes-candidatures', component: MesCandidaturesComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'REFUGE'] } },
   { path: 'vetpharma', component: VetPharmaComponent, canActivate: [AuthGuard, RoleGuard], data: { roles: ['UTILISATEUR', 'VETERINAIRE', 'PHARMACIE'] } },

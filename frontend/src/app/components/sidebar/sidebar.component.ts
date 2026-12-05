@@ -27,6 +27,7 @@ export class SidebarComponent {
     { label: 'Tableau de bord', icon: 'grid', route: '/dashboard', roles: ['VETERINAIRE'] },
     { label: 'Mon agenda', icon: 'clock', route: '/agenda', roles: ['VETERINAIRE'] },
     { label: 'Mes patients', icon: 'list', route: '/mes-patients', roles: ['VETERINAIRE'] },
+    { label: 'Vaccinations & Traitements', icon: 'syringe', route: '/vaccinations-traitements', roles: ['VETERINAIRE'] },
     { label: 'VetPharma', icon: 'pill', route: '/vetpharma', roles: ['VETERINAIRE'] },
     { label: 'Adoption', icon: 'home', route: '/adoptanimal', roles: ['VETERINAIRE', 'REFUGE'] },
     { label: 'Catalogue médicaments', icon: 'pill', route: '/vetpharma-catalogue', roles: ['VETERINAIRE', 'PHARMACIE'] },

@@ -3220,20 +3220,31 @@ export class PetPassHomeComponent implements OnInit {
 
   readonly upcomingVisitCount = computed(() => {
     const now = new Date();
-    let count = this.ownerAppointments().filter(a => {
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const seen = new Set<number>();
+    let count = 0;
+
+    for (const a of this.ownerAppointments()) {
       const status = (a.status || '').toUpperCase();
-      if (status !== 'CONFIRMED' && status !== 'PENDING') return false;
-      return !a.slotStartTime || new Date(a.slotStartTime) >= now;
-    }).length;
-    for (const [, history] of this.petPassService.allHistories()) {
-      if (history?.consultations) {
-        count += history.consultations.filter((c: any) => {
-          const target = c.nextVisitDate;
-          if (!target) return false;
-          return new Date(target) >= now;
-        }).length;
+      if (status === 'CANCELLED' || status === 'REFUSED') continue;
+      if (seen.has(a.id)) continue;
+      seen.add(a.id);
+      if (!a.slotStartTime || new Date(a.slotStartTime) >= startOfToday || status === 'COMPLETED' || status === 'CONFIRMED' || status === 'PENDING') {
+        count++;
       }
     }
+
+    for (const [, history] of this.petPassService.allHistories()) {
+      const consultations = history?.consultations || [];
+      count += consultations.length;
+    }
+
+    // fallback: compter les consultations du pet courant si l'historique global n'est pas chargé
+    if (count === 0) {
+      const current = this.petPassService.currentHistory()?.consultations || [];
+      count += current.length;
+    }
+
     return count;
   });
 

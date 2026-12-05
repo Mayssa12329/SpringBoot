@@ -155,27 +155,34 @@ public class AppointmentController {
             @PathVariable Long id,
             @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
             @RequestAttribute(value = "callerRole", required = false) String callerRole) {
-        // Règle P07 : seul le propriétaire du rendez-vous (ou un rôle professionnel
-        // exempté) peut l'annuler. L'identité provient du JWT signé (non forgeable).
         AppointmentResponse existing = appointmentService.getById(id);
-        if (!isOwnerSelfExempt(callerRole)
-                && (callerUserId == null || !callerUserId.equals(existing.getOwnerId()))) {
+        boolean owner = callerUserId != null && callerUserId.equals(existing.getOwnerId());
+        boolean vetOrStaff = isOwnerSelfExempt(callerRole);
+        if (!owner && !vetOrStaff) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         return ResponseEntity.ok(appointmentService.cancel(id));
     }
 
-    // ── Confirm an appointment ───────────────────────────────────────────────
+    @PatchMapping("/{id}/reject")
+    public ResponseEntity<AppointmentResponse> reject(
+            @PathVariable Long id,
+            @RequestBody(required = false) AppointmentModifyRequest request,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        if (!isOwnerSelfExempt(callerRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        String reason = request != null ? request.getReason() : null;
+        return ResponseEntity.ok(appointmentService.reject(id, reason));
+    }
 
-    @Operation(summary = "Confirm a pending appointment date (Vet)")
-    @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Appointment confirmed"),
-        @ApiResponse(responseCode = "404", description = "Appointment not found", content = @Content),
-        @ApiResponse(responseCode = "422",
-                description = "Cancelled/completed appointment cannot be confirmed", content = @Content)
-    })
     @PatchMapping("/{id}/confirm")
-    public ResponseEntity<AppointmentResponse> confirm(@PathVariable Long id) {
+    public ResponseEntity<AppointmentResponse> confirm(
+            @PathVariable Long id,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        if (!isOwnerSelfExempt(callerRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.ok(appointmentService.confirm(id));
     }
 

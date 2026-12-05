@@ -6,6 +6,7 @@ package com.medivet.vetbooking.enums;
 public enum AppointmentStatus {
     PENDING,
     CONFIRMED,
+    REJECTED,
     CANCELLED,
     LATE_CANCELLED,  // Cancellation < 2 h before slot (RM07)
     COMPLETED
