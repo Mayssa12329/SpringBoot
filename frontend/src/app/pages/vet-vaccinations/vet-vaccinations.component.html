@@ -35,9 +35,7 @@
     <div class="hero-content">
       <div class="hero-left">
         <div class="syringe-icon">
-          <svg viewBox="0 0 24 24" fill="#fff" width="48" height="48">
-            <path d="M17.73 12.02l3.98-3.98a.996.996 0 000-1.41l-4.34-4.34a.996.996 0 00-1.41 0l-3.98 3.98L8 2.29a.996.996 0 00-1.41 0L2.29 6.6a.996.996 0 000 1.41l3.98 3.98-2.69 2.69a.996.996 0 000 1.41l4.34 4.34c.39.39 1.02.39 1.41 0l2.69-2.69 3.98 3.98c.39.39 1.02.39 1.41 0l4.34-4.34a.996.996 0 000-1.41l-3.98-3.98z"/>
-          </svg>
+          <img src="assets/images/tab-syringe.png" alt="Vaccinations" width="64" height="64">
         </div>
         <div class="hero-text">
           <h1>Vaccinations et Traitements</h1>
@@ -47,13 +45,6 @@
       
       <div class="hero-right">
         <img src="assets/images/fdog.png" alt="Chien et chat" class="hero-pets" (error)="onHeroImgErr($event)">
-        <div class="hero-badge">
-          <span>Une santé optimale</span>
-          <span>pour vos animaux</span>
-          <svg viewBox="0 0 24 24" fill="#10b981" width="20" height="20">
-            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
-          </svg>
-        </div>
       </div>
     </div>
   </section>
@@ -75,22 +66,22 @@
           <circle cx="11" cy="11" r="8"/>
           <path d="m21 21-4.35-4.35"/>
         </svg>
-        <input 
-          type="text" 
-          placeholder="Rechercher un animal..." 
-          [(ngModel)]="searchQuery"
+        <input
+          type="text"
+          placeholder="Rechercher un animal..."
+          [ngModel]="searchQuery()"
           (ngModelChange)="searchQuery.set($event)"
         >
       </div>
 
       <div class="patients-list">
-        @for (animal of animals(); track animal.id) {
-          <div 
-            class="patient-item" 
+        @for (animal of filteredAnimals(); track animal.id) {
+          <div
+            class="patient-item"
             [class.selected]="selectedAnimal()?.id === animal.id"
             (click)="selectAnimal(animal)"
           >
-            <img [src]="animal.photoUrl" [alt]="animal.name" class="patient-photo" (error)="onImageError($event)">
+            <img [src]="animal.photoUrl || 'assets/images/pet-placeholder.png'" [alt]="animal.name" class="patient-photo" (error)="onImageError($event)">
             <div class="patient-info">
               <strong>{{ animal.name }}</strong>
               <span>{{ animal.species }} • {{ getAge(animal.birthDate) }} ans</span>
@@ -98,6 +89,14 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" width="18" height="18">
               <polyline points="9 18 15 12 9 6"/>
             </svg>
+          </div>
+        }
+        @if (filteredAnimals().length === 0) {
+          <div class="patient-item">
+            <div class="patient-info">
+              <strong>Aucun patient autorisé</strong>
+              <span>Vérifiez les accès PetPass</span>
+            </div>
           </div>
         }
       </div>
@@ -109,16 +108,6 @@
         </svg>
         Ajouter un animal
       </button>
-
-      <div class="sidebar-banner">
-        <img src="assets/images/pets-care.png" alt="Soins" class="banner-img" (error)="onImageError($event)">
-        <div class="banner-content">
-          <h3>Ensemble pour<br>la santé animale</h3>
-          <svg viewBox="0 0 24 24" fill="#10b981" width="28" height="28">
-            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
-          </svg>
-        </div>
-      </div>
     </aside>
 
     <!-- MIDDLE: TREATMENTS HISTORY -->
@@ -135,10 +124,12 @@
         </div>
 
         <div class="filter-dropdown">
-          <span>Toutes les actions</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" width="16" height="16">
-            <polyline points="6 9 12 15 18 9"/>
-          </svg>
+          <select [ngModel]="selectedFilter()" (ngModelChange)="selectedFilter.set($event)">
+            <option value="all">Toutes les actions</option>
+            <option value="vaccination">Vaccinations</option>
+            <option value="traitement">Traitements</option>
+            <option value="consultation">Consultations</option>
+          </select>
         </div>
       </div>
 
@@ -210,11 +201,11 @@
 
           <div class="details-card">
             <div class="details-pet">
-              <img [src]="selectedAnimal()!.photoUrl" [alt]="selectedAnimal()!.name" (error)="onImageError($event)">
+              <img [src]="selectedAnimal()!.photoUrl || 'assets/images/pet-placeholder.png'" [alt]="selectedAnimal()!.name" (error)="onImageError($event)">
               <div class="pet-info-block">
                 <h4>{{ selectedAnimal()!.name }}</h4>
-                <p>{{ selectedAnimal()!.species }} • {{ getAge(selectedAnimal()!.birthDate) }} ans</p>
-                <span class="health-badge">En bonne santé</span>
+                <p>{{ selectedAnimal()!.species || '—' }} • {{ getAge(selectedAnimal()!.birthDate) }} ans</p>
+                <span class="health-badge">{{ selectedHealthStatus() }}</span>
               </div>
             </div>
 
@@ -225,7 +216,7 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
                     <rect x="3" y="4" width="18" height="18" rx="3"/>
                   </svg>
-                  <span>12/12/2026</span>
+                  <span>{{ selectedLastVaccination()?.date || '—' }}</span>
                 </div>
               </div>
 
@@ -235,7 +226,7 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
                     <rect x="3" y="4" width="18" height="18" rx="3"/>
                   </svg>
-                  <span>12/06/2027</span>
+                  <span>{{ selectedNextReminder()?.date || '—' }}</span>
                 </div>
               </div>
 
@@ -245,7 +236,7 @@
                   <svg viewBox="0 0 24 24" fill="#10b981" width="16" height="16">
                     <path d="M9 11.24V7.5a2.5 2.5 0 015 0v3.74c1.21.81 2 2.18 2 3.76 0 2.49-2.01 4.5-4.5 4.5S7 17.49 7 15c0-1.58.79-2.95 2-3.76z"/>
                   </svg>
-                  <span>Rage</span>
+                  <span>{{ selectedLastVaccination()?.title || '—' }}</span>
                 </div>
               </div>
 
@@ -255,7 +246,7 @@
                   <svg viewBox="0 0 24 24" fill="#10b981" width="16" height="16">
                     <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/>
                   </svg>
-                  <span>NexGard</span>
+                  <span>{{ selectedCurrentTreatment()?.title || (selectedTreatmentsCount() > 0 ? (selectedTreatmentsCount() + ' en cours') : 'Aucun') }}</span>
                 </div>
               </div>
             </div>
