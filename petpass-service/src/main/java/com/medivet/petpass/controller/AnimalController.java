@@ -102,13 +102,25 @@ public class AnimalController {
     @Operation(summary = "Mettre à jour un profil animal existant")
     public ResponseEntity<AnimalResponse> updateAnimal(
             @PathVariable Long id,
+            @RequestAttribute(value = "callerUserId", required = false) Long callerUserId,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole,
+            @RequestAttribute(value = "callerEmail", required = false) String callerEmail,
             @Valid @RequestBody AnimalRequest request) {
+        if (isVetRole(callerRole)) {
+            vetAuthorizationService.enforceVetAccessIfVet(id, callerRole, callerUserId, callerEmail, true);
+            return ResponseEntity.ok(animalService.updateMedicalDetailsOnly(id, request));
+        }
         return ResponseEntity.ok(animalService.updateAnimal(id, request));
     }
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Supprimer un profil animal")
-    public ResponseEntity<Void> deleteAnimal(@PathVariable Long id) {
+    public ResponseEntity<Void> deleteAnimal(
+            @PathVariable Long id,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        if (isVetRole(callerRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         animalService.deleteAnimal(id);
         return ResponseEntity.noContent().build();
     }
@@ -117,7 +129,11 @@ public class AnimalController {
     @Operation(summary = "Mettre à jour la photo d'un animal (base64)")
     public ResponseEntity<Map<String, Object>> updateAnimalPhoto(
             @PathVariable Long id,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole,
             @RequestBody Map<String, String> payload) {
+        if (isVetRole(callerRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         String base64Data = payload.get("base64Data");
         if (base64Data == null || base64Data.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "base64Data obligatoire"));

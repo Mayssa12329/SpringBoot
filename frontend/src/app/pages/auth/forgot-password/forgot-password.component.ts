@@ -37,21 +37,7 @@ export class ForgotPasswordComponent {
     this.cdr.detectChanges();
   }
 
-  private extractHttpError(err: any, fallback: string): string {
-    const raw = err?.error;
-    if (typeof raw === 'string' && raw.trim()) {
-      try {
-        const parsed = JSON.parse(raw);
-        if (parsed?.errors && typeof parsed.errors === 'object') {
-          const firstFieldMsg = Object.values(parsed.errors).find((v) => typeof v === 'string' && v.trim());
-          if (typeof firstFieldMsg === 'string') return firstFieldMsg;
-        }
-        if (typeof parsed?.message === 'string' && parsed.message.trim()) return parsed.message;
-      } catch {
-        return raw;
-      }
-    }
-    if (typeof raw?.message === 'string' && raw.message.trim()) return raw.message;
+  private extractHttpError(_err: any, fallback: string): string {
     return fallback;
   }
 

@@ -55,7 +55,7 @@ export class AppComponent {
     if (this.isVet()) {
       if (tab === 'dashboard') { this.router.navigateByUrl('/dashboard'); return; }
       if (tab === 'vetbooking') { this.router.navigateByUrl('/vet-schedule'); return; }
-      if (tab === 'consultations') { this.router.navigateByUrl('/agenda'); return; }
+      if (tab === 'consultations') { this.router.navigateByUrl('/vet-consultations'); return; }
     }
 
     const routes: Partial<Record<NavTab, string>> = {
@@ -85,11 +85,11 @@ export class AppComponent {
     };
 
     if (this.isVet()) {
-      routes['consultations'] = '/agenda';
+      routes['consultations'] = '/vet-consultations';
       routes['demandes-acces'] = '/vet-patients?tab=demandes';
       routes['mes-patients'] = '/vet-patients?tab=patients';
       routes['dashboard'] = '/dashboard';
-      routes['vaccinations'] = '/dashboard';
+      routes['vaccinations'] = '/vet-vaccinations';
     }
 
     const route = routes[tab];
@@ -140,8 +140,11 @@ export class AppComponent {
       '/profile':            'perfil',
       '/vet-patients':       'mes-patients',
       '/mes-patients':       'mes-patients',
+      '/vet-consultations':  'consultations',
       '/vet-schedule':       'vetbooking',
       '/agenda':             'vetbooking',
+      '/vet-vaccinations':   'vaccinations',
+      '/vaccinations-traitements': 'vaccinations',
       '/rescue-missions':    'missions-sauvetage',
       '/missions-sauvetage': 'missions-sauvetage',
     };

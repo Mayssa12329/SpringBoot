@@ -629,7 +629,7 @@ export class HeaderComponent {
 
   get searchPlaceholder(): string {
     return this.router.url.split('?')[0] === '/booking'
-      ? 'Search for a veterinarian...'
+      ? 'Rechercher un vétérinaire...'
       : 'Rechercher...';
   }
 

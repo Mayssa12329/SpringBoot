@@ -258,7 +258,10 @@ export class LoginComponent implements OnInit {
       },
       error: (err: any) => {
         this.isLoading = false;
-        this.showAlert(this.extractHttpError(err, 'Erreur lors de la création du compte.'), 'error');
+        const message = err?.status === 409
+          ? 'Un compte avec cet e-mail existe déjà.'
+          : this.extractHttpError(err, 'Création du compte impossible. Réessayez.');
+        this.showAlert(message, 'error');
       }
     });
   }
@@ -295,7 +298,10 @@ export class LoginComponent implements OnInit {
       },
       error: (err: any) => {
         this.isLoading = false;
-        this.showAlert(this.extractHttpError(err, 'Erreur lors de l’inscription professionnelle.'), 'error');
+        const message = err?.status === 409
+          ? 'Un compte avec cet e-mail existe déjà.'
+          : this.extractHttpError(err, 'Inscription impossible. Réessayez.');
+        this.showAlert(message, 'error');
       }
     });
   }
@@ -483,29 +489,7 @@ export class LoginComponent implements OnInit {
 
   private extractHttpError(err: any, fallback: string): string {
     if (err?.name === 'TimeoutError') {
-      return 'Le serveur met trop de temps à répondre. Veuillez réessayer.';
-    }
-    const raw = err?.error;
-    if (typeof raw === 'string' && raw.trim()) {
-      try {
-        const parsed = JSON.parse(raw);
-        if (parsed?.errors && typeof parsed.errors === 'object') {
-          const firstFieldMsg = Object.values(parsed.errors).find((v) => typeof v === 'string' && v.trim());
-          if (typeof firstFieldMsg === 'string') return firstFieldMsg;
-        }
-        if (typeof parsed?.message === 'string' && parsed.message.trim()) {
-          return parsed.message;
-        }
-      } catch {
-        return raw;
-      }
-    }
-    if (raw?.errors && typeof raw.errors === 'object') {
-      const firstFieldMsg = Object.values(raw.errors).find((v) => typeof v === 'string' && v.trim());
-      if (typeof firstFieldMsg === 'string') return firstFieldMsg;
-    }
-    if (typeof raw?.message === 'string' && raw.message.trim()) {
-      return raw.message;
+      return 'Le serveur ne répond pas. Réessayez.';
     }
     return fallback;
   }

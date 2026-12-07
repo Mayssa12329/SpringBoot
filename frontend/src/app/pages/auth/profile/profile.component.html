@@ -135,6 +135,42 @@
               <input type="text" [(ngModel)]="editAdresse" class="field-input" placeholder="Ville, Pays" />
             </div>
           </div>
+
+          @if (isVeterinaire) {
+            <div class="form-field">
+              <label class="field-label">Nom de la clinique (VetBooking)</label>
+              <div class="field-input-wrap">
+                <svg class="field-icon pin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-4h6v4"/>
+                </svg>
+                <input type="text" [(ngModel)]="clinicName" class="field-input" placeholder="Ex : Clinique Vétérinaire du Parc" />
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label class="field-label">Ville d’exercice</label>
+              <div class="field-input-wrap">
+                <svg class="field-icon pin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+                </svg>
+                <input type="text" [(ngModel)]="vetCity" class="field-input" placeholder="Ex : Tunis, Sfax, Paris..." />
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label class="field-label">Spécialité principale</label>
+              <div class="field-input-wrap">
+                <svg class="field-icon user-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2l3 7h7l-5.5 4.5 2 7L12 16l-6.5 4.5 2-7L2 9h7z"/>
+                </svg>
+                <select [(ngModel)]="consultationType" class="field-input">
+                  @for (ct of consultationTypes; track ct.value) {
+                    <option [value]="ct.value">{{ ct.label }}</option>
+                  }
+                </select>
+              </div>
+            </div>
+          }
         </div>
       </div>
     </div>

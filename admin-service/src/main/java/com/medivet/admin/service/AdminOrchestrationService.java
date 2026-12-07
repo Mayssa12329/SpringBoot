@@ -1,6 +1,7 @@
 package com.medivet.admin.service;
 
 import com.medivet.admin.dto.AdminCollection;
+import com.medivet.admin.dto.AdminNotificationStats;
 import com.medivet.admin.dto.AdminOverview;
 import com.medivet.admin.dto.RescueDashboardResponse;
 import com.medivet.admin.model.AdminAuditLog;
@@ -27,21 +28,27 @@ public class AdminOrchestrationService {
     private final RestClient helpAnimalClient;
     private final RestClient adoptionClient;
     private final RestClient rescueClient;
+    private final RestClient notificationClient;
     private final AdminAuditService audit;
     private final String adoptionInternalToken;
+    private final String notificationInternalToken;
 
     public AdminOrchestrationService(@Qualifier("authServiceClient") RestClient authClient,
                                      @Qualifier("helpAnimalClient") RestClient helpAnimalClient,
                                      @Qualifier("adoptionClient") RestClient adoptionClient,
                                      @Qualifier("rescueClient") RestClient rescueClient,
+                                     @Qualifier("notificationClient") RestClient notificationClient,
                                      AdminAuditService audit,
-                                     @Value("${services.adoption.internal-token:local-admin-service-token}") String adoptionInternalToken) {
+                                     @Value("${services.adoption.internal-token:local-admin-service-token}") String adoptionInternalToken,
+                                     @Value("${services.notification.internal-token:local-notification-service-token}") String notificationInternalToken) {
         this.authClient = authClient;
         this.helpAnimalClient = helpAnimalClient;
         this.adoptionClient = adoptionClient;
         this.rescueClient = rescueClient;
+        this.notificationClient = notificationClient;
         this.audit = audit;
         this.adoptionInternalToken = adoptionInternalToken;
+        this.notificationInternalToken = notificationInternalToken;
     }
 
     public AdminOverview overview(String authorization) {
@@ -56,7 +63,9 @@ public class AdminOrchestrationService {
                         ? unavailableCollection()
                         : collection(rescueDashboard.missionEvents()),
                 collection(adoptionClient, "/api/v1/admin/annonces", null, adoptionInternalToken),
-                new AdminCollection<>(castAudit(audit.latest()), true));
+                collection(adoptionClient, "/api/v1/admin/candidatures", null, adoptionInternalToken),
+                new AdminCollection<>(castAudit(audit.latest()), true),
+                notificationStats());
     }
 
     public AdminCollection<Object> users(String authorization) {
@@ -76,7 +85,15 @@ public class AdminOrchestrationService {
     }
 
     public Object updateUserRole(AdminIdentity actor, String authorization, Long userId, String role) {
-        return audited(actor, "ROLE_MODIFIE", "UTILISATEUR", userId, "Nouveau rôle : " + role,
+        return updateUserRole(actor, authorization, userId, role, null);
+    }
+
+    public Object updateUserRole(AdminIdentity actor, String authorization, Long userId, String role, String reason) {
+        String cleanReason = reason != null ? reason.trim() : "";
+        String details = cleanReason.isEmpty()
+                ? "Nouveau rôle : " + role
+                : "Nouveau rôle : " + role + " — Motif : " + cleanReason;
+        return audited(actor, "ROLE_MODIFIE", "UTILISATEUR", userId, details,
                 () -> exchange(authClient, HttpMethod.PUT, "/api/utilisateurs/" + userId + "/role",
                         authorization, Map.of("role", role), null));
     }
@@ -100,6 +117,22 @@ public class AdminOrchestrationService {
                 () -> exchange(adoptionClient, HttpMethod.PATCH,
                         "/api/v1/admin/annonces/" + announcementId + "/hide", null,
                         Map.of("reason", reason, "actorId", actor.id()), adoptionInternalToken));
+    }
+
+    public Object decideCandidature(AdminIdentity actor, String authorization, Long candidatureId, String statut, String commentaire) {
+        String cleanStatut = statut == null ? "" : statut.trim().toUpperCase();
+        if (!cleanStatut.equals("ACCEPTEE") && !cleanStatut.equals("REFUSEE")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Décision invalide : ACCEPTEE ou REFUSEE attendu");
+        }
+        String cleanComment = commentaire == null ? "" : commentaire.trim();
+        String details = "Décision : " + cleanStatut
+                + (cleanComment.isEmpty() ? "" : " — Motif : " + cleanComment);
+        return audited(actor, "CANDIDATURE_DECIDEE", "CANDIDATURE", candidatureId, details,
+                () -> exchange(adoptionClient, HttpMethod.PATCH,
+                        "/api/v1/admin/candidatures/" + candidatureId + "/decision", authorization,
+                        Map.of("statut", cleanStatut, "commentaire", cleanComment, "actorId", actor.id()),
+                        adoptionInternalToken));
     }
 
     private Object audited(AdminIdentity actor, String action, String targetType,
@@ -149,6 +182,25 @@ public class AdminOrchestrationService {
         } catch (RuntimeException exception) {
             return null;
         }
+    }
+
+    private AdminNotificationStats notificationStats() {
+        try {
+            NotificationStatsPayload payload = notificationClient.get()
+                    .uri("/api/v1/notifications/stats")
+                    .header("X-Notification-Token", notificationInternalToken)
+                    .retrieve()
+                    .body(NotificationStatsPayload.class);
+            if (payload == null) {
+                return new AdminNotificationStats(0, 0, 0, false);
+            }
+            return new AdminNotificationStats(payload.total(), payload.read(), payload.unread(), true);
+        } catch (RuntimeException exception) {
+            return new AdminNotificationStats(0, 0, 0, false);
+        }
+    }
+
+    private record NotificationStatsPayload(long total, long read, long unread) {
     }
 
     private AdminCollection<Object> collection(List<Map<String, Object>> items) {

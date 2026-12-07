@@ -51,7 +51,7 @@ const REFRESH_INTERVAL_MS = 30_000;
         <span>{{ toast.text }}</span>
         @if (toast.openReportId; as id) {
           <button type="button" (click)="store.selectedReportId.set(id); store.toast.set(null)">
-            Voir #{{ id }}
+            Voir le signalement
           </button>
         }
         <button type="button" aria-label="Fermer" (click)="store.toast.set(null)">

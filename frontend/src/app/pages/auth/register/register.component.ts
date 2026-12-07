@@ -135,19 +135,9 @@ export class RegisterComponent implements OnInit {
         console.error('Erreur inscription:', err);
         this.isLoading = false;
 
-        let msg = 'Erreur lors de la création du compte.';
-        if (err?.status === 409) {
-          msg = 'Un compte avec cet email existe déjà.';
-        } else if (typeof err?.error === 'string' && err.error.trim()) {
-          try {
-            const parsed = JSON.parse(err.error);
-            msg = parsed?.message || err.error;
-          } catch {
-            msg = err.error;
-          }
-        } else if (err?.error?.message) {
-          msg = err.error.message;
-        }
+        const msg = err?.status === 409
+          ? 'Un compte avec cet e-mail existe déjà.'
+          : 'Création du compte impossible. Réessayez.';
 
         this.showAlert(msg, 'error');
       }
@@ -186,17 +176,9 @@ export class RegisterComponent implements OnInit {
       },
       error: (err: any) => {
         this.isLoading = false;
-        let msg = 'Erreur lors de l’inscription professionnelle.';
-        if (typeof err?.error === 'string' && err.error.trim()) {
-          try {
-            const parsed = JSON.parse(err.error);
-            msg = parsed?.message || err.error;
-          } catch {
-            msg = err.error;
-          }
-        } else if (err?.error?.message) {
-          msg = err.error.message;
-        }
+        const msg = err?.status === 409
+          ? 'Un compte avec cet e-mail existe déjà.'
+          : 'Inscription impossible. Réessayez.';
         this.showAlert(msg, 'error');
       }
     });

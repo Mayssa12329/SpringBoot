@@ -1,6 +1,8 @@
 import { Component, computed, inject, OnInit, output, signal, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { catchError, forkJoin, of } from 'rxjs';
 import { PetPassService } from '../../services/petpass.service';
 import { VetService } from '../../services/vet.service';
 import { AuthService } from '../../services/auth.service';
@@ -9,6 +11,7 @@ import { ToastService } from '../../components/ui/toast/toast.service';
 import { Animal } from '../../models/animal.model';
 import { AppointmentResponse } from '../../models/appointment.model';
 import { Slot } from '../../models/slot.model';
+import { formatSpeciesLabel } from '../../utils/display-labels';
 
 export interface DisplayConsultation {
   id: number;
@@ -20,6 +23,31 @@ export interface DisplayConsultation {
   veterinarianName: string;
   clinicName: string;
   vetAvatarUrl: string;
+  ownerName?: string;
+  animalDetails?: {
+    species?: string;
+    breed?: string;
+    birthDate?: string;
+    ageLabel?: string;
+    weightKg?: number | null;
+    microchipNumber?: string;
+    microchipStatus?: string;
+    isSterilized?: boolean;
+    vaccinationStatus?: string;
+    declaredVaccines?: string;
+    healthStatus?: string;
+    healthConditions?: string;
+    allergies?: string;
+    currentMedications?: string;
+    additionalNotes?: string;
+  };
+  animalConsultations?: Array<{
+    date: string;
+    time: string;
+    diagnosis: string;
+    treatment: string;
+    notes: string;
+  }>;
   consultationDate: string; // e.g. 15/10/2026
   consultationTime: string; // e.g. 10:30 AM
   motif: string;
@@ -56,10 +84,12 @@ export interface DisplayConsultation {
             <svg class="banner-paw-icon" viewBox="0 0 24 24" fill="#059669" width="32" height="32">
               <path d="M12 11c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM4.5 14C3.7 14 3 14.7 3 15.5S3.7 17 4.5 17 6 16.3 6 15.5 5.3 14 4.5 14zm15 0c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5-.7-1.5-1.5-1.5z"/>
             </svg>
-            <h1 class="banner-title">Mes Consultations</h1>
+            <h1 class="banner-title">{{ isVet() ? 'Mes Consultations Vétérinaires' : 'Mes Consultations' }}</h1>
           </div>
           <p class="banner-subtitle">
-            Consultez l'historique de toutes les consultations de vos animaux
+            {{ isVet()
+              ? 'Vos consultations et rendez-vous autorisés'
+              : 'Historique des consultations de vos animaux' }}
           </p>
 
           <div class="banner-actions-row">
@@ -68,7 +98,7 @@ export interface DisplayConsultation {
                 <line x1="19" y1="12" x2="5" y2="12"></line>
                 <polyline points="12 19 5 12 12 5"></polyline>
               </svg>
-              <span>Retour à PetPass</span>
+              <span>{{ isVet() ? 'Retour à Mes patients' : 'Retour à PetPass' }}</span>
             </button>
           </div>
         </div>
@@ -98,7 +128,7 @@ export interface DisplayConsultation {
             <label class="filter-label">Animal</label>
             <div class="select-container">
               <select [ngModel]="filterAnimal()" (ngModelChange)="filterAnimal.set($event)" class="clean-select">
-                <option value="ALL">Tous mes animaux</option>
+                <option value="ALL">{{ isVet() ? 'Tous mes patients autorisés' : 'Tous mes animaux' }}</option>
                 @for (pet of myPets(); track pet.id) {
                   <option [value]="pet.id">{{ pet.name }}</option>
                 }
@@ -107,19 +137,21 @@ export interface DisplayConsultation {
             </div>
           </div>
 
-          <!-- Filter: Vétérinaire -->
-          <div class="filter-field">
-            <label class="filter-label">Vétérinaire</label>
-            <div class="select-container">
-              <select [ngModel]="filterVet()" (ngModelChange)="filterVet.set($event)" class="clean-select">
-                <option value="ALL">Tous les vétérinaires</option>
-                @for (vetName of veterinarianOptions(); track vetName) {
-                  <option [value]="vetName">{{ vetName }}</option>
-                }
-              </select>
-              <svg class="select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          <!-- Filter: Vétérinaire (propriétaire uniquement) -->
+          @if (!isVet()) {
+            <div class="filter-field">
+              <label class="filter-label">Vétérinaire</label>
+              <div class="select-container">
+                <select [ngModel]="filterVet()" (ngModelChange)="filterVet.set($event)" class="clean-select">
+                  <option value="ALL">Tous les vétérinaires</option>
+                  @for (vetName of veterinarianOptions(); track vetName) {
+                    <option [value]="vetName">{{ vetName }}</option>
+                  }
+                </select>
+                <svg class="select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </div>
             </div>
-          </div>
+          }
 
           <!-- Filter: Période -->
           <div class="filter-field">
@@ -127,7 +159,7 @@ export interface DisplayConsultation {
             <div class="select-container">
               <select [ngModel]="filterPeriod()" (ngModelChange)="filterPeriod.set($event)" class="clean-select">
                 <option value="ALL">Toutes les périodes</option>
-                <option value="2026">Année 2026</option>
+                <option [value]="currentYear">Année {{ currentYear }}</option>
                 <option value="30D">30 derniers jours</option>
               </select>
               <svg class="select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -178,7 +210,7 @@ export interface DisplayConsultation {
             <!-- Col 1: Animal -->
             <div class="col-animal">
               <div class="animal-avatar-wrap">
-                <img [src]="item.animalPhoto || getDefaultAnimalPhoto(item)" [alt]="item.animalName" class="animal-avatar-img" />
+                <img [src]="item.animalPhoto || getDefaultAnimalPhoto(item)" [alt]="item.animalName" class="animal-avatar-img" (error)="$any($event.target).src = getDefaultAnimalPhoto(item)" />
               </div>
               <div class="animal-text-wrap">
                 <div class="animal-name-gender">
@@ -193,25 +225,32 @@ export interface DisplayConsultation {
               </div>
             </div>
 
-            <!-- Col 2: Vétérinaire -->
+            <!-- Col 2: Vétérinaire (ou Propriétaire côté vétérinaire) -->
             <div class="col-vet">
-              <div class="vet-avatar-wrap">
-                @if (item.vetAvatarUrl) {
-                  <img [src]="item.vetAvatarUrl" [alt]="item.veterinarianName" class="vet-avatar-img" (error)="onVetAvatarErr($event)" />
-                }
-              </div>
-              <div class="vet-text-wrap">
-                <span class="vet-name">{{ item.veterinarianName }}</span>
-                @if (item.clinicName) {
-                  <span class="vet-clinic">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.2">
-                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
-                      <circle cx="12" cy="10" r="3"></circle>
-                    </svg>
-                    <span>{{ item.clinicName }}</span>
-                  </span>
-                }
-              </div>
+              @if (isVet()) {
+                <div class="vet-text-wrap">
+                  <span class="vet-name">{{ item.ownerName ? 'Propriétaire : ' + item.ownerName : item.veterinarianName }}</span>
+                  <span class="vet-clinic">{{ item.veterinarianName }}{{ item.clinicName ? ' · ' + item.clinicName : '' }}</span>
+                </div>
+              } @else {
+                <div class="vet-avatar-wrap">
+                  @if (item.vetAvatarUrl) {
+                    <img [src]="item.vetAvatarUrl" [alt]="item.veterinarianName" class="vet-avatar-img" (error)="onVetAvatarErr($event)" />
+                  }
+                </div>
+                <div class="vet-text-wrap">
+                  <span class="vet-name">{{ item.veterinarianName }}</span>
+                  @if (item.clinicName) {
+                    <span class="vet-clinic">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.2">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                        <circle cx="12" cy="10" r="3"></circle>
+                      </svg>
+                      <span>{{ item.clinicName }}</span>
+                    </span>
+                  }
+                </div>
+              }
             </div>
 
             <!-- Col 3: Date & Heure -->
@@ -270,7 +309,7 @@ export interface DisplayConsultation {
                 </svg>
                 <span>Voir le détail</span>
               </button>
-              @if (item.isAppointment && item.appointmentRef && (item.appointmentStatus === 'CONFIRMED' || item.appointmentStatus === 'PENDING')) {
+              @if (!isVet() && item.isAppointment && item.appointmentRef && (item.appointmentStatus === 'CONFIRMED' || item.appointmentStatus === 'PENDING')) {
                 @if (item.appointmentStatus === 'CONFIRMED') {
                   <button type="button" class="btn-appt-edit" (click)="openModifyAppointmentModal(item.appointmentRef!)">
                     Modifier
@@ -337,23 +376,23 @@ export interface DisplayConsultation {
             </svg>
           </div>
           <div class="pill-text">
-            <span class="pill-lbl-bold">Aucun problème majeur</span>
+            <span class="pill-lbl-bold">{{ healthSummaryLabel() }}</span>
           </div>
         </div>
 
-        <!-- 4. Conseil Banner -->
+        <!-- 4. Conseil / Espace praticien -->
         <div class="advice-card-item">
-          <div class="advice-bulb-icon">💡</div>
+          <div class="advice-bulb-icon">{{ isVet() ? '🩺' : '💡' }}</div>
           <div class="advice-text-wrap">
-            <span class="advice-title">Conseil</span>
+            <span class="advice-title">{{ isVet() ? 'Patients autorisés' : 'Conseil' }}</span>
             <p class="advice-p">
-              N'oubliez pas de consulter votre vétérinaire régulièrement pour le bien-être de vos animaux.
+              {{ isVet()
+                ? 'Vos consultations et dossiers autorisés.'
+                : 'Consultez régulièrement votre vétérinaire.' }}
             </p>
           </div>
-          <div class="advice-paw-decor">
-            <svg viewBox="0 0 24 24" fill="#059669" width="32" height="32" opacity="0.45">
-              <path d="M12 11c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM4.5 14C3.7 14 3 14.7 3 15.5S3.7 17 4.5 17 6 16.3 6 15.5 5.3 14 4.5 14zm15 0c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5-.7-1.5-1.5-1.5z"/>
-            </svg>
+          <div class="advice-paw-decor" aria-hidden="true">
+            <img src="assets/images/green-paw-icon.png" alt="" class="advice-paw-img" (error)="$any($event.target).style.display='none'" />
           </div>
         </div>
       </section>
@@ -376,8 +415,82 @@ export interface DisplayConsultation {
             </div>
 
             <div class="modal-body">
+              @if (isVet()) {
+                <div class="vet-modal-animal-hero">
+                  <img
+                    [src]="selectedConsultation.animalPhoto || getDefaultAnimalPhoto(selectedConsultation)"
+                    [alt]="selectedConsultation.animalName"
+                    class="vet-modal-pet-img"
+                    (error)="$any($event.target).src = getDefaultAnimalPhoto(selectedConsultation)"
+                  />
+                  <div class="vet-modal-pet-meta">
+                    <div class="vet-modal-pet-title">
+                      <strong>{{ selectedConsultation.animalName }}</strong>
+                      <span class="vet-modal-chip">{{ speciesLabel(selectedConsultation.animalDetails?.species) }}</span>
+                      @if (selectedConsultation.animalBreed && selectedConsultation.animalBreed !== '—') {
+                        <span class="vet-modal-chip subtle">{{ selectedConsultation.animalBreed }}</span>
+                      }
+                    </div>
+                    <div class="vet-modal-owner-line">
+                      👤 Propriétaire : <strong>{{ selectedConsultation.ownerName || 'Non renseigné' }}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                @if (selectedConsultation.animalDetails; as petInfo) {
+                  <div class="vet-modal-section-title">Informations de l’animal</div>
+                  <div class="detail-grid vet-animal-grid">
+                    <div class="detail-item">
+                      <span class="item-label">Sexe &amp; Âge</span>
+                      <span class="item-val">{{ selectedConsultation.animalGender === 'F' ? 'Femelle' : 'Mâle' }} · {{ petInfo.ageLabel || '—' }}</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="item-label">Poids</span>
+                      <span class="item-val">{{ petInfo.weightKg ? (petInfo.weightKg + ' kg') : '—' }}</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="item-label">Numéro de puce</span>
+                      <span class="item-val">{{ petInfo.microchipNumber || '—' }} <small *ngIf="petInfo.microchipStatus">({{ petInfo.microchipStatus }})</small></span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="item-label">Statut vaccinal</span>
+                      <span class="item-val">{{ formatVaccinationStatus(petInfo.vaccinationStatus) }}</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="item-label">Stérilisé</span>
+                      <span class="item-val">{{ petInfo.isSterilized === true ? 'Oui' : petInfo.isSterilized === false ? 'Non' : '—' }}</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="item-label">État général</span>
+                      <span class="item-val">{{ petInfo.healthStatus || '—' }}</span>
+                    </div>
+                    <div class="detail-item full-width" *ngIf="petInfo.declaredVaccines">
+                      <span class="item-label">Vaccins déclarés</span>
+                      <span class="item-val">{{ petInfo.declaredVaccines }}</span>
+                    </div>
+                    <div class="detail-item" *ngIf="petInfo.healthConditions">
+                      <span class="item-label">Problèmes de santé</span>
+                      <span class="item-val">{{ petInfo.healthConditions }}</span>
+                    </div>
+                    <div class="detail-item" *ngIf="petInfo.allergies">
+                      <span class="item-label">Allergies</span>
+                      <span class="item-val">{{ petInfo.allergies }}</span>
+                    </div>
+                    <div class="detail-item full-width" *ngIf="petInfo.currentMedications">
+                      <span class="item-label">Médicaments actuels</span>
+                      <span class="item-val">{{ petInfo.currentMedications }}</span>
+                    </div>
+                    <div class="detail-item full-width" *ngIf="petInfo.additionalNotes">
+                      <span class="item-label">Notes médicales (dossier)</span>
+                      <span class="item-val">{{ petInfo.additionalNotes }}</span>
+                    </div>
+                  </div>
+                }
+
+                <div class="vet-modal-section-title">Détails de la consultation</div>
+              }
               <div class="detail-grid">
-                <div class="detail-item">
+                <div class="detail-item" *ngIf="!isVet()">
                   <span class="item-label">Animal</span>
                   <span class="item-val"><strong>{{ selectedConsultation.animalName }}</strong> ({{ selectedConsultation.animalBreed }})</span>
                 </div>
@@ -387,10 +500,10 @@ export interface DisplayConsultation {
                 </div>
                 <div class="detail-item">
                   <span class="item-label">Clinique</span>
-                  <span class="item-val">{{ selectedConsultation.clinicName }}</span>
+                  <span class="item-val">{{ selectedConsultation.clinicName || '—' }}</span>
                 </div>
                 <div class="detail-item">
-                  <span class="item-label">Date & Heure</span>
+                  <span class="item-label">Date &amp; Heure</span>
                   <span class="item-val">{{ selectedConsultation.consultationDate }} à {{ selectedConsultation.consultationTime }}</span>
                 </div>
                 <div class="detail-item">
@@ -418,10 +531,26 @@ export interface DisplayConsultation {
                   </span>
                 </div>
               </div>
+
+              @if (isVet() && selectedConsultation.animalConsultations && selectedConsultation.animalConsultations.length > 0) {
+                <div class="vet-modal-section-title">Vos consultations effectuées sur {{ selectedConsultation.animalName }}</div>
+                <div class="vet-modal-history-list">
+                  @for (c of selectedConsultation.animalConsultations; track $index) {
+                    <div class="vet-modal-history-row">
+                      <div class="vmh-top">
+                        <strong>{{ c.date }} <span *ngIf="c.time !== '—'">· {{ c.time }}</span></strong>
+                        <span class="vmh-diag">{{ c.diagnosis }}</span>
+                      </div>
+                      <div class="vmh-sub" *ngIf="c.treatment && c.treatment !== '—'">Traitement : {{ c.treatment }}</div>
+                      <div class="vmh-sub" *ngIf="c.notes && c.notes !== '—'">Notes : {{ c.notes }}</div>
+                    </div>
+                  }
+                </div>
+              }
             </div>
 
             <div class="modal-footer">
-              @if (selectedConsultation.isAppointment && selectedConsultation.appointmentRef && (selectedConsultation.appointmentStatus === 'CONFIRMED' || selectedConsultation.appointmentStatus === 'PENDING')) {
+              @if (!isVet() && selectedConsultation.isAppointment && selectedConsultation.appointmentRef && (selectedConsultation.appointmentStatus === 'CONFIRMED' || selectedConsultation.appointmentStatus === 'PENDING')) {
                 @if (selectedConsultation.appointmentStatus === 'CONFIRMED') {
                   <button type="button" class="btn-appt-edit" (click)="openModifyAppointmentModal(selectedConsultation.appointmentRef!); closeDetailModal()">
                     Modifier
@@ -1105,44 +1234,65 @@ export interface DisplayConsultation {
     }
 
     .advice-card-item {
-      background: linear-gradient(90deg, #e6fcf5 0%, #d8f8ee 100%);
-      border: 1px solid #a7f3d0;
+      background: linear-gradient(120deg, #ecfdf5 0%, #d1fae5 100%);
+      border: 1.5px solid #a7f3d0;
       border-radius: 20px;
-      padding: 14px 22px;
+      padding: 14px 18px;
       display: flex;
       align-items: center;
-      gap: 14px;
+      justify-content: space-between;
+      gap: 12px;
       position: relative;
       overflow: hidden;
 
       .advice-bulb-icon {
-        font-size: 1.4rem;
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        background: #ffffff;
+        box-shadow: 0 2px 8px rgba(5, 150, 105, 0.12);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.2rem;
         flex-shrink: 0;
       }
 
       .advice-text-wrap {
-        position: relative;
-        z-index: 2;
+        flex: 1;
+        min-width: 0;
 
         .advice-title {
-          font-size: 0.9rem;
+          display: block;
+          font-size: 0.88rem;
           font-weight: 800;
           color: #065f46;
         }
 
         .advice-p {
-          font-size: 0.84rem;
-          color: #064e3b;
+          font-size: 0.8rem;
+          font-weight: 500;
+          color: #047857;
           margin: 2px 0 0 0;
-          line-height: 1.35;
+          line-height: 1.3;
         }
       }
 
       .advice-paw-decor {
-        position: absolute;
-        right: 14px;
-        z-index: 1;
-        pointer-events: none;
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.72);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .advice-paw-img {
+        width: 22px;
+        height: 22px;
+        object-fit: contain;
       }
     }
 
@@ -1163,10 +1313,17 @@ export interface DisplayConsultation {
       background: #ffffff;
       border-radius: 24px;
       width: 100%;
-      max-width: 560px;
+      max-width: 660px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
       box-shadow: 0 20px 45px rgba(0, 0, 0, 0.16);
       overflow: hidden;
       animation: modalPop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+
+      .modal-body {
+        overflow-y: auto;
+      }
     }
 
     @keyframes modalPop {
@@ -1309,6 +1466,106 @@ export interface DisplayConsultation {
       }
     }
 
+    .vet-modal-animal-hero {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 14px;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 14px;
+      margin-bottom: 14px;
+    }
+
+    .vet-modal-pet-img {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2px solid #059669;
+      flex-shrink: 0;
+    }
+
+    .vet-modal-pet-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .vet-modal-pet-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 1rem;
+      color: #091e3a;
+    }
+
+    .vet-modal-chip {
+      padding: 2px 8px;
+      border-radius: 9999px;
+      background: #059669;
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 700;
+      &.subtle {
+        background: #dcfce7;
+        color: #065f46;
+      }
+    }
+
+    .vet-modal-owner-line {
+      font-size: 0.84rem;
+      color: #065f46;
+    }
+
+    .vet-modal-section-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #047857;
+      margin: 12px 0 8px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .vet-animal-grid {
+      margin-bottom: 8px;
+    }
+
+    .vet-modal-history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    .vet-modal-history-row {
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      .vmh-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.82rem;
+        color: #091e3a;
+      }
+      .vmh-diag {
+        font-weight: 700;
+        color: #047857;
+      }
+      .vmh-sub {
+        font-size: 0.77rem;
+        color: #475569;
+        margin-top: 2px;
+      }
+    }
+
     .btn-appt-edit {
       padding: 7px 14px;
       background: #ecfdf5;
@@ -1380,12 +1637,22 @@ export interface DisplayConsultation {
   `]
 })
 export class PetPassConsultationsComponent implements OnInit {
+  readonly speciesLabel = formatSpeciesLabel;
+
   private readonly petPassService = inject(PetPassService);
   private readonly vetService = inject(VetService);
   private readonly authService = inject(AuthService);
   private readonly searchService = inject(SearchService);
   private readonly toast = inject(ToastService);
   private readonly cdr = inject(ChangeDetectorRef);
+  private readonly http = inject(HttpClient);
+
+  /** Le vétérinaire consulte les consultations depuis son espace professionnel dédié. */
+  readonly isVet = computed(() => (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE');
+  /** Patients autorisés du vétérinaire (données PostgreSQL PetPass). */
+  private readonly vetPatients = signal<Animal[]>([]);
+  private readonly ownVetIds = signal<number[]>([]);
+  private readonly ownVetNameKeys = signal<string[]>([]);
 
   readonly appointments = signal<AppointmentResponse[]>([]);
   readonly appointmentsError = signal('');
@@ -1464,6 +1731,11 @@ export class PetPassConsultationsComponent implements OnInit {
   }
 
   private loadAppointments(): void {
+    if (this.isVet()) {
+      this.loadVetData();
+      return;
+    }
+
     const ownerId = this.authService.currentUser()?.id;
     if (ownerId == null) {
       this.appointmentsError.set('Connectez-vous pour consulter vos rendez-vous.');
@@ -1482,14 +1754,151 @@ export class PetPassConsultationsComponent implements OnInit {
     });
   }
 
-  // Real pets from PostgreSQL
+  /**
+   * Chargement côté vétérinaire (PostgreSQL) :
+   * - ses rendez-vous via VetBooking : GET /api/v1/appointments/vet/{vetId}
+   * - ses patients autorisés et leurs dossiers médicaux via PetPass.
+   */
+  private loadVetData(): void {
+    const user = this.authService.currentUser();
+    const email = (this.authService.userEmail() || '').toLowerCase();
+    const headers = this.authHeaders();
+
+    this.http.get<any[]>('/api/v1/vets', { headers }).pipe(catchError(() => of([]))).subscribe(vets => {
+      const matchedVet = (vets || []).find((v: any) => (v.email || '').toLowerCase() === email);
+      const vetIds: number[] = [];
+      if (matchedVet?.id != null) vetIds.push(Number(matchedVet.id));
+      if (user?.id != null && !vetIds.includes(Number(user.id))) vetIds.push(Number(user.id));
+
+      const nameCandidates = [
+        matchedVet ? `${matchedVet.firstName || ''} ${matchedVet.lastName || ''}` : '',
+        matchedVet ? `${matchedVet.lastName || ''} ${matchedVet.firstName || ''}` : '',
+        user ? `${user.prenom || ''} ${user.nom || ''}` : '',
+        user ? `${user.nom || ''} ${user.prenom || ''}` : '',
+      ]
+        .map(n => this.normalizeVetName(n))
+        .filter((n, idx, arr) => !!n && arr.indexOf(n) === idx);
+
+      this.ownVetIds.set(vetIds);
+      this.ownVetNameKeys.set(nameCandidates);
+
+      if (matchedVet?.id != null) {
+        this.vetService.getAppointmentsByVet(Number(matchedVet.id)).subscribe({
+          next: appointments => {
+            this.appointments.set(appointments || []);
+            this.appointmentsError.set('');
+          },
+          error: err => {
+            console.error('Erreur lors du chargement des rendez-vous du vétérinaire:', err);
+            this.appointmentsError.set('Les rendez-vous ne sont pas disponibles pour le moment.');
+          }
+        });
+      } else {
+        this.appointments.set([]);
+        this.appointmentsError.set('');
+      }
+
+      if (vetIds.length > 0 || !!email) {
+        this.loadVetPatients(headers, email, vetIds);
+      } else {
+        this.appointmentsError.set('Profil vétérinaire introuvable.');
+      }
+    });
+  }
+
+  private authHeaders(): HttpHeaders {
+    const token = this.authService.token();
+    return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+  }
+
+  private fixPhotoUrl(raw: any): string {
+    const clean = String(raw || '').split('#')[0].trim();
+    if (!clean) return '';
+    if (/^data:(application\/octet-stream|);base64,/i.test(clean)) {
+      const b64 = (clean.split(',')[1] || '').replace(/\s/g, '');
+      const mime = b64.startsWith('iVBOR') ? 'image/png' : b64.startsWith('R0lGOD') ? 'image/gif' : b64.startsWith('UklGR') ? 'image/webp' : 'image/jpeg';
+      return `data:${mime};base64,${b64}`;
+    }
+    if (/^[A-Za-z0-9+/=\r\n]+$/.test(clean) && clean.length > 128) {
+      const b64 = clean.replace(/\s/g, '');
+      const mime = b64.startsWith('iVBOR') ? 'image/png' : b64.startsWith('R0lGOD') ? 'image/gif' : b64.startsWith('UklGR') ? 'image/webp' : 'image/jpeg';
+      return `data:${mime};base64,${b64}`;
+    }
+    return clean;
+  }
+
+  private isOwnVetRecord(record: any): boolean {
+    if (!this.isVet()) return true;
+    const vetIds = this.ownVetIds();
+    if (record?.veterinarianId != null && vetIds.includes(Number(record.veterinarianId))) {
+      return true;
+    }
+    const recNameKey = this.normalizeVetName(record?.veterinarianName || '');
+    if (!recNameKey) return false;
+    return this.ownVetNameKeys().includes(recNameKey);
+  }
+
+  /** Charge les patients pour lesquels le vétérinaire possède une autorisation valide (PetPass). */
+  private loadVetPatients(headers: HttpHeaders, vetEmail: string, vetIds: number[]): void {
+    this.http.get<any[]>('/api/v1/animals', { headers }).pipe(catchError(() => of([]))).subscribe(animals => {
+      const list = (animals || []) as any[];
+      if (list.length === 0) {
+        this.vetPatients.set([]);
+        this.petPassService.allMedicalRecords.set(new Map());
+        return;
+      }
+
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const isAuthorized = (a: any) => {
+        const idMatch = vetIds.includes(Number(a.veterinarianId));
+        const emailMatch = !!vetEmail && !!a.veterinarianEmail && String(a.veterinarianEmail).toLowerCase() === vetEmail;
+        const exp = String(a.expiryDate || a.expiresAt || '').split('T')[0];
+        const notExpired = a.expired !== true && (!exp || exp >= todayIso);
+        return (idMatch || emailMatch) && notExpired && ['APPROVED', 'ACTIVE', 'ACTIF'].includes(String(a.status || '').toUpperCase());
+      };
+
+      forkJoin(list.map(a =>
+        this.http.get<any[]>(`/api/v1/animals/${a.id}/authorizations`, { headers }).pipe(catchError(() => of([])))
+      )).subscribe((authsPerAnimal: any[][]) => {
+        const authorized = list
+          .filter((_, idx) => (authsPerAnimal[idx] || []).some(isAuthorized))
+          .map(a => ({
+            ...a,
+            weightKg: a.weight ?? a.weightKg,
+            microchipNumber: a.microchipId ?? a.microchipNumber,
+            photoUrl: this.fixPhotoUrl(a.photoUrl)
+          }));
+        this.vetPatients.set(authorized as Animal[]);
+        this.loadVetRecords(authorized, headers);
+      });
+    });
+  }
+
+  /** Charge les comptes rendus médicaux des patients autorisés (PetPass / PostgreSQL). */
+  private loadVetRecords(animals: any[], headers: HttpHeaders): void {
+    if (!animals.length) {
+      this.petPassService.allMedicalRecords.set(new Map());
+      return;
+    }
+    forkJoin(animals.map(a =>
+      this.http.get<any[]>(`/api/v1/animals/${a.id}/medical-records`, { headers }).pipe(catchError(() => of([])))
+    )).subscribe((lists: any[][]) => {
+      const map = new Map<number, any[]>();
+      animals.forEach((a, idx) => map.set(Number(a.id), lists[idx] || []));
+      this.petPassService.allMedicalRecords.set(map);
+    });
+  }
+
+  // Animaux réels issus de PostgreSQL : ceux du propriétaire, ou les patients autorisés d'un vétérinaire
   readonly myPets = computed<Animal[]>(() => {
-    return this.petPassService.animals();
+    return this.isVet() ? this.vetPatients() : this.petPassService.animals();
   });
 
   // Données réelles issues de PostgreSQL
   readonly allConsultations = computed<DisplayConsultation[]>(() => {
+    const isVet = this.isVet();
     const pets = this.myPets();
+    const authorizedIds = new Set(pets.map(p => Number(p.id)));
     const recordsMap = this.petPassService.allMedicalRecords();
     const list: DisplayConsultation[] = [];
 
@@ -1497,6 +1906,7 @@ export class PetPassConsultationsComponent implements OnInit {
       const recs = recordsMap.get(pet.id);
       if (recs && recs.length > 0) {
         recs.forEach(r => {
+          if (isVet && !this.isOwnVetRecord(r)) return;
           const dStr = r.consultationDate ? String(r.consultationDate) : '';
           let dateFormatted = '—';
           let timeFormatted = '—';
@@ -1538,6 +1948,8 @@ export class PetPassConsultationsComponent implements OnInit {
             veterinarianName: vetName,
             clinicName: clinicFromRecord,
             vetAvatarUrl: vetAvatarRec,
+            ownerName: (pet as any).ownerName || '',
+            animalDetails: this.buildAnimalDetails(pet),
             consultationDate: dateFormatted,
             consultationTime: timeFormatted,
             motif: motif,
@@ -1552,6 +1964,7 @@ export class PetPassConsultationsComponent implements OnInit {
 
     for (const appointment of this.appointments()) {
       if (appointment.status !== 'CONFIRMED' && appointment.status !== 'PENDING' && appointment.status !== 'COMPLETED') continue;
+      if (isVet && !authorizedIds.has(Number(appointment.petId))) continue;
       if (appointment.status === 'COMPLETED' && list.some(c => (c.notes || '').includes(`Rendez-vous #${appointment.id}`))) continue;
 
       const pet = pets.find(candidate => candidate.id === appointment.petId);
@@ -1579,6 +1992,8 @@ export class PetPassConsultationsComponent implements OnInit {
         veterinarianName,
         clinicName,
         vetAvatarUrl,
+        ownerName: (pet as any)?.ownerName || '',
+        animalDetails: this.buildAnimalDetails(pet),
         consultationDate: this.formatAppointmentDate(appointment.slotStartTime),
         consultationTime: this.formatAppointmentTime(appointment.slotStartTime),
         motif: this.getConsultationTypeLabel(appointment.consultationType),
@@ -1592,8 +2007,65 @@ export class PetPassConsultationsComponent implements OnInit {
       });
     }
 
-    return list.sort((a, b) => Number(!!b.isAppointment) - Number(!!a.isAppointment));
+    const sorted = list.sort((a, b) => Number(!!b.isAppointment) - Number(!!a.isAppointment));
+    if (isVet) {
+      const recordsByAnimal = new Map<number, Array<{ date: string; time: string; diagnosis: string; treatment: string; notes: string }>>();
+      sorted.filter(item => !item.isAppointment).forEach(item => {
+        const arr = recordsByAnimal.get(item.animalId) || [];
+        arr.push({
+          date: item.consultationDate,
+          time: item.consultationTime,
+          diagnosis: item.diagnosis || '—',
+          treatment: item.treatment || '—',
+          notes: item.notes || '—'
+        });
+        recordsByAnimal.set(item.animalId, arr);
+      });
+      sorted.forEach(item => {
+        item.animalConsultations = recordsByAnimal.get(item.animalId) || [];
+      });
+    }
+    return sorted;
   });
+
+  private buildAnimalDetails(pet?: any) {
+    if (!pet) return undefined;
+    const birthDate = pet.birthDate ? String(pet.birthDate).slice(0, 10) : '';
+    let ageLabel = '—';
+    if (birthDate) {
+      const b = new Date(birthDate);
+      if (!isNaN(b.getTime())) {
+        const years = Math.max(0, Math.floor((Date.now() - b.getTime()) / (365.25 * 24 * 3600 * 1000)));
+        ageLabel = years <= 1 ? `${years} an` : `${years} ans`;
+      }
+    }
+    return {
+      species: pet.species || '—',
+      breed: pet.breed || '—',
+      birthDate,
+      ageLabel,
+      weightKg: pet.weightKg ?? pet.weight ?? null,
+      microchipNumber: pet.microchipNumber || pet.microchipId || '',
+      microchipStatus: pet.microchipStatus || '',
+      isSterilized: pet.isSterilized,
+      vaccinationStatus: pet.vaccinationStatus || '',
+      declaredVaccines: pet.declaredVaccines || '',
+      healthStatus: pet.healthStatus || '',
+      healthConditions: pet.healthConditions || '',
+      allergies: pet.allergies || '',
+      currentMedications: pet.currentMedications || '',
+      additionalNotes: pet.additionalNotes || pet.description || ''
+    };
+  }
+
+  formatVaccinationStatus(status?: string): string {
+    switch ((status || '').toUpperCase()) {
+      case 'UP_TO_DATE': return 'À jour';
+      case 'PARTIALLY': return 'Partiellement vacciné';
+      case 'NOT_VACCINATED': return 'Non vacciné';
+      default: return status || '—';
+    }
+  }
 
   readonly veterinarianOptions = computed(() =>
     [...new Set(this.allConsultations().map(item => item.veterinarianName))]
@@ -1656,8 +2128,8 @@ export class PetPassConsultationsComponent implements OnInit {
     const period = this.filterPeriod();
     if (period !== 'ALL') {
       const now = new Date();
-      if (period === '2026') {
-        list = list.filter(c => c.consultationDate.includes('2026'));
+      if (period === this.currentYear) {
+        list = list.filter(c => c.consultationDate.includes(this.currentYear));
       } else if (period === '30D') {
         list = list.filter(c => {
           const parts = c.consultationDate.split('/');
@@ -1683,9 +2155,19 @@ export class PetPassConsultationsComponent implements OnInit {
     );
   });
 
+  readonly currentYear = String(new Date().getFullYear());
   readonly totalConsultationsCount = computed(() => this.filteredConsultations().length);
   readonly thisYearCount = computed(() => {
-    return this.filteredConsultations().filter(c => c.consultationDate.includes('2026')).length;
+    return this.filteredConsultations().filter(c => c.consultationDate.includes(this.currentYear)).length;
+  });
+  readonly healthSummaryLabel = computed(() => {
+    const list = this.filteredConsultations();
+    if (list.length === 0) return 'Aucune consultation enregistrée';
+    const hasAlert = list.some(c => {
+      const text = `${c.diagnosis || ''} ${c.notes || ''}`.toLowerCase();
+      return /urgence|critique|pathologie|surveiller|traitement/i.test(text);
+    });
+    return hasAlert ? 'Suivi vétérinaire actif' : 'Aucun problème majeur';
   });
 
   goBack(): void {
@@ -1698,7 +2180,9 @@ export class PetPassConsultationsComponent implements OnInit {
     this.filterPeriod.set('ALL');
     this.filterType.set('ALL');
     this.searchService.clear();
-    this.petPassService.refreshAll();
+    if (!this.isVet()) {
+      this.petPassService.refreshAll();
+    }
     this.loadAppointments();
   }
 
@@ -1774,13 +2258,13 @@ export class PetPassConsultationsComponent implements OnInit {
       next: () => {
         this.modifySaving = false;
         this.editingAppointment = null;
-        this.toast.show('Rendez-vous mis à jour avec succès !', 'success');
+        this.toast.show('Rendez-vous modifié.', 'success');
         this.loadAppointments();
         this.cdr.detectChanges();
       },
-      error: (err: any) => {
+      error: () => {
         this.modifySaving = false;
-        this.toast.show(err?.error?.message || 'Impossible de modifier ce rendez-vous.', 'error');
+        this.toast.show('Modification impossible. Réessayez.', 'error');
         this.cdr.detectChanges();
       }
     });
@@ -1793,8 +2277,8 @@ export class PetPassConsultationsComponent implements OnInit {
         this.loadAppointments();
         this.cdr.detectChanges();
       },
-      error: (err: any) => {
-        this.toast.show(err?.error?.message || 'Impossible d’annuler ce rendez-vous.', 'error');
+      error: () => {
+        this.toast.show('Annulation impossible. Réessayez.', 'error');
         this.cdr.detectChanges();
       }
     });

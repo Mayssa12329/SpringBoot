@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
 import { AuthService, User, LoginResponse } from '../../../services/auth.service';
 import { SearchService } from '../../../services/search.service';
+import { formatRoleLabel } from '../../../utils/display-labels';
 import { forkJoin, timeout } from 'rxjs';
 
 @Component({
@@ -15,6 +16,8 @@ import { forkJoin, timeout } from 'rxjs';
   styleUrls: ['./admin-roles.component.css']
 })
 export class AdminRolesComponent implements OnInit {
+  readonly roleLabel = formatRoleLabel;
+
   public allUsers: User[] = [];
   public pendingVets: User[] = [];
   public currentTab: 'roles' | 'vets' = 'roles';
@@ -118,12 +121,12 @@ export class AdminRolesComponent implements OnInit {
         this.updatingUserId = null;
         user.role = newRole;
         sessionStorage.setItem('admin_users', JSON.stringify(this.allUsers));
-        this.showAlert(`Rôle de ${user.prenom} ${user.nom} mis à jour : ${newRole}.`, 'success');
+        this.showAlert('Rôle mis à jour.', 'success');
         this.loadData(false); // refresh silencieux, pas de spinner
       },
-      error: (err: any) => {
+      error: () => {
         this.updatingUserId = null;
-        this.showAlert(err?.error || 'Erreur lors de la modification du rôle.', 'error');
+        this.showAlert('Modification du rôle impossible.', 'error');
       }
     });
   }
@@ -132,12 +135,12 @@ export class AdminRolesComponent implements OnInit {
     if (!user.id) return;
     this.authService.assignRole(user.id, 'VETERINAIRE').subscribe({
       next: () => {
-        this.showAlert(`${user.prenom} ${user.nom} est maintenant promu Vétérinaire officiel !`, 'success');
+        this.showAlert('Vétérinaire validé.', 'success');
         sessionStorage.removeItem('admin_users');
         this.loadData(false); // refresh silencieux
       },
-      error: (err: any) => {
-        this.showAlert(err?.error || 'Erreur lors de la validation du vétérinaire.', 'error');
+      error: () => {
+        this.showAlert('Validation impossible. Réessayez.', 'error');
       }
     });
   }

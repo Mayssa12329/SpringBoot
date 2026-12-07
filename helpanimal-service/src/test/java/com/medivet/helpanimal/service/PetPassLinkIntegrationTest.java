@@ -95,6 +95,11 @@ class PetPassLinkIntegrationTest {
                 exchange.sendResponseHeaders(200, -1);
                 return;
             }
+            if ("POST".equals(exchange.getRequestMethod())
+                    && path.matches("/api/v1/animals/\\d+/authorizations")) {
+                exchange.sendResponseHeaders(201, -1);
+                return;
+            }
             if ("POST".equals(exchange.getRequestMethod()) && path.equals("/api/v1/animals")) {
                 Map<String, Object> body = MAPPER.readValue(requestBody, new TypeReference<>() {});
                 long id = SEQ.incrementAndGet();

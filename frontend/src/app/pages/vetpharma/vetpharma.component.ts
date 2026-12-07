@@ -381,7 +381,7 @@ export interface DisplayPharmacy {
               @for (res of recentReservations(); track res.id) {
                 <div class="reservation-item-row">
                   <div class="res-left-info">
-                    <span class="res-code">#{{ res.id }}</span>
+                    <span class="res-code">Réf. {{ res.id }}</span>
                     <span class="res-sub">{{ res.categorie }} - {{ res.produitNom }}</span>
                   </div>
 
@@ -1554,7 +1554,7 @@ export class VetPharmaComponent implements OnInit {
         this.reservingId.set(null);
         if (res) {
           this.feedbackType.set('success');
-          this.feedbackMsg.set(`Réservation #${res.reservationId} confirmée pour ${med.nom} !`);
+          this.feedbackMsg.set(`Réservation confirmée pour ${med.nom}.`);
           this.loadRealData();
         }
       });
@@ -1566,7 +1566,7 @@ export class VetPharmaComponent implements OnInit {
 
   navigateToReservations(): void {
     const role = (this.authService.userRole() || '').toUpperCase();
-    if (role === 'PHARMACIE' || role === 'PHARMACIEN' || role === 'VETERINAIRE') {
+    if (role === 'PHARMACIE' || role === 'PHARMACIEN') {
       this.router.navigate(['/vetpharma/reservations-medicaments']);
     } else {
       this.router.navigate(['/vetpharma/reservation-temporaire']);

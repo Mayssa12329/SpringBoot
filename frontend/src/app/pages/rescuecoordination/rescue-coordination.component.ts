@@ -14,6 +14,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import * as L from 'leaflet';
 import { RescueService } from '../../services/rescue.service';
+import { formatRoleLabel } from '../../utils/display-labels';
 
 export interface RescueMission {
   id: number;
@@ -53,6 +54,8 @@ export interface TimelineEvent {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RescueCoordinationComponent implements OnInit, OnDestroy {
+  readonly roleLabel = formatRoleLabel;
+
   private readonly rescueService = inject(RescueService);
   @ViewChild('rescueMap') private mapContainer?: ElementRef<HTMLDivElement>;
   private map?: L.Map;
@@ -106,6 +109,16 @@ export class RescueCoordinationComponent implements OnInit, OnDestroy {
     afterNextRender(() => {
       this.initMap();
     });
+  }
+
+  missionStatusLabel(status: string): string {
+    const labels: Record<string, string> = {
+      Assigned: 'Assignée',
+      'In Progress': 'En cours',
+      Pending: 'En attente',
+      Completed: 'Terminée',
+    };
+    return labels[status] || 'En attente';
   }
 
   ngOnInit(): void {
@@ -334,7 +347,7 @@ export class RescueCoordinationComponent implements OnInit, OnDestroy {
             <span style="color: #64748b; font-size: 12px;">📍 ${mission.location}</span><br>
             <div style="margin-top: 6px; display: flex; align-items: center; justify-content: space-between;">
               <span style="background: ${isInProg ? '#fef3c7' : isHigh ? '#fee2e2' : '#ecfdf5'}; color: ${isInProg ? '#d97706' : isHigh ? '#dc2626' : '#059669'}; font-weight: 600; font-size: 11px; padding: 2px 8px; border-radius: 12px;">
-                ${mission.status}
+                ${this.missionStatusLabel(mission.status)}
               </span>
               <span style="color: #94a3b8; font-size: 11px;">${mission.timeAgo}</span>
             </div>
@@ -403,7 +416,7 @@ export class RescueCoordinationComponent implements OnInit, OnDestroy {
               <div style="color: #059669; font-weight: 600; font-size: 11px; margin-top: 3px;">
                 ⏱️ Temps restant estimé : <b>~${etaMins} min</b> (${distKm.toFixed(1)} km)
               </div>
-              <div style="color: #64748b; font-size: 11px; margin-top: 2px;">Statut : <b>${mission.status}</b></div>
+              <div style="color: #64748b; font-size: 11px; margin-top: 2px;">Statut : <b>${this.missionStatusLabel(mission.status)}</b></div>
             </div>
           `)
           .addTo(this.routeLayers);

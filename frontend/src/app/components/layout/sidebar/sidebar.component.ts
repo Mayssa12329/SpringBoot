@@ -51,7 +51,7 @@ export type NavTab =
         <!-- Navigation Links -->
         <nav class="nav-menu">
 
-          <!-- ══════ ADMIN menu ══════ -->
+          <!-- â•â•â•â•â•â• ADMIN menu â•â•â•â•â•â• -->
           @if (adminMode() || isAdmin()) {
             <button type="button" class="nav-item"
               [class.active]="activeTab() === 'dashboard'"
@@ -95,7 +95,7 @@ export type NavTab =
               <span class="nav-label">Déconnexion</span>
             </button>
 
-          <!-- ══════ VETERINAIRE menu ══════ -->
+          <!-- â•â•â•â•â•â• VETERINAIRE menu â•â•â•â•â•â• -->
           } @else if (isVet()) {
 
             <!-- Tableau de bord -->
@@ -155,6 +155,17 @@ export type NavTab =
               <span class="nav-label">Vaccinations &amp; traitements</span>
             </button>
 
+            <!-- VetPharma -->
+            <button type="button" class="nav-item"
+              [class.active]="activeTab() === 'vetpharma'"
+              (click)="selectTab('vetpharma')" title="VetPharma">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="8.5" y1="15.5" x2="15.5" y2="8.5"></line>
+                <path d="M10.5 4.5l-6 6a5 5 0 0 0 7.07 7.07l6-6a5 5 0 0 0-7.07-7.07z"></path>
+              </svg>
+              <span class="nav-label">VetPharma</span>
+            </button>
+
             <!-- Missions de sauvetage -->
             <button type="button" class="nav-item"
               [class.active]="activeTab() === 'missions-sauvetage'"
@@ -182,35 +193,19 @@ export type NavTab =
               <span class="nav-label">Mon profil</span>
             </button>
 
-            <!-- Support box -->
-            <div class="support-box">
-              <div class="support-row">
-                <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" width="22" height="22">
-                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.61 3.42C1.6 2.35 2.37 1.46 3.42 1.42H6.42a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.37 9.11a16 16 0 0 0 5.52 5.52l1.26-1.26a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7a2 2 0 0 1 1.72 2.03z"/>
-                </svg>
-                <div class="support-paw">
-                  <svg viewBox="0 0 24 24" fill="#059669" width="18" height="18">
-                    <path d="M12 11c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM4.5 14C3.7 14 3 14.7 3 15.5S3.7 17 4.5 17 6 16.3 6 15.5 5.3 14 4.5 14zm15 0c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5-.7-1.5-1.5-1.5z"/>
-                  </svg>
-                </div>
-              </div>
-              <div class="support-text">Besoin d'aide ?</div>
-              <a class="support-link" href="mailto:support@medivet.tn">Contactez-nous →</a>
-            </div>
-
-          <!-- ══════ PHARMACIE menu ══════ -->
-          } @else if (isPharmacien()) {
-
-            <!-- Dashboard -->
-            <button type="button" class="nav-item"
-              [class.active]="activeTab() === 'dashboard'"
-              (click)="selectTab('dashboard')" title="Dashboard">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-                <polyline points="9 22 9 12 15 12 15 22"></polyline>
+            <button type="button" class="nav-item btn-logout-nav"
+              (click)="logout()" title="Déconnexion">
+              <svg class="nav-icon logout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                <polyline points="16 17 21 12 16 7"></polyline>
+                <line x1="21" y1="12" x2="9" y2="12"></line>
               </svg>
-              <span class="nav-label">Dashboard</span>
+              <span class="nav-label">Déconnexion</span>
             </button>
+
+
+          <!-- â•â•â•â•â•â• PHARMACIE menu â•â•â•â•â•â• -->
+          } @else if (isPharmacien()) {
 
             <!-- Gestion des Stocks -->
             <button type="button" class="nav-item"
@@ -223,7 +218,7 @@ export type NavTab =
               <span class="nav-label">Gestion des Stocks</span>
             </button>
 
-            <!-- Réservations médicaments -->
+            <!-- RÃ©servations mÃ©dicaments -->
             <button type="button" class="nav-item"
               [class.active]="activeTab() === 'pharmacie-reservations'"
               (click)="selectTab('pharmacie-reservations')" title="Réservations médicaments">
@@ -247,7 +242,7 @@ export type NavTab =
               <span class="nav-label">Mon profil</span>
             </button>
 
-            <!-- Déconnexion -->
+            <!-- DÃ©connexion -->
             <button type="button" class="nav-item btn-logout-nav"
               (click)="logout()" title="Déconnexion">
               <svg class="nav-icon logout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -258,18 +253,18 @@ export type NavTab =
               <span class="nav-label">Déconnexion</span>
             </button>
 
-          <!-- ══════ BENEVOLE / INTERVENANT menu ══════ -->
+          <!-- â•â•â•â•â•â• BENEVOLE / INTERVENANT menu â•â•â•â•â•â• -->
           } @else if (isBenevole()) {
 
             <!-- Dashboard -->
             <button type="button" class="nav-item"
               [class.active]="activeTab() === 'dashboard'"
-              (click)="selectTab('dashboard')" title="Dashboard">
+              (click)="selectTab('dashboard')" title="Tableau de bord">
               <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
                 <polyline points="9 22 9 12 15 12 15 22"></polyline>
               </svg>
-              <span class="nav-label">Dashboard</span>
+              <span class="nav-label">Tableau de bord</span>
             </button>
 
             <!-- Signalements -->
@@ -318,7 +313,7 @@ export type NavTab =
               <span class="nav-label">Mon profil</span>
             </button>
 
-            <!-- Déconnexion -->
+            <!-- DÃ©connexion -->
             <button type="button" class="nav-item btn-logout-nav"
               (click)="logout()" title="Déconnexion">
               <svg class="nav-icon logout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -329,18 +324,18 @@ export type NavTab =
               <span class="nav-label">Déconnexion</span>
             </button>
 
-          <!-- ══════ REFUGE / ASSOCIATION menu ══════ -->
+          <!-- â•â•â•â•â•â• REFUGE / ASSOCIATION menu â•â•â•â•â•â• -->
           } @else if (isRefuge()) {
 
             <!-- Dashboard -->
             <button type="button" class="nav-item"
               [class.active]="activeTab() === 'dashboard'"
-              (click)="selectTab('dashboard')" title="Dashboard">
+              (click)="selectTab('dashboard')" title="Tableau de bord">
               <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
                 <polyline points="9 22 9 12 15 12 15 22"></polyline>
               </svg>
-              <span class="nav-label">Dashboard</span>
+              <span class="nav-label">Tableau de bord</span>
             </button>
 
             <!-- Annonces d'adoption -->
@@ -377,7 +372,7 @@ export type NavTab =
               <span class="nav-label">Mon profil</span>
             </button>
 
-            <!-- Déconnexion -->
+            <!-- DÃ©connexion -->
             <button type="button" class="nav-item btn-logout-nav"
               (click)="logout()" title="Déconnexion">
               <svg class="nav-icon logout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -388,18 +383,18 @@ export type NavTab =
               <span class="nav-label">Déconnexion</span>
             </button>
 
-          <!-- ══════ UTILISATEUR (Propriétaire) menu ══════ -->
+          <!-- â•â•â•â•â•â• UTILISATEUR (PropriÃ©taire) menu â•â•â•â•â•â• -->
           } @else {
 
             <!-- Dashboard -->
             <button type="button" class="nav-item"
               [class.active]="activeTab() === 'dashboard'"
-              (click)="selectTab('dashboard')" title="Dashboard">
+              (click)="selectTab('dashboard')" title="Tableau de bord">
               <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect>
                 <rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect>
               </svg>
-              <span class="nav-label">Dashboard</span>
+              <span class="nav-label">Tableau de bord</span>
             </button>
 
             <!-- Mes Animaux (PetPass) -->
@@ -499,15 +494,15 @@ export type NavTab =
             <!-- Profile -->
             <button type="button" class="nav-item"
               [class.active]="activeTab() === 'settings'"
-              (click)="selectTab('settings')" title="Profile">
+              (click)="selectTab('settings')" title="Profil">
               <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="3"></circle>
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
               </svg>
-              <span class="nav-label">Profile</span>
+              <span class="nav-label">Profil</span>
             </button>
 
-            <!-- Déconnexion -->
+            <!-- DÃ©connexion -->
             <button type="button" class="nav-item btn-logout-nav"
               (click)="logout()" title="Déconnexion">
               <svg class="nav-icon logout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -526,7 +521,7 @@ export type NavTab =
       <div class="sidebar-promo-wrap">
         <img
           [src]="promoImage()"
-          alt="Healthy Pets, Happy Lives"
+          alt="Chien et chat, avec les soins MediVet Connect"
           class="sidebar-promo-img"
         />
       </div>
@@ -679,7 +674,7 @@ export type NavTab =
       &:hover { background: #fef2f2 !important; color: #b91c1c !important; }
     }
 
-    /* ── Support box (vet only) ── */
+    /* â”€â”€ Support box (vet only) â”€â”€ */
     .support-box {
       margin-top: 14px;
       padding: 14px 16px;
@@ -715,7 +710,7 @@ export type NavTab =
       &:hover { text-decoration: underline; }
     }
 
-    /* ── Promo image ── */
+    /* â”€â”€ Promo image â”€â”€ */
     .sidebar-promo-wrap {
       margin-top: auto;
       padding-top: 16px;
@@ -723,10 +718,12 @@ export type NavTab =
       justify-content: center;
       align-items: center;
       width: 100%;
+      flex-shrink: 0;
 
       .sidebar-promo-img {
         width: 100%;
         height: auto;
+        aspect-ratio: 730 / 934;
         border-radius: 18px;
         display: block;
         box-shadow: 0 4px 16px rgba(16, 185, 129, 0.1);
@@ -746,7 +743,7 @@ export class SidebarComponent {
 
   activeTab = input<NavTab>('petpass');
   adminMode = input(false);
-  promoImage = input<string>('assets/images/sidebar-healthy-pets.jpg');
+  promoImage = input<string>('/assets/images/add-pet-illustration-clean.png');
   tabChanged = output<NavTab>();
 
   user = computed(() => this.authService.currentUser());
@@ -791,6 +788,6 @@ export class SidebarComponent {
 
   logout(): void {
     this.authService.logout();
-    this.router.navigate(['/login']);
+    this.router.navigate(['/auth/login']);
   }
 }

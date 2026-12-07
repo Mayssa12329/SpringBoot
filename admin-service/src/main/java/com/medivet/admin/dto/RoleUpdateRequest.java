@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Pattern;
 
 public record RoleUpdateRequest(
         @NotBlank
-        @Pattern(regexp = "UTILISATEUR|VETERINAIRE|ADMINISTRATEUR")
-        String role) {
+        @Pattern(regexp = "UTILISATEUR|VETERINAIRE|PHARMACIE|ADMINISTRATEUR")
+        String role,
+        String reason) {
 }

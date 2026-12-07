@@ -1,11 +1,14 @@
-﻿import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
+import { PetPassService } from '../../services/petpass.service';
+import { ToastService } from '../../components/ui/toast/toast.service';
 import { Animal } from '../../models/animal.model';
+import { formatSpeciesLabel } from '../../utils/display-labels';
 
 interface VaccinationTreatment {
   id: number;
@@ -41,6 +44,8 @@ interface UpcomingEvent {
   styleUrls: ['./vet-vaccinations.component.scss']
 })
 export class VetVaccinationsComponent implements OnInit {
+  readonly speciesLabel = formatSpeciesLabel;
+
 
   searchQuery = signal('');
   selectedFilter = signal<'all' | 'vaccination' | 'traitement' | 'consultation'>('all');
@@ -49,6 +54,28 @@ export class VetVaccinationsComponent implements OnInit {
   animals = signal<Animal[]>([]);
   treatments = signal<VaccinationTreatment[]>([]);
   upcomingEvents = signal<UpcomingEvent[]>([]);
+
+  // Données complètes PostgreSQL pour la section "Détails du soin" de l'animal sélectionné
+  careAnimalDetails = signal<any | null>(null);
+  careVaccinations = signal<any[]>([]);
+  careMedications = signal<any[]>([]);
+  careRecords = signal<any[]>([]);
+  careDetailsLoading = signal(false);
+
+  // Card "Ajouter une vaccination" + données PostgreSQL de l'animal choisi
+  showAddVaccineCard = signal(false);
+  vaccineTargetAnimalId = signal<number | null>(null);
+  vaccineCardAnimal = signal<any | null>(null);
+  vaccineCardVaccinations = signal<any[]>([]);
+  vaccineCardLoading = signal(false);
+  vaccineSaving = signal(false);
+  vaccineError = signal('');
+  vaccineForm = {
+    vaccineName: '',
+    batchNumber: '',
+    injectionDate: new Date().toISOString().slice(0, 10),
+    nextDueDate: new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10)
+  };
 
   filteredAnimals = computed(() => {
     const q = this.searchQuery().trim().toLowerCase();
@@ -83,6 +110,20 @@ export class VetVaccinationsComponent implements OnInit {
   });
 
   selectedLastVaccination = computed(() => {
+    const vacs = this.careVaccinations();
+    if (vacs.length > 0) {
+      const sorted = [...vacs].sort((a, b) =>
+        String(b.dateAdministered || b.injectionDate || b.administeredDate || b.createdAt || '')
+          .localeCompare(String(a.dateAdministered || a.injectionDate || a.administeredDate || a.createdAt || ''))
+      );
+      const latest = sorted[0];
+      const d = latest.dateAdministered || latest.injectionDate || latest.administeredDate;
+      return {
+        title: latest.vaccineName || 'Vaccin',
+        date: d ? this.formatDate(d) : '—',
+        dateIso: String(d || '').slice(0, 10)
+      };
+    }
     const id = this.selectedAnimal()?.id;
     if (!id) return null;
     return this.treatments()
@@ -91,9 +132,20 @@ export class VetVaccinationsComponent implements OnInit {
   });
 
   selectedNextReminder = computed(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const vacs = this.careVaccinations()
+      .filter(v => !!v.nextDueDate)
+      .map(v => ({
+        title: v.vaccineName || 'Rappel vaccin',
+        date: this.formatDate(v.nextDueDate),
+        dateIso: String(v.nextDueDate).slice(0, 10)
+      }))
+      .sort((a, b) => a.dateIso.localeCompare(b.dateIso));
+    if (vacs.length > 0) {
+      return vacs.find(v => v.dateIso >= today) || vacs[0];
+    }
     const id = this.selectedAnimal()?.id;
     if (!id) return null;
-    const today = new Date().toISOString().slice(0, 10);
     const items = this.upcomingEvents()
       .filter(e => e.animalId === id)
       .sort((a, b) => (a.dateIso || '').localeCompare(b.dateIso || ''));
@@ -101,6 +153,19 @@ export class VetVaccinationsComponent implements OnInit {
   });
 
   selectedCurrentTreatment = computed(() => {
+    const meds = this.careMedications();
+    if (meds.length > 0) {
+      const active = meds.filter(m => (m.status || '').toLowerCase() === 'en cours' || (m.status || '').toLowerCase() === 'préventif');
+      const target = active[0] || meds[0];
+      return {
+        title: [target.medicationName, target.dosage].filter(Boolean).join(' — ') || 'Traitement',
+        status: target.status || 'En cours'
+      };
+    }
+    const details = this.careAnimalDetails();
+    if (details?.currentMedications && String(details.currentMedications).trim() && String(details.currentMedications).trim().toLowerCase() !== 'aucun') {
+      return { title: String(details.currentMedications).trim(), status: 'En cours' };
+    }
     const id = this.selectedAnimal()?.id;
     if (!id) return null;
     const treatments = this.treatments()
@@ -110,8 +175,12 @@ export class VetVaccinationsComponent implements OnInit {
   });
 
   selectedHealthStatus = computed(() => {
+    const details = this.careAnimalDetails();
     const animal = this.selectedAnimal();
     if (!animal) return '—';
+    if (details?.healthStatus && String(details.healthStatus).trim()) {
+      return String(details.healthStatus).trim();
+    }
     const hasOverdue = this.upcomingEvents().some(e => {
       if (e.animalId !== animal.id || !e.dateIso) return false;
       return e.dateIso < new Date().toISOString().slice(0, 10);
@@ -123,6 +192,10 @@ export class VetVaccinationsComponent implements OnInit {
   });
 
   selectedTreatmentsCount = computed(() => {
+    const meds = this.careMedications();
+    if (meds.length > 0) {
+      return meds.filter(m => (m.status || '').toLowerCase() === 'en cours').length;
+    }
     const id = this.selectedAnimal()?.id;
     if (!id) return 0;
     return this.treatments().filter(t => t.animalId === id && t.type === 'traitement' && t.status === 'En cours').length;
@@ -131,7 +204,9 @@ export class VetVaccinationsComponent implements OnInit {
   constructor(
     private authService: AuthService,
     private http: HttpClient,
-    private router: Router
+    private router: Router,
+    private petPassService: PetPassService,
+    private toast: ToastService
   ) {}
 
   ngOnInit(): void {
@@ -170,23 +245,35 @@ export class VetVaccinationsComponent implements OnInit {
       forkJoin(allAnimals.map((a: any) =>
         this.http.get<any[]>(`/api/v1/animals/${a.id}/authorizations`, { headers }).pipe(catchError(() => of([])))
       )).subscribe((authsPerAnimal: any[][]) => {
-        const authorizedAnimals = allAnimals.filter((_, idx) => (authsPerAnimal[idx] || []).some(isAuthorized));
+        const authorizedAnimals = allAnimals
+          .filter((_, idx) => (authsPerAnimal[idx] || []).some(isAuthorized))
+          .map((a: any) => ({
+            ...a,
+            weightKg: a.weight ?? a.weightKg,
+            microchipNumber: a.microchipId ?? a.microchipNumber,
+            photoUrl: this.fixPhotoUrl(a.photoUrl)
+          }));
         this.animals.set(authorizedAnimals as Animal[]);
-        if (this.selectedAnimal() && !authorizedAnimals.some((a: any) => a.id === this.selectedAnimal()!.id)) {
-          this.selectedAnimal.set(null);
-        }
         if (authorizedAnimals.length === 0) {
-          this.loadMockData();
+          this.selectedAnimal.set(null);
+          this.careAnimalDetails.set(null);
         } else {
-          this.loadCareForAnimals(authorizedAnimals as Animal[], headers);
+          const currentSelected = this.selectedAnimal();
+          const targetAnimal = currentSelected && authorizedAnimals.some((a: any) => a.id === currentSelected.id)
+            ? authorizedAnimals.find((a: any) => a.id === currentSelected.id)
+            : authorizedAnimals[0];
+          this.selectedAnimal.set(targetAnimal as Animal);
+          this.loadSelectedAnimalCareDetails(Number(targetAnimal.id));
         }
+        this.loadCareForAnimals(authorizedAnimals as Animal[], headers);
       });
     });
   }
 
   private loadCareForAnimals(animals: Animal[], headers: HttpHeaders): void {
     if (!animals.length) {
-      this.loadMockData();
+      this.treatments.set([]);
+      this.upcomingEvents.set([]);
       return;
     }
     const ids = animals.slice(0, 12).map(a => a.id);
@@ -204,15 +291,15 @@ export class VetVaccinationsComponent implements OnInit {
           id: Number(v.id),
           type: 'vaccination',
           animalId: ids[idx],
-          animalName: animal?.name || `Patient #${ids[idx]}`,
+          animalName: animal?.name || 'Animal sans nom',
           animalPhoto: animal?.photoUrl || 'assets/images/pet-placeholder.png',
           title: v.vaccineName || 'Vaccination',
           description: [v.batchNumber ? `Lot : ${v.batchNumber}` : '', v.nextDueDate ? `Prochaine dose : ${this.formatDate(v.nextDueDate)}` : ''].filter(Boolean).join(' | ') || 'Vaccination enregistrée',
           status: this.statusFromDate(v.nextDueDate),
-          date: this.formatDate(v.injectionDate || v.administeredDate),
+          date: this.formatDate(v.dateAdministered || v.injectionDate || v.administeredDate),
           time: '--:--',
           badgeColor: 'success',
-          dateIso: String(v.injectionDate || v.administeredDate || v.nextDueDate || '').slice(0, 10)
+          dateIso: String(v.dateAdministered || v.injectionDate || v.administeredDate || v.nextDueDate || '').slice(0, 10)
         }));
       });
 
@@ -222,11 +309,13 @@ export class VetVaccinationsComponent implements OnInit {
           id: Number(m.id),
           type: 'traitement',
           animalId: ids[idx],
-          animalName: animal?.name || `Patient #${ids[idx]}`,
+          animalName: animal?.name || 'Animal sans nom',
           animalPhoto: animal?.photoUrl || 'assets/images/pet-placeholder.png',
           title: m.medicationName || 'Traitement',
           description: [m.dosage, m.frequency].filter(Boolean).join(' • ') || 'Traitement enregistré',
-          status: this.statusFromDate(m.endDate || m.nextDoseDate),
+          status: m.status === 'En cours' || m.status === 'Préventif'
+            ? 'En cours'
+            : (m.status === 'Terminé' ? 'Terminé' : this.statusFromDate(m.endDate || m.nextDoseDate)),
           date: this.formatDate(m.startDate || m.nextDoseDate),
           time: '--:--',
           badgeColor: 'warning',
@@ -240,7 +329,7 @@ export class VetVaccinationsComponent implements OnInit {
           id: Number(r.id),
           type: 'consultation',
           animalId: ids[idx],
-          animalName: animal?.name || `Patient #${ids[idx]}`,
+          animalName: animal?.name || 'Animal sans nom',
           animalPhoto: animal?.photoUrl || 'assets/images/pet-placeholder.png',
           title: r.diagnosis || 'Consultation',
           description: r.treatment || r.notes || 'Compte rendu médical',
@@ -294,212 +383,6 @@ export class VetVaccinationsComponent implements OnInit {
     });
   }
 
-  private loadMockData(): void {
-    // Données de démonstration si aucune donnée réelle n'est disponible
-    const mockAnimals: Animal[] = [
-      {
-        id: 1001,
-        name: 'Milo',
-        species: 'CHIEN',
-        breed: 'Labrador',
-        birthDate: '2020-03-15',
-        microchipNumber: '250268500123456',
-        microchipStatus: 'VERIFIED',
-        gender: 'M',
-        photoUrl: 'assets/images/pet-dog.png',
-        weightKg: 28.5,
-        ownerId: 1
-      },
-      {
-        id: 1002,
-        name: 'Luna',
-        species: 'CHAT',
-        breed: 'Européen',
-        birthDate: '2021-06-20',
-        microchipNumber: '250268500123457',
-        microchipStatus: 'VERIFIED',
-        gender: 'F',
-        photoUrl: 'assets/images/pet-cat.png',
-        weightKg: 4.2,
-        ownerId: 2
-      },
-      {
-        id: 1003,
-        name: 'Max',
-        species: 'CHIEN',
-        breed: 'Berger Allemand',
-        birthDate: '2019-11-08',
-        microchipNumber: '250268500123458',
-        microchipStatus: 'VERIFIED',
-        gender: 'M',
-        photoUrl: 'assets/images/pet-dog.png',
-        weightKg: 32.0,
-        ownerId: 3
-      },
-      {
-        id: 1004,
-        name: 'Bella',
-        species: 'CHAT',
-        breed: 'Persan',
-        birthDate: '2022-01-12',
-        microchipNumber: '250268500123459',
-        microchipStatus: 'VERIFIED',
-        gender: 'F',
-        photoUrl: 'assets/images/pet-cat.png',
-        weightKg: 3.8,
-        ownerId: 1
-      }
-    ];
-
-    const mockTreatments: VaccinationTreatment[] = [
-      {
-        id: 1,
-        type: 'vaccination',
-        animalId: 1001,
-        animalName: 'Milo',
-        animalPhoto: 'assets/images/pet-dog.png',
-        title: 'Vaccin Rage',
-        description: 'Lot : VR2024-003 | Prochaine dose : 15/03/2025',
-        status: 'Effectué',
-        date: '15/03/2024',
-        time: '10:30',
-        badgeColor: 'success',
-        dateIso: '2024-03-15'
-      },
-      {
-        id: 2,
-        type: 'vaccination',
-        animalId: 1002,
-        animalName: 'Luna',
-        animalPhoto: 'assets/images/pet-cat.png',
-        title: 'Vaccin Typhus',
-        description: 'Lot : VT2024-012 | Prochaine dose : 20/06/2025',
-        status: 'Effectué',
-        date: '20/06/2024',
-        time: '14:15',
-        badgeColor: 'success',
-        dateIso: '2024-06-20'
-      },
-      {
-        id: 3,
-        type: 'traitement',
-        animalId: 1001,
-        animalName: 'Milo',
-        animalPhoto: 'assets/images/pet-dog.png',
-        title: 'Antiparasitaire',
-        description: '1 comprimé • Tous les mois',
-        status: 'En cours',
-        date: '01/12/2024',
-        time: '--:--',
-        badgeColor: 'warning',
-        dateIso: '2024-12-01'
-      },
-      {
-        id: 4,
-        type: 'consultation',
-        animalId: 1003,
-        animalName: 'Max',
-        animalPhoto: 'assets/images/pet-dog.png',
-        title: 'Bilan de santé annuel',
-        description: 'État général excellent. Poids stable.',
-        status: 'Terminé',
-        date: '08/11/2024',
-        time: '09:00',
-        badgeColor: 'info',
-        dateIso: '2024-11-08'
-      },
-      {
-        id: 5,
-        type: 'vaccination',
-        animalId: 1003,
-        animalName: 'Max',
-        animalPhoto: 'assets/images/pet-dog.png',
-        title: 'Vaccin DHPP',
-        description: 'Lot : VD2024-089 | Prochaine dose : 08/11/2025',
-        status: 'Effectué',
-        date: '08/11/2024',
-        time: '09:30',
-        badgeColor: 'success',
-        dateIso: '2024-11-08'
-      },
-      {
-        id: 6,
-        type: 'traitement',
-        animalId: 1002,
-        animalName: 'Luna',
-        animalPhoto: 'assets/images/pet-cat.png',
-        title: 'Traitement Dermato',
-        description: 'Application locale • 2x/jour pendant 10 jours',
-        status: 'En cours',
-        date: '10/12/2024',
-        time: '--:--',
-        badgeColor: 'warning',
-        dateIso: '2024-12-10'
-      },
-      {
-        id: 7,
-        type: 'consultation',
-        animalId: 1004,
-        animalName: 'Bella',
-        animalPhoto: 'assets/images/pet-cat.png',
-        title: 'Consultation dermatologique',
-        description: 'Allergie alimentaire suspectée. Régime hypoallergénique prescrit.',
-        status: 'Terminé',
-        date: '05/12/2024',
-        time: '16:45',
-        badgeColor: 'info',
-        dateIso: '2024-12-05'
-      }
-    ];
-
-    const mockEvents: UpcomingEvent[] = [
-      {
-        id: 101,
-        animalId: 1001,
-        title: 'Rappel vaccination',
-        description: 'Vaccin Rage',
-        date: '15/03/2025',
-        animalPhoto: 'assets/images/pet-dog.png',
-        icon: 'syringe',
-        dateIso: '2025-03-15'
-      },
-      {
-        id: 102,
-        animalId: 1002,
-        title: 'Rappel vaccination',
-        description: 'Vaccin Typhus',
-        date: '20/06/2025',
-        animalPhoto: 'assets/images/pet-cat.png',
-        icon: 'syringe',
-        dateIso: '2025-06-20'
-      },
-      {
-        id: 103,
-        animalId: 1003,
-        title: 'Rappel vaccination',
-        description: 'Vaccin DHPP',
-        date: '08/11/2025',
-        animalPhoto: 'assets/images/pet-dog.png',
-        icon: 'syringe',
-        dateIso: '2025-11-08'
-      },
-      {
-        id: 104,
-        animalId: 1001,
-        title: 'Traitement à suivre',
-        description: 'Antiparasitaire',
-        date: '01/01/2025',
-        animalPhoto: 'assets/images/pet-dog.png',
-        icon: 'pill',
-        dateIso: '2025-01-01'
-      }
-    ];
-
-    this.animals.set(mockAnimals);
-    this.treatments.set(mockTreatments);
-    this.upcomingEvents.set(mockEvents);
-  }
-
   private statusFromDate(date?: string): 'Effectué' | 'En cours' | 'Terminé' {
     if (!date) return 'Effectué';
     const d = new Date(date);
@@ -509,7 +392,7 @@ export class VetVaccinationsComponent implements OnInit {
     return d > today ? 'En cours' : 'Terminé';
   }
 
-  private formatDate(value?: string): string {
+  formatDate(value?: string): string {
     if (!value) return '';
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return String(value).slice(0, 10);
@@ -524,7 +407,46 @@ export class VetVaccinationsComponent implements OnInit {
   }
 
   selectAnimal(animal: Animal): void {
-    this.selectedAnimal.set(this.selectedAnimal()?.id === animal.id ? null : animal);
+    this.selectedAnimal.set(animal);
+    this.loadSelectedAnimalCareDetails(animal.id);
+    if (this.showAddVaccineCard()) {
+      this.vaccineTargetAnimalId.set(animal.id);
+      this.loadChosenAnimalFromPostgres(animal.id);
+    }
+  }
+
+  private loadSelectedAnimalCareDetails(animalId: number): void {
+    const token = this.authService.token();
+    const headers = token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+    this.careDetailsLoading.set(true);
+
+    forkJoin({
+      animal: this.http.get<any>(`/api/v1/animals/${animalId}`, { headers }).pipe(catchError(() => of(null))),
+      vaccinations: this.http.get<any[]>(`/api/v1/animals/${animalId}/vaccinations`, { headers }).pipe(catchError(() => of([]))),
+      medications: this.http.get<any[]>(`/api/v1/animals/${animalId}/medications`, { headers }).pipe(catchError(() => of([]))),
+      records: this.http.get<any[]>(`/api/v1/animals/${animalId}/medical-records`, { headers }).pipe(catchError(() => of([])))
+    }).subscribe(({ animal, vaccinations, medications, records }) => {
+      const fallback = this.animals().find(a => Number(a.id) === animalId) || this.selectedAnimal();
+      const src = animal || fallback;
+      if (src) {
+        const normalized = {
+          ...src,
+          weightKg: src.weight ?? src.weightKg ?? null,
+          microchipNumber: src.microchipId ?? src.microchipNumber ?? '',
+          photoUrl: this.fixPhotoUrl(src.photoUrl) || fallback?.photoUrl || ''
+        };
+        this.careAnimalDetails.set(normalized);
+        if (this.selectedAnimal()?.id === animalId) {
+          this.selectedAnimal.set(normalized as Animal);
+        }
+      } else {
+        this.careAnimalDetails.set(null);
+      }
+      this.careVaccinations.set(vaccinations || []);
+      this.careMedications.set(medications || []);
+      this.careRecords.set(records || []);
+      this.careDetailsLoading.set(false);
+    });
   }
 
   setFilter(filter: 'all' | 'vaccination' | 'traitement' | 'consultation'): void {
@@ -532,15 +454,26 @@ export class VetVaccinationsComponent implements OnInit {
   }
 
   viewCareDetails(animalId: number): void {
-    this.router.navigate(['/pets'], { queryParams: { animalId, view: 'consultations' } });
+    this.openPatientRecord(this.animals().find(a => a.id === animalId) || null);
   }
 
   addAnimal(): void {
-    this.router.navigate(['/pets'], { queryParams: { action: 'add' } });
+    // La création d'animaux relève de l'espace propriétaire : on renvoie le vétérinaire vers Mes Patients
+    this.router.navigate(['/vet-patients']);
   }
 
   viewAnimalDetail(animalId: number): void {
-    this.router.navigate(['/pets'], { queryParams: { animalId } });
+    this.openPatientRecord(this.animals().find(a => a.id === animalId) || null);
+  }
+
+  /** Ouvre le dossier médical (carnet) du patient sélectionné pour y enregistrer un acte. */
+  private openPatientRecord(animal: Animal | null): void {
+    if (!animal) {
+      this.router.navigate(['/vet-patients']);
+      return;
+    }
+    this.petPassService.selectAnimal(animal);
+    this.router.navigate(['/vet-consultations'], { queryParams: { view: 'carnet' } });
   }
 
   getTreatmentIcon(type: string): string {
@@ -573,17 +506,136 @@ export class VetVaccinationsComponent implements OnInit {
     return Math.max(0, age);
   }
 
-  addVaccination(): void {
-    console.log('Ajouter une vaccination');
+  private fixPhotoUrl(raw: any): string {
+    const clean = String(raw || '').split('#')[0].trim();
+    if (!clean) return '';
+    if (/^data:(application\/octet-stream|);base64,/i.test(clean)) {
+      const b64 = (clean.split(',')[1] || '').replace(/\s/g, '');
+      const mime = b64.startsWith('iVBOR') ? 'image/png' : b64.startsWith('R0lGOD') ? 'image/gif' : b64.startsWith('UklGR') ? 'image/webp' : 'image/jpeg';
+      return `data:${mime};base64,${b64}`;
+    }
+    if (/^[A-Za-z0-9+/=\r\n]+$/.test(clean) && clean.length > 128) {
+      const b64 = clean.replace(/\s/g, '');
+      const mime = b64.startsWith('iVBOR') ? 'image/png' : b64.startsWith('R0lGOD') ? 'image/gif' : b64.startsWith('UklGR') ? 'image/webp' : 'image/jpeg';
+      return `data:${mime};base64,${b64}`;
+    }
+    return clean;
   }
 
-  prescribeTreatment(): void {
-    console.log('Prescrire un traitement');
-  }
-
-  viewHealthRecord(): void {
-    if (this.selectedAnimal()) {
-      this.viewAnimalDetail(this.selectedAnimal()!.id);
+  formatVaccinationStatus(status?: string): string {
+    switch ((status || '').toUpperCase()) {
+      case 'UP_TO_DATE': return 'À jour';
+      case 'PARTIALLY': return 'Partiellement vacciné';
+      case 'NOT_VACCINATED': return 'Non vacciné';
+      default: return status || 'Non renseigné';
     }
   }
+
+  addVaccination(): void {
+    const list = this.animals();
+    if (list.length === 0) {
+      this.toast.show('Aucun patient autorisé disponible pour ajouter une vaccination.', 'error');
+      return;
+    }
+    const target = this.selectedAnimal() || list[0];
+    this.selectedAnimal.set(target);
+    this.vaccineTargetAnimalId.set(target.id);
+    this.vaccineError.set('');
+    this.vaccineForm = {
+      vaccineName: '',
+      batchNumber: '',
+      injectionDate: new Date().toISOString().slice(0, 10),
+      nextDueDate: new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10)
+    };
+    this.showAddVaccineCard.set(true);
+    this.loadChosenAnimalFromPostgres(target.id);
+  }
+
+  closeAddVaccineCard(): void {
+    this.showAddVaccineCard.set(false);
+    this.vaccineError.set('');
+  }
+
+  onVaccineAnimalChange(rawId: any): void {
+    const id = Number(rawId);
+    if (!Number.isFinite(id)) return;
+    this.vaccineTargetAnimalId.set(id);
+    const matched = this.animals().find(a => Number(a.id) === id) || null;
+    if (matched) this.selectedAnimal.set(matched);
+    this.loadChosenAnimalFromPostgres(id);
+  }
+
+  private loadChosenAnimalFromPostgres(animalId: number): void {
+    const token = this.authService.token();
+    const headers = token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+    this.vaccineCardLoading.set(true);
+    this.vaccineError.set('');
+
+    forkJoin({
+      animal: this.http.get<any>(`/api/v1/animals/${animalId}`, { headers }).pipe(catchError(() => of(null))),
+      vaccinations: this.http.get<any[]>(`/api/v1/animals/${animalId}/vaccinations`, { headers }).pipe(catchError(() => of([])))
+    }).subscribe(({ animal, vaccinations }) => {
+      const fallback = this.animals().find(a => Number(a.id) === animalId) || null;
+      const src = animal || fallback;
+      if (src) {
+        this.vaccineCardAnimal.set({
+          ...src,
+          weightKg: src.weight ?? src.weightKg ?? null,
+          microchipNumber: src.microchipId ?? src.microchipNumber ?? '',
+          photoUrl: this.fixPhotoUrl(src.photoUrl) || fallback?.photoUrl || ''
+        });
+      } else {
+        this.vaccineCardAnimal.set(null);
+      }
+      this.vaccineCardVaccinations.set(vaccinations || []);
+      this.vaccineCardLoading.set(false);
+    });
+  }
+
+  submitQuickVaccination(): void {
+    const animalId = this.vaccineTargetAnimalId();
+    if (!animalId) {
+      this.vaccineError.set('Veuillez choisir un animal.');
+      return;
+    }
+    if (!this.vaccineForm.vaccineName.trim()) {
+      this.vaccineError.set('Veuillez saisir le nom du vaccin.');
+      return;
+    }
+    if (!this.vaccineForm.injectionDate) {
+      this.vaccineError.set('Veuillez indiquer la date d’injection.');
+      return;
+    }
+
+    this.vaccineSaving.set(true);
+    this.vaccineError.set('');
+
+    this.petPassService.addVaccination(animalId, {
+      vaccineName: this.vaccineForm.vaccineName.trim(),
+      batchNumber: this.vaccineForm.batchNumber.trim(),
+      injectionDate: this.vaccineForm.injectionDate,
+      nextDueDate: this.vaccineForm.nextDueDate || undefined
+    }).subscribe({
+      next: () => {
+        this.vaccineSaving.set(false);
+        this.toast.show('Vaccination enregistrée.', 'success');
+        this.vaccineForm.vaccineName = '';
+        this.vaccineForm.batchNumber = '';
+        const token = this.authService.token();
+        const headers = token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+        this.loadChosenAnimalFromPostgres(animalId);
+        if (this.selectedAnimal()?.id === animalId) {
+          this.loadSelectedAnimalCareDetails(animalId);
+        }
+        this.loadCareForAnimals(this.animals(), headers);
+      },
+      error: () => {
+        this.vaccineSaving.set(false);
+        const msg = 'Enregistrement impossible. Réessayez.';
+        this.vaccineError.set(msg);
+        this.toast.show(msg, 'error');
+      }
+    });
+  }
+
 }

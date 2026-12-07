@@ -4,7 +4,7 @@
   <section class="rescue-hero">
     <div class="hero-content">
       <div class="hero-title-row">
-        <h1>Rescue Coordination</h1>
+        <h1>Coordination des sauvetages</h1>
         <span class="hero-paw-badge">
           <svg viewBox="0 0 24 24" fill="currentColor">
             <circle cx="7" cy="8" r="2"/>
@@ -15,9 +15,9 @@
           </svg>
         </span>
       </div>
-      <p class="hero-subtitle">Coordinate rescue teams and track missions in real time</p>
+      <p class="hero-subtitle">Suivez les missions et coordonnez les équipes.</p>
       <button type="button" class="btn-create-mission" (click)="openCreateModal()">
-        <span class="plus-icon">+</span> Create Mission
+        <span class="plus-icon">+</span> Créer une mission
       </button>
     </div>
 
@@ -25,7 +25,7 @@
       <svg class="heart-float" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5">
         <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
       </svg>
-      <img src="assets/images/dogcat.png" alt="Rescue Pets" class="hero-pets-img" />
+      <img src="assets/images/dogcat.png" alt="Animaux secourus" class="hero-pets-img" />
     </div>
   </section>
 
@@ -40,7 +40,7 @@
         </svg>
       </div>
       <div class="stat-details">
-        <span class="stat-label">Active Missions</span>
+        <span class="stat-label">Missions actives</span>
         <div class="stat-value-row">
           <span class="stat-value">{{ activeMissionsCount() }}</span>
           <svg class="sparkline" viewBox="0 0 100 32" preserveAspectRatio="none">
@@ -61,7 +61,7 @@
         </svg>
       </div>
       <div class="stat-details">
-        <span class="stat-label">Responders Available</span>
+        <span class="stat-label">Intervenants disponibles</span>
         <div class="stat-value-row">
           <span class="stat-value">{{ availableRespondersCount() }}</span>
           <svg class="sparkline" viewBox="0 0 100 32" preserveAspectRatio="none">
@@ -79,7 +79,7 @@
         </svg>
       </div>
       <div class="stat-details">
-        <span class="stat-label">Animals Rescued Today</span>
+        <span class="stat-label">Animaux secourus aujourd’hui</span>
         <div class="stat-value-row">
           <span class="stat-value">{{ rescuedTodayCount() }}</span>
           <svg class="sparkline" viewBox="0 0 100 32" preserveAspectRatio="none">
@@ -98,7 +98,7 @@
         </svg>
       </div>
       <div class="stat-details">
-        <span class="stat-label">Avg. Response Time</span>
+        <span class="stat-label">Temps moyen de réponse</span>
         <div class="stat-value-row">
           <span class="stat-value">{{ avgResponseTime() }}</span>
           <svg class="sparkline" viewBox="0 0 100 32" preserveAspectRatio="none">
@@ -120,12 +120,12 @@
             <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
             <circle cx="12" cy="10" r="3"/>
           </svg>
-          <h2>Live Rescue Map</h2>
+          <h2>Carte des sauvetages</h2>
         </div>
         <div class="map-legend">
-          <span class="legend-item"><span class="dot red"></span> High Priority</span>
-          <span class="legend-item"><span class="dot orange"></span> In Progress</span>
-          <span class="legend-item"><span class="dot green"></span> Assigned</span>
+          <span class="legend-item"><span class="dot red"></span> Urgente</span>
+          <span class="legend-item"><span class="dot orange"></span> En cours</span>
+          <span class="legend-item"><span class="dot green"></span> Assignée</span>
         </div>
       </div>
 
@@ -133,9 +133,9 @@
         <div #rescueMap class="rescue-leaflet-map"></div>
         <div class="map-custom-controls">
           <div class="zoom-pill">
-            <button type="button" class="btn-ctrl-zoom" (click)="zoomIn()" title="Zoom In">+</button>
+            <button type="button" class="btn-ctrl-zoom" (click)="zoomIn()" title="Agrandir">+</button>
             <div class="ctrl-divider"></div>
-            <button type="button" class="btn-ctrl-zoom" (click)="zoomOut()" title="Zoom Out">−</button>
+            <button type="button" class="btn-ctrl-zoom" (click)="zoomOut()" title="Réduire">−</button>
           </div>
           <button type="button" class="btn-ctrl-locate" (click)="locateSfax()" title="Centre Sfax">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -159,10 +159,10 @@
             <circle cx="12" cy="12" r="2"/>
             <path d="M16.24 7.76a6 6 0 0 1 0 8.49M19.07 4.93a10 10 0 0 1 0 14.14M7.76 16.24a6 6 0 0 1 0-8.49M4.93 19.07a10 10 0 0 1 0-14.14"/>
           </svg>
-          <h2>Live Missions</h2>
+          <h2>Missions en cours</h2>
         </div>
         <button type="button" class="link-view-all" (click)="showAllMissions = !showAllMissions">
-          View All →
+          Tout voir →
         </button>
       </div>
 
@@ -184,23 +184,23 @@
               </div>
               <div class="mission-tags">
                 @if (mission.priority === 'High Priority') {
-                  <span class="badge badge-high"><span class="badge-dot"></span> High Priority</span>
+                  <span class="badge badge-high"><span class="badge-dot"></span> Urgente</span>
                 }
                 @if (mission.status === 'Assigned') {
-                  <span class="badge badge-assigned">✓ Assigned</span>
+                  <span class="badge badge-assigned">✓ Assignée</span>
                 }
                 @if (mission.status === 'In Progress') {
-                  <span class="badge badge-progress"><span class="badge-dot"></span> In Progress</span>
+                  <span class="badge badge-progress"><span class="badge-dot"></span> En cours</span>
                 }
                 @if (mission.status === 'Pending') {
-                  <span class="badge badge-pending">🕒 Pending</span>
+                  <span class="badge badge-pending">🕒 En attente</span>
                 }
               </div>
             </div>
           </div>
         } @empty {
           <div style="padding: 28px; text-align: center; color: #64748b; background: #f8fafc; border-radius: 12px; border: 1px dashed #cbd5e1; margin: 12px;">
-            <p style="margin: 0; font-size: 14px; font-weight: 500;">Aucune mission active enregistrée dans la base de données.</p>
+            <p style="margin: 0; font-size: 14px; font-weight: 500;">Aucune mission active.</p>
           </div>
         }
       </div>
@@ -221,9 +221,9 @@
             <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
             <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
           </svg>
-          <h2>Responder Coordination</h2>
+          <h2>Coordination des intervenants</h2>
         </div>
-        <button type="button" class="link-view-all">View All →</button>
+        <button type="button" class="link-view-all">Tout voir →</button>
       </div>
 
       <div class="responders-grid">
@@ -236,8 +236,8 @@
               </div>
               <div class="responder-meta">
                 <h3 class="responder-name">{{ responder.name }}</h3>
-                <span class="responder-role">{{ responder.role }}</span>
-                <span class="badge-available">✓ Available</span>
+                <span class="responder-role">{{ roleLabel(responder.role) }}</span>
+                <span class="badge-available">✓ Disponible</span>
               </div>
             </div>
 
@@ -248,18 +248,18 @@
                 </svg>
               </span>
               <div class="mission-text-wrap">
-                <span class="lbl">Current Mission:</span>
+                <span class="lbl">Mission en cours :</span>
                 <span class="val">{{ responder.currentMission }}</span>
               </div>
             </div>
 
             <button type="button" class="btn-assign" (click)="openAssignModal(responder)">
-              <span class="assign-plus">+</span> Assign
+              <span class="assign-plus">+</span> Assigner
             </button>
           </div>
         } @empty {
           <div class="empty-state-card" style="grid-column: 1 / -1; padding: 28px; text-align: center; color: #64748b; background: #f8fafc; border-radius: 12px; border: 1px dashed #cbd5e1;">
-            <p style="margin: 0; font-size: 14px; font-weight: 500;">Aucun intervenant enregistré dans la base de données.</p>
+            <p style="margin: 0; font-size: 14px; font-weight: 500;">Aucun intervenant enregistré.</p>
           </div>
         }
       </div>
@@ -272,9 +272,9 @@
           <svg class="header-icon zap-ico" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
           </svg>
-          <h2>Recent Updates</h2>
+          <h2>Activité récente</h2>
         </div>
-        <span class="badge-live-pulse"><span class="pulse-dot"></span> Live</span>
+        <span class="badge-live-pulse"><span class="pulse-dot"></span> En direct</span>
       </div>
 
       <div class="timeline-list">
@@ -294,7 +294,7 @@
           </div>
         } @empty {
           <div style="padding: 28px; text-align: center; color: #64748b; background: #f8fafc; border-radius: 12px; border: 1px dashed #cbd5e1; margin: 12px;">
-            <p style="margin: 0; font-size: 14px; font-weight: 500;">Aucun événement enregistré dans la base de données.</p>
+            <p style="margin: 0; font-size: 14px; font-weight: 500;">Aucun événement récent.</p>
           </div>
         }
       </div>
@@ -307,26 +307,26 @@
     <div class="modal-overlay" (click)="closeCreateModal()">
       <div class="modal-container" (click)="$event.stopPropagation()">
         <div class="modal-header">
-          <h3>Nouvelle Mission de Sauvetage</h3>
+        <h3>Nouvelle mission de sauvetage</h3>
           <button type="button" class="btn-close-modal" (click)="closeCreateModal()">✕</button>
         </div>
         <form (submit)="submitCreateMission($event)" class="modal-form">
           <div class="form-group">
-            <label>Titre de l'incident / Animal</label>
-            <input type="text" [(ngModel)]="newMission.title" name="title" required placeholder="ex. Chien blessé" class="form-input" />
+            <label>Titre du signalement</label>
+            <input type="text" [(ngModel)]="newMission.title" name="title" required placeholder="Ex. : Chien blessé" class="form-input" />
           </div>
 
           <div class="form-row">
             <div class="form-group">
               <label>Localisation</label>
-              <input type="text" [(ngModel)]="newMission.location" name="location" required placeholder="ex. Sfax Centre" class="form-input" />
+              <input type="text" [(ngModel)]="newMission.location" name="location" required placeholder="Ex. : centre-ville de Sfax" class="form-input" />
             </div>
             <div class="form-group">
-              <label>Priorité</label>
+            <label>Priorité</label>
               <select [(ngModel)]="newMission.priority" name="priority" class="form-input">
-                <option value="High Priority">High Priority (Urgent)</option>
-                <option value="Medium">Medium</option>
-                <option value="Low">Low</option>
+                <option value="High Priority">Urgente</option>
+                <option value="Medium">Moyenne</option>
+                <option value="Low">Faible</option>
               </select>
             </div>
           </div>
@@ -345,19 +345,19 @@
             <select [(ngModel)]="newMission.responderId" name="responderId" class="form-input">
               <option [ngValue]="null">Aucun (En attente)</option>
               @for (r of responders(); track r.id) {
-                <option [ngValue]="r.id">{{ r.name }} ({{ r.role }})</option>
+              <option [ngValue]="r.id">{{ r.name }} ({{ roleLabel(r.role) }})</option>
               }
             </select>
           </div>
 
           <div class="form-group">
-            <label>Description des détails</label>
-            <textarea [(ngModel)]="newMission.description" name="description" rows="3" placeholder="Informations complémentaires, blessures, accès..." class="form-input"></textarea>
+            <label>Description</label>
+            <textarea [(ngModel)]="newMission.description" name="description" rows="3" placeholder="Blessures, accès, informations utiles…" class="form-input"></textarea>
           </div>
 
           <div class="modal-actions">
             <button type="button" class="btn-cancel" (click)="closeCreateModal()">Annuler</button>
-            <button type="submit" class="btn-submit">Créer la Mission</button>
+            <button type="submit" class="btn-submit">Créer la mission</button>
           </div>
         </form>
       </div>
@@ -383,7 +383,7 @@
               >
                 <div class="m-info">
                   <strong>{{ m.title }}</strong> — {{ m.location }}
-                  <span class="m-stat">{{ m.status }}</span>
+                <span class="m-stat">{{ missionStatusLabel(m.status) }}</span>
                 </div>
                 <button type="button" class="btn-select-assign">Choisir</button>
               </div>

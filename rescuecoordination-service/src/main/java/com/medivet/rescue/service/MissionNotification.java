@@ -21,7 +21,7 @@ public record MissionNotification(
     Instant occurredAt,
     String message) {
 
-    static MissionNotification of(Mission mission, MissionEventType type, Long intervenantId,
+    public static MissionNotification of(Mission mission, MissionEventType type, Long intervenantId,
                                   String message, Instant occurredAt) {
         return new MissionNotification(mission.getMissionId(), mission.getReportId(), type, mission.getStatus(),
             intervenantId, mission.getLatitude(), mission.getLongitude(), mission.getSeverity(),

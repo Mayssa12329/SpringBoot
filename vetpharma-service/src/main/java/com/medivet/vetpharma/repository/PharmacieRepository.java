@@ -8,4 +8,6 @@ import java.util.List;
 public interface PharmacieRepository extends JpaRepository<Pharmacie, Long> {
 
     List<Pharmacie> findByVilleIgnoreCase(String ville);
+
+    List<Pharmacie> findByOwnerId(Long ownerId);
 }

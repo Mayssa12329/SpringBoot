@@ -97,17 +97,29 @@ public class MissionStatusStreamConsumer {
         // La transition QUALIFIE -> ATTRIBUE est pilotee localement par POST /accept (scenario 8, etape 10),
         // qui publie l'evenement HelpAnimal -> NotificationService : l'appliquer ici creerait une course
         // (l'acceptation echouerait en 409 sans emettre la notification).
+        Long reportId = parseReportId(event.getReportId());
+        if (reportId == null) {
+            log.warn("SC10 : evenement {} sans report_id exploitable ('{}')", event.getType(), event.getReportId());
+            return;
+        }
+        if (event.getType() == com.medivet.rescue.grpc.MissionEventType.EVENT_REASSIGNED) {
+            try {
+                boolean released = reportService.releaseOnTimeout(reportId,
+                    "Réattribution automatique après expiration (mission " + event.getMissionId() + ")");
+                if (released) {
+                    log.info("SC10 : signalement {} remis à QUALIFIE suite à réattribution", reportId);
+                }
+            } catch (RuntimeException e) {
+                log.warn("SC10 : impossible de libérer le signalement {} : {}", reportId, e.getMessage());
+            }
+            return;
+        }
         ReportStatus target = switch (event.getType()) {
             case EVENT_IN_PROGRESS -> ReportStatus.EN_COURS;
             case EVENT_COMPLETED -> ReportStatus.TERMINE;
             default -> null;
         };
         if (target == null) {
-            return;
-        }
-        Long reportId = parseReportId(event.getReportId());
-        if (reportId == null) {
-            log.warn("SC10 : evenement {} sans report_id exploitable ('{}')", event.getType(), event.getReportId());
             return;
         }
         try {

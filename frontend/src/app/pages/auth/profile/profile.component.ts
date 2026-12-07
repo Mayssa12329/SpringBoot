@@ -2,8 +2,10 @@ import { Component, OnInit, signal, computed, inject, ChangeDetectorRef } from '
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
-import { finalize } from 'rxjs';
+import { finalize, catchError, of } from 'rxjs';
 import { AuthService, User } from '../../../services/auth.service';
+import { VetService } from '../../../services/vet.service';
+import { ConsultationType, Vet } from '../../../models/vet.model';
 
 @Component({
   selector: 'app-profile',
@@ -14,6 +16,7 @@ import { AuthService, User } from '../../../services/auth.service';
 })
 export class ProfileComponent implements OnInit {
   private readonly authService = inject(AuthService);
+  private readonly vetService = inject(VetService);
   private readonly router = inject(Router);
   private readonly cdr = inject(ChangeDetectorRef);
 
@@ -23,6 +26,26 @@ export class ProfileComponent implements OnInit {
   public editTelephone = '';
   public editAdresse = '';
   public userRole = 'Propriétaire';
+
+  // Champs professionnels (synchronisés avec vetbooking_db.public.vets pour VETERINAIRE)
+  public matchedVetId: number | null = null;
+  public clinicName = '';
+  public vetCity = '';
+  public consultationType: ConsultationType = 'GENERAL';
+  public readonly consultationTypes: Array<{ value: ConsultationType; label: string }> = [
+    { value: 'GENERAL', label: 'Médecine générale' },
+    { value: 'SURGERY', label: 'Chirurgie' },
+    { value: 'DERMATOLOGY', label: 'Dermatologie' },
+    { value: 'CARDIOLOGY', label: 'Cardiologie' },
+    { value: 'ORTHOPEDICS', label: 'Orthopédie' },
+    { value: 'OPHTHALMOLOGY', label: 'Ophtalmologie' },
+    { value: 'DENTISTRY', label: 'Dentisterie' },
+    { value: 'EMERGENCY', label: 'Urgences' }
+  ];
+
+  get isVeterinaire(): boolean {
+    return (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE';
+  }
 
   // Avatar (starts with empty avatar placeholder by default if not set)
   public avatarUrl = AuthService.EMPTY_AVATAR_PLACEHOLDER;
@@ -138,6 +161,9 @@ export class ProfileComponent implements OnInit {
         if (user.role) {
           this.userRole = this.roleLabel(user.role);
         }
+        if ((user.role || this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE') {
+          this.loadVetBookingProfile(user);
+        }
         this.cdr.detectChanges();
       },
       error: () => {
@@ -158,9 +184,9 @@ export class ProfileComponent implements OnInit {
     this.cdr.detectChanges();
 
     // Split nom and prenom
-    const parts = this.nomComplet.trim().split(' ');
+    const parts = this.nomComplet.trim().split(/\s+/);
     const prenom = parts[0] || '';
-    const nom = parts.slice(1).join(' ') || prenom;
+    const nom = parts.slice(1).join(' ') || this.authService.currentUser()?.nom || prenom;
 
     this.authService.updateProfile({
       nom: nom,
@@ -176,8 +202,6 @@ export class ProfileComponent implements OnInit {
       })
     ).subscribe({
       next: (updatedUser: User) => {
-        this.showAlert('Vos informations ont été enregistrées avec succès en base de données !', 'success');
-
         const curr = this.authService.currentUser();
         if (curr) {
           this.authService.currentUser.set({ ...curr, ...updatedUser });
@@ -187,11 +211,69 @@ export class ProfileComponent implements OnInit {
         this.editTelephone = updatedUser.telephone || '';
         this.editAdresse = updatedUser.adresse || '';
         this.avatarUrl = updatedUser.avatarUrl || AuthService.EMPTY_AVATAR_PLACEHOLDER;
+
+        if (this.isVeterinaire) {
+          this.syncVetBookingProfile(updatedUser);
+        } else {
+          this.showAlert('Profil mis à jour.', 'success');
+        }
       },
       error: (err) => {
         console.error('Erreur mise à jour profil:', err);
-        const msg = err?.error?.message || (typeof err?.error === 'string' ? err.error : null) || 'Erreur lors de la mise à jour des informations.';
-        this.showAlert(msg, 'error');
+        this.showAlert('Mise à jour impossible. Réessayez.', 'error');
+      }
+    });
+  }
+
+  private loadVetBookingProfile(user: User): void {
+    const email = (user.email || this.userEmail || '').trim().toLowerCase();
+    this.vetService.getVets().pipe(catchError(() => of([] as Vet[]))).subscribe((vets) => {
+      const matched = email
+        ? vets.find(v => (v.email || '').trim().toLowerCase() === email)
+        : undefined;
+      if (matched) {
+        this.matchedVetId = matched.id;
+        this.clinicName = matched.clinicName || `Clinique Dr. ${user.nom || ''}`.trim();
+        this.vetCity = matched.city || user.adresse || '';
+        this.consultationType = matched.consultationType || 'GENERAL';
+      } else {
+        this.matchedVetId = null;
+        this.clinicName = this.clinicName || `Clinique Dr. ${user.nom || user.prenom || 'Vétérinaire'}`.trim();
+        this.vetCity = this.vetCity || user.adresse || 'Tunis';
+      }
+      this.cdr.detectChanges();
+    });
+  }
+
+  private syncVetBookingProfile(user: User): void {
+    const firstName = (user.prenom || '').trim() || this.nomComplet.trim().split(/\s+/)[0] || 'Vétérinaire';
+    const lastName = (user.nom || '').trim() || firstName;
+    const email = (user.email || this.userEmail || '').trim();
+    const payload: Partial<Vet> = {
+      firstName,
+      lastName,
+      email,
+      phone: this.editTelephone.trim() || user.telephone || '',
+      clinicName: this.clinicName.trim() || `Clinique Dr. ${lastName}`,
+      address: this.editAdresse.trim() || user.adresse || '',
+      city: this.vetCity.trim() || this.editAdresse.trim() || 'Tunis',
+      consultationType: this.consultationType || 'GENERAL'
+    };
+
+    const req$ = this.matchedVetId != null
+      ? this.vetService.updateVet(this.matchedVetId, payload)
+      : this.vetService.createVet(payload);
+
+    req$.subscribe({
+      next: (vet) => {
+        this.matchedVetId = vet.id;
+        this.clinicName = vet.clinicName || payload.clinicName || '';
+        this.vetCity = vet.city || payload.city || '';
+        this.consultationType = vet.consultationType || payload.consultationType || 'GENERAL';
+        this.showAlert('Profil mis à jour.', 'success');
+      },
+      error: () => {
+        this.showAlert('Profil mis à jour.', 'info');
       }
     });
   }
@@ -223,15 +305,14 @@ export class ProfileComponent implements OnInit {
       })
     ).subscribe({
       next: () => {
-        this.showAlert('Votre mot de passe a été mis à jour avec succès en base de données !', 'success');
+        this.showAlert('Mot de passe mis à jour.', 'success');
         this.currentPassword = '';
         this.newPassword = '';
         this.confirmPassword = '';
       },
       error: (err) => {
         console.error('Erreur changement mot de passe:', err);
-        const msg = err?.error?.message || (typeof err?.error === 'string' ? err.error : null) || 'Mot de passe actuel incorrect.';
-        this.showAlert(msg, 'error');
+        this.showAlert('Mot de passe incorrect ou mise à jour impossible.', 'error');
       }
     });
   }
@@ -253,10 +334,10 @@ export class ProfileComponent implements OnInit {
           // A06 : l'avatar est enregistré via l'endpoint dédié PUT /api/utilisateurs/moi/avatar
           this.authService.updateAvatar(resizedDataUrl).subscribe({
             next: () => {
-              this.showAlert('Photo de profil enregistrée avec succès en base de données !', 'success');
+              this.showAlert('Photo de profil enregistrée.', 'success');
             },
             error: () => {
-              this.showAlert('Photo de profil mise à jour localement !', 'info');
+              this.showAlert('Photo de profil mise à jour.', 'info');
             }
           });
         });
@@ -299,6 +380,27 @@ export class ProfileComponent implements OnInit {
   }
 
   goToDashboard(): void {
-    this.router.navigate(['/pets']);
+    const role = (this.authService.userRole() || '').toUpperCase();
+    switch (role) {
+      case 'ADMINISTRATEUR':
+      case 'ADMIN':
+        this.router.navigate(['/admin/dashboard']);
+        break;
+      case 'VETERINAIRE':
+        this.router.navigate(['/dashboard']);
+        break;
+      case 'PHARMACIE':
+        this.router.navigate(['/vetpharma/stocks']);
+        break;
+      case 'BENEVOLE':
+        this.router.navigate(['/helpanimal']);
+        break;
+      case 'REFUGE':
+        this.router.navigate(['/adoptanimal']);
+        break;
+      default:
+        this.router.navigate(['/pets']);
+        break;
+    }
   }
 }

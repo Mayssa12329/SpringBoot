@@ -1,9 +1,10 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, forkJoin, of } from 'rxjs';
 import { SearchService } from '../../services/search.service';
+import { AuthService } from '../../services/auth.service';
 
 interface ReservationItem {
   reservationId: number;
@@ -11,6 +12,7 @@ interface ReservationItem {
   produitNom: string;
   produitCategorie: string;
   produitUnite: string;
+  produitImageUrl?: string | null;
   pharmacieId: number;
   pharmacieNom: string;
   quantite: number;
@@ -21,13 +23,23 @@ interface ReservationItem {
 }
 
 interface VetItem {
-  id: number;
+  id: number | string;
   firstName: string;
   lastName: string;
   email: string;
   clinicName: string;
   city: string;
   photoUrl?: string;
+}
+
+interface ProfilItem {
+  id: number | string;
+  email: string;
+  nom: string;
+  prenom: string;
+  nomComplet?: string;
+  avatarUrl?: string | null;
+  role?: string;
 }
 
 interface VetReservationRow {
@@ -183,7 +195,11 @@ interface VetReservationRow {
         @if (loading()) {
           <div class="state-box">
             <div class="spinner"></div>
-            <span>Chargement des réservations et vétérinaires depuis PostgreSQL...</span>
+            <span>Chargement des réservations...</span>
+          </div>
+        } @else if (loadError()) {
+          <div class="state-box">
+            <p>{{ loadError() }}</p>
           </div>
         } @else if (filteredRows().length === 0) {
           <div class="state-box">
@@ -784,8 +800,10 @@ interface VetReservationRow {
 export class VetPharmaVetReservationsComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly searchService = inject(SearchService);
+  private readonly authService = inject(AuthService);
 
   loading = signal(true);
+  loadError = signal('');
   allRows = signal<VetReservationRow[]>([]);
   viewMode = signal<'list' | 'cards'>('list');
 
@@ -841,60 +859,77 @@ export class VetPharmaVetReservationsComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    forkJoin({
-      reservations: this.http.get<ReservationItem[]>('/api/v1/produits/reservations').pipe(catchError(() => of([]))),
-      vets: this.http.get<VetItem[]>('/api/v1/vets').pipe(catchError(() => of([]))),
-      users: this.http.get<any[]>('/api/utilisateurs/veterinaires').pipe(catchError(() => of([])))
-    }).subscribe(({ reservations, vets, users }) => {
-      // Avatars de profil des vétérinaires depuis PostgreSQL (auth_db), indexés par email
-      const photoByEmail = new Map<string, string>();
-      (users || []).forEach(u => {
-        const mail = (u.email || '').toLowerCase();
-        const pic = u.avatarUrl || u.photoUrl || u.imageUrl;
-        if (mail && pic) photoByEmail.set(mail, pic);
+    const headers = this.authHeaders();
+    this.http.get<ReservationItem[]>('/api/v1/produits/reservations', { headers }).pipe(
+      catchError(() => {
+        this.loadError.set('Chargement impossible. Réessayez.');
+        return of([] as ReservationItem[]);
+      })
+    ).subscribe(reservations => {
+      const rows = reservations || [];
+
+      // Identifiants réels des patients/vétérinaires présents dans les réservations (PostgreSQL)
+      const patientIds = Array.from(new Set(
+        rows.map(r => (r.patientId || '').trim()).filter(id => /^\d+$/.test(id))
+      ));
+
+      // Résolution des noms + avatars via auth-service (table utilisateurs)
+      const profils$ = patientIds.length
+        ? this.http.get<ProfilItem[]>(`/api/utilisateurs/profils?ids=${patientIds.join(',')}`, { headers })
+            .pipe(catchError(() => of([] as ProfilItem[])))
+        : of([] as ProfilItem[]);
+
+      forkJoin({
+        vets: this.http.get<VetItem[]>('/api/v1/vets', { headers }).pipe(catchError(() => of([] as VetItem[]))),
+        profils: profils$
+      }).subscribe(({ vets, profils }) => {
+        const vetByEmail = new Map<string, VetItem>();
+        const profilById = new Map<string, ProfilItem>();
+
+        (vets || []).forEach(vet => {
+          if (vet.email) vetByEmail.set(vet.email.toLowerCase(), vet);
+        });
+        (profils || []).forEach(p => {
+          if (p.id !== null && p.id !== undefined) profilById.set(String(p.id), p);
+        });
+
+        const sourceList = rows.map((r) => {
+          const patientKey = (r.patientId || '').trim();
+          const profil = profilById.get(patientKey);
+          const fullName = (profil?.nomComplet || `${profil?.prenom || ''} ${profil?.nom || ''}`).trim();
+          const isVet = (profil?.role || '').toUpperCase() === 'VETERINAIRE';
+
+          const vetName = fullName
+            ? (isVet ? `Dr. ${fullName}` : fullName)
+            : patientKey && patientKey !== 'guest' ? 'Vétérinaire' : '—';
+
+          const matchedVet = profil?.email ? vetByEmail.get(profil.email.toLowerCase()) : undefined;
+          const clinicName = matchedVet?.clinicName?.trim() || 'Clinique non renseignée';
+          const isoSource = r.createdAt || r.expirationAt || '';
+
+          return {
+            key: `res-${r.reservationId}`,
+            reservationId: r.reservationId,
+            produitId: r.produitId,
+            pharmacieId: r.pharmacieId,
+            vetName,
+            vetPhotoUrl: profil?.avatarUrl || matchedVet?.photoUrl || '',
+            clinicName,
+            medName: r.produitNom,
+            medImageUrl: r.produitImageUrl || this.resolveMedImage(r.produitNom, r.produitCategorie),
+            quantite: r.quantite,
+            unite: r.produitUnite || '',
+            dateIso: isoSource.slice(0, 10),
+            dateFormatted: isoSource ? this.formatDate(isoSource) : '—',
+            timeFormatted: isoSource ? this.formatTime(isoSource) : '—',
+            statut: r.statut,
+            busy: false
+          } as VetReservationRow;
+        });
+
+        this.allRows.set(sourceList);
+        this.loading.set(false);
       });
-
-      const resolveVetPhoto = (vet: VetItem | undefined): string => {
-        if (vet?.photoUrl) return vet.photoUrl;
-        const emailPic = vet?.email ? photoByEmail.get(vet.email.toLowerCase()) : undefined;
-        if (emailPic) return emailPic;
-        // Aucune photo de profil en base : on laisse l'emplacement vide
-        return '';
-      };
-
-      const sourceList = reservations.map((r) => {
-        const matchedVet = vets.find(v =>
-          r.patientId && (v.email || '').toLowerCase() === r.patientId.toLowerCase()
-        );
-
-        const vetName = matchedVet
-          ? `Dr. ${matchedVet.firstName} ${matchedVet.lastName}`.trim()
-          : (r.patientId && r.patientId !== 'guest' ? r.patientId : '—');
-        const clinicName = matchedVet?.clinicName || r.pharmacieNom || '—';
-        const isoSource = r.createdAt || r.expirationAt || '';
-
-        return {
-          key: `res-${r.reservationId}`,
-          reservationId: r.reservationId,
-          produitId: r.produitId,
-          pharmacieId: r.pharmacieId,
-          vetName,
-          vetPhotoUrl: resolveVetPhoto(matchedVet),
-          clinicName,
-          medName: r.produitNom,
-          medImageUrl: this.resolveMedImage(r.produitNom, r.produitCategorie),
-          quantite: r.quantite,
-          unite: r.produitUnite || '',
-          dateIso: isoSource.slice(0, 10),
-          dateFormatted: isoSource ? this.formatDate(isoSource) : '—',
-          timeFormatted: isoSource ? this.formatTime(isoSource) : '—',
-          statut: r.statut,
-          busy: false
-        } as VetReservationRow;
-      });
-
-      this.allRows.set(sourceList);
-      this.loading.set(false);
     });
   }
 
@@ -916,7 +951,7 @@ export class VetPharmaVetReservationsComponent implements OnInit {
   accept(row: VetReservationRow): void {
     row.busy = true;
     if (row.reservationId) {
-      this.http.patch<any>(`/api/v1/produits/reservations/${row.reservationId}/confirm`, {})
+      this.http.patch<any>(`/api/v1/produits/reservations/${row.reservationId}/confirm`, {}, { headers: this.authHeaders() })
         .pipe(catchError(() => {
           row.busy = false;
           this.toast('Erreur lors de la validation', true);
@@ -927,7 +962,7 @@ export class VetPharmaVetReservationsComponent implements OnInit {
           if (res) {
             row.statut = 'CONFIRMEE';
             this.allRows.set([...this.allRows()]);
-            this.toast(`Réservation #${row.reservationId} acceptée`, false);
+            this.toast('Réservation acceptée', false);
           }
         });
     } else {
@@ -936,20 +971,20 @@ export class VetPharmaVetReservationsComponent implements OnInit {
         pharmacieId: row.pharmacieId,
         quantite: row.quantite,
         patientId: row.vetName
-      }).pipe(catchError(() => {
+      }, { headers: this.authHeaders() }).pipe(catchError(() => {
         row.busy = false;
         this.toast('Erreur lors de la création de réservation', true);
         return of(null);
       })).subscribe(created => {
         if (created?.reservationId) {
           row.reservationId = created.reservationId;
-          this.http.patch<any>(`/api/v1/produits/reservations/${created.reservationId}/confirm`, {})
+          this.http.patch<any>(`/api/v1/produits/reservations/${created.reservationId}/confirm`, {}, { headers: this.authHeaders() })
             .pipe(catchError(() => of(null)))
             .subscribe(() => {
               row.busy = false;
               row.statut = 'CONFIRMEE';
               this.allRows.set([...this.allRows()]);
-              this.toast(`Réservation #${created.reservationId} acceptée`, false);
+              this.toast('Réservation acceptée', false);
             });
         } else {
           row.busy = false;
@@ -961,7 +996,7 @@ export class VetPharmaVetReservationsComponent implements OnInit {
   cancel(row: VetReservationRow): void {
     row.busy = true;
     if (row.reservationId) {
-      this.http.patch<any>(`/api/v1/produits/reservations/${row.reservationId}/cancel`, {})
+      this.http.patch<any>(`/api/v1/produits/reservations/${row.reservationId}/cancel`, {}, { headers: this.authHeaders() })
         .pipe(catchError(() => {
           row.busy = false;
           this.toast('Erreur lors de l\'annulation', true);
@@ -972,7 +1007,7 @@ export class VetPharmaVetReservationsComponent implements OnInit {
           if (res) {
             row.statut = 'ANNULEE';
             this.allRows.set([...this.allRows()]);
-            this.toast(`Réservation #${row.reservationId} annulée`, false);
+            this.toast('Réservation annulée', false);
           }
         });
     } else {
@@ -981,6 +1016,11 @@ export class VetPharmaVetReservationsComponent implements OnInit {
       this.allRows.set([...this.allRows()]);
       this.toast(`Réservation de "${row.medName}" annulée`, false);
     }
+  }
+
+  private authHeaders(): HttpHeaders {
+    const token = this.authService.token();
+    return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
   }
 
   private formatDate(iso: string): string {

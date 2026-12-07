@@ -251,7 +251,63 @@ public class AnimalService {
         Animal updated = animalRepository.save(existing);
         createInitialMedicationsIfPresent(updated);
         syncDeclaredVaccinesIfPresent(updated);
-        return mapper.toAnimalResponse(updated);
+        AnimalResponse res = mapper.toAnimalResponse(updated);
+        enrichOwnerNames(List.of(res));
+        return res;
+    }
+
+    /**
+     * Met à jour uniquement l'âge (via birthDate), le poids et les « Détails médicaux » d'un animal
+     * (sans toucher à son identité : nom, espèce, race, sexe, puce, photo, propriétaire).
+     */
+    @Transactional
+    public AnimalResponse updateMedicalDetailsOnly(Long id, AnimalRequest request) {
+        Animal existing = animalRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Impossible de mettre à jour : animal introuvable avec l'identifiant : " + id));
+
+        if (request.getWeight() != null && request.getWeight() > 0) {
+            existing.setWeight(request.getWeight());
+        }
+        if (request.getBirthDate() != null && !request.getBirthDate().isAfter(LocalDate.now())) {
+            existing.setBirthDate(request.getBirthDate());
+        }
+        if (request.getIsSterilized() != null) {
+            existing.setIsSterilized(request.getIsSterilized());
+        }
+        if (request.getVaccinationStatus() != null) {
+            existing.setVaccinationStatus(request.getVaccinationStatus());
+        }
+        if (request.getDeclaredVaccines() != null) {
+            existing.setDeclaredVaccines(cleanOptionalText(request.getDeclaredVaccines()));
+        }
+        if (request.getHealthConditions() != null) {
+            existing.setHealthConditions(cleanOptionalText(request.getHealthConditions()));
+        }
+        if (request.getAllergies() != null) {
+            existing.setAllergies(cleanOptionalText(request.getAllergies()));
+        }
+        if (request.getCurrentMedications() != null) {
+            existing.setCurrentMedications(cleanOptionalText(request.getCurrentMedications()));
+        }
+        if (request.getAdditionalNotes() != null) {
+            String cleanNotes = cleanOptionalText(request.getAdditionalNotes());
+            existing.setAdditionalNotes(cleanNotes);
+            existing.setDescription(cleanNotes);
+        } else if (request.getDescription() != null) {
+            existing.setDescription(cleanOptionalText(request.getDescription()));
+        }
+        existing.setHealthStatus(resolveHealthStatus(existing));
+
+        Animal updated = animalRepository.save(existing);
+        createInitialMedicationsIfPresent(updated);
+        syncDeclaredVaccinesIfPresent(updated);
+        AnimalResponse res = mapper.toAnimalResponse(updated);
+        enrichOwnerNames(List.of(res));
+        return res;
+    }
+
+    private String cleanOptionalText(String val) {
+        return (val != null && !val.trim().isEmpty()) ? val.trim() : null;
     }
 
     @Transactional

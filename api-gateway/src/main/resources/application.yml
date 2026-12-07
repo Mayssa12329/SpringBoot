@@ -111,6 +111,17 @@ spring:
 jwt:
   secret: ${JWT_SECRET:MedivetSecretKey2024SuperLongueClePourLaSecuriteJWT!}
 
+# ── Client gRPC sortant : Gateway → VetPharmaService ──────────────────────
+vetpharma:
+  grpc:
+    host: ${VETPHARMA_GRPC_HOST:vetpharma-service}
+    port: ${VETPHARMA_GRPC_PORT:9091}
+
+# Jeton interne partagé, injecté en metadata gRPC (x-internal-token) — Gap 5
+medivet:
+  grpc:
+    internal-token: ${GRPC_INTERNAL_TOKEN:local-grpc-internal-token}
+
 management:
   endpoints:
     web:

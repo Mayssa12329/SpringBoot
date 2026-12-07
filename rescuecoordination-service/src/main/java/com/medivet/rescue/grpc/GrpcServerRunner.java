@@ -19,18 +19,26 @@ public class GrpcServerRunner implements SmartLifecycle {
     private static final Logger log = LoggerFactory.getLogger(GrpcServerRunner.class);
 
     private final RescueCoordinationGrpcService service;
+    private final InternalAuthServerInterceptor authInterceptor;
     private final int configuredPort;
     private Server server;
 
-    public GrpcServerRunner(RescueCoordinationGrpcService service, RescueProperties properties) {
+    public GrpcServerRunner(RescueCoordinationGrpcService service,
+                            InternalAuthServerInterceptor authInterceptor,
+                            RescueProperties properties) {
         this.service = service;
+        this.authInterceptor = authInterceptor;
         this.configuredPort = properties.grpc().port();
     }
 
     @Override
     public void start() {
         try {
-            server = ServerBuilder.forPort(configuredPort).addService(service).build().start();
+            server = ServerBuilder.forPort(configuredPort)
+                    .addService(service)
+                    .intercept(authInterceptor)   // jeton interne partagé (Gap 5)
+                    .build()
+                    .start();
             log.info("Serveur gRPC RescueCoordination demarre sur le port {}", server.getPort());
         } catch (IOException e) {
             throw new UncheckedIOException("Impossible de demarrer le serveur gRPC sur le port " + configuredPort, e);

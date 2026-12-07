@@ -64,8 +64,6 @@ frontend/
 │       │   ├── vet.model.ts           # Fiche praticien vétérinaire
 │       │   └── vet-authorization.model.ts # Droits d'accès praticiens
 │       └── utils/
-│           ├── config/
-│           │   └── endpoints.config.ts # Configuration des points de terminaison
 │           └── constants/
 │               ├── detail-images.ts    # Constantes d'images
 │               ├── overview-icons.ts   # Icônes SVG pour la santé et le statut
@@ -73,7 +71,8 @@ frontend/
 ├── public/                        # Fichiers statiques publics (favicon, assets)
 ├── angular.json                   # Configuration Angular CLI v21
 ├── package.json                   # Scripts et dépendances du projet
-├── proxy.conf.json                # Proxy de développement vers les microservices Spring Boot
+├── proxy.conf.json                # Proxy de développement vers l'API Gateway (http://localhost:8080)
+├── proxy.docker.conf.json         # Proxy conteneurisé vers l'API Gateway (http://api-gateway:8080)
 ├── tsconfig.json                  # Configuration TypeScript
 └── README.md                      # Documentation du projet
 ```
@@ -91,7 +90,7 @@ npm install
 ```bash
 npm start
 ```
-L'application démarre sur **http://localhost:4200** avec le proxy automatique configuré vers les microservices Spring Boot (Auth :8081, PetPass :8082, VetBooking :8083).
+L'application démarre sur **http://localhost:4200** avec le proxy automatique configuré vers l'**API Gateway** (Spring Cloud Gateway, `:8080`), point d'entrée unique vers l'ensemble des microservices.
 
 ### 3. Compilation pour la production
 ```bash
@@ -118,11 +117,12 @@ Les fichiers compilés et optimisés sont générés dans le dossier `dist/front
 
 ## 🔌 Interconnexion avec les Microservices Backend
 
-Le fichier `proxy.conf.json` assure la liaison directe avec les serveurs backend :
-- `/api/auth` et `/api/utilisateurs` ➔ **auth-service** (`http://localhost:8081`)
-- `/api/v1/animals` et `/api/v1/medical-records` ➔ **petpass-service** (`http://localhost:8082`)
-- `/api/v1/vets`, `/api/v1/slots`, `/api/v1/appointments` ➔ **vetbooking-service** (`http://localhost:8083`)
-- `/api/v1/urgences` et `/api/v1/missions` ➔ **helpanimal-service** (`http://localhost:8084`)
-- `/api/v1/annonces`, `/api/v1/candidatures`, `/api/v1/rencontres` ➔ **adoptanimal-service** (`http://localhost:8085`)
+Le frontend ne contacte **jamais directement** les microservices : tout le trafic `/api/**`
+transite par l'**API Gateway** (`proxy.conf.json` ➔ `http://localhost:8080`,
+`proxy.docker.conf.json` ➔ `http://api-gateway:8080`). Le Gateway route ensuite vers chaque
+service (auth-service :8081, petpass-service :8082, vetbooking-service :8083,
+helpanimal-service :8084, adoptanimal-service :8085, rescuecoordination-service :8086,
+vetpharma-service :8087…).
 
-Chaque service intègre également un mode de démonstration fluide avec données de repli (*fallback*), garantissant une expérience utilisateur complète et interactive même hors ligne.
+Le flux temps réel des stocks VetPharma (`/api/v1/vetpharma/stocks/stream`) est exposé par le
+Gateway en **Server-Sent Events**, lui-même alimenté par le streaming gRPC `SuivreStocks`.

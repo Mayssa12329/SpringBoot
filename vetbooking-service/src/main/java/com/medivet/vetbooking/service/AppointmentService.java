@@ -330,10 +330,11 @@ public class AppointmentService {
         appointment.setStatus(AppointmentStatus.COMPLETED);
         Appointment saved = appointmentRepository.save(appointment);
 
+        Vet vet = saved.getSlot().getVet();
+
         // PetPass link (US09 / E09): Record consultation in animal's medical record upon completion
         if (saved.getPetId() != null && restTemplate != null) {
             try {
-                Vet vet = saved.getSlot().getVet();
                 Map<String, Object> record = new HashMap<>();
                 record.put("animalId", saved.getPetId());
                 record.put("consultationDate", saved.getSlot().getStartTime().toString());
@@ -346,6 +347,15 @@ public class AppointmentService {
                 // Non-blocking log
             }
         }
+
+        publishNotification(
+                NotificationType.APPOINTMENT_COMPLETED,
+                saved.getOwnerId(),
+                saved.getId(),
+                String.format("Votre consultation avec Dr %s %s du %s est terminée. Le compte rendu a été ajouté au carnet PetPass.",
+                        vet.getFirstName(), vet.getLastName(),
+                        saved.getSlot().getStartTime().format(SLOT_FMT))
+        );
 
         return mapper.toAppointmentResponse(saved);
     }

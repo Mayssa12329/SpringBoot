@@ -29,6 +29,9 @@ medivet:
   events:
     enabled: ${MEDIVET_EVENTS_ENABLED:false}
     exchange: ${MEDIVET_EVENTS_EXCHANGE:medivet.events}
+  grpc:
+    # Jeton interne partage, exige dans la metadata gRPC x-internal-token (Gap 5)
+    internal-token: ${GRPC_INTERNAL_TOKEN:}
 
 management:
   endpoints:

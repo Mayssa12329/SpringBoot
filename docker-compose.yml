@@ -210,6 +210,8 @@ services:
       RESCUE_GRPC_HOST: rescuecoordination-service
       RESCUE_GRPC_PORT: "9090"
       RESCUE_GRPC_TIMEOUT_MS: "3000"
+      # Jeton interne partage pour l'authentification gRPC interservices (Gap 5)
+      GRPC_INTERNAL_TOKEN: ${GRPC_INTERNAL_TOKEN:-local-grpc-internal-token}
       # Bus d'evenements : publie "sauvetage termine" vers NotificationService
       MEDIVET_EVENTS_ENABLED: "true"
       SPRING_RABBITMQ_HOST: rabbitmq
@@ -323,13 +325,25 @@ services:
     restart: unless-stopped
     ports:
       - "8087:8087"
+      - "9091:9091"
     environment:
       SERVER_PORT: 8087
+      GRPC_PORT: 9091
+      GRPC_INTERNAL_TOKEN: ${GRPC_INTERNAL_TOKEN:-local-grpc-internal-token}
       SPRING_DATASOURCE_URL: jdbc:postgresql://vetpharma-db:5432/vetpharma_db
       SPRING_DATASOURCE_USERNAME: vetpharma_user
       SPRING_DATASOURCE_PASSWORD: vetpharma_password
+      JWT_SECRET: ${JWT_SECRET:-MedivetSecretKey2024SuperLongueClePourLaSecuriteJWT!}
+      AUTH_SERVICE_URL: http://auth-service:8081
+      MEDIVET_EVENTS_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-medivet}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-medivet_password}
     depends_on:
       vetpharma-db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     networks:
       - medivet-network
@@ -372,6 +386,8 @@ services:
       SPRING_DATASOURCE_USERNAME: rescue_user
       SPRING_DATASOURCE_PASSWORD: rescue_password
       RESCUE_GRPC_PORT: 9090
+      # Jeton interne partage exige par l'intercepteur gRPC serveur (Gap 5)
+      GRPC_INTERNAL_TOKEN: ${GRPC_INTERNAL_TOKEN:-local-grpc-internal-token}
       ADMIN_INTERNAL_TOKEN: ${ADMIN_INTERNAL_TOKEN:-local-admin-service-token}
       # Appel REST sortant : synchronisation des signalements depuis HelpAnimal
       HELPANIMAL_SERVICE_URL: http://helpanimal-service:8084
@@ -489,7 +505,9 @@ services:
       HELPANIMAL_SERVICE_URL: http://helpanimal-service:8084
       ADOPTANIMAL_SERVICE_URL: http://adoptanimal-service:8085
       RESCUE_SERVICE_URL: http://rescuecoordination-service:8086
+      NOTIFICATION_SERVICE_URL: http://notification-service:8088
       ADMIN_INTERNAL_TOKEN: ${ADMIN_INTERNAL_TOKEN:-local-admin-service-token}
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-service-token}
       # Audit centralise (RM15) : recoit les actions sensibles des services metier via le bus.
       MEDIVET_EVENTS_ENABLED: "true"
       SPRING_RABBITMQ_HOST: rabbitmq
@@ -572,6 +590,9 @@ services:
       ADOPTANIMAL_SERVICE_URL: http://adoptanimal-service:8085
       RESCUE_SERVICE_URL: http://rescuecoordination-service:8086
       VETPHARMA_SERVICE_URL: http://vetpharma-service:8087
+      VETPHARMA_GRPC_HOST: vetpharma-service
+      VETPHARMA_GRPC_PORT: "9091"
+      GRPC_INTERNAL_TOKEN: ${GRPC_INTERNAL_TOKEN:-local-grpc-internal-token}
       NOTIFICATION_SERVICE_URL: http://notification-service:8088
       ADMIN_SERVICE_URL: http://admin-service:8089
       VETINTEROP_URL: http://vetinterop-service:8090
@@ -586,6 +607,39 @@ services:
       - admin-service
       - vetpharma-service
       - vetinterop-service
+    networks:
+      - medivet-network
+
+  # ============================================================
+  # FRONTEND ANGULAR : MODE DEVELOPPEMENT AVEC RECHARGEMENT AUTO
+  # ============================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    container_name: medivet-frontend
+    restart: unless-stopped
+    ports:
+      - "4200:4200"
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+    command:
+      - npx
+      - ng
+      - serve
+      - --host
+      - 0.0.0.0
+      - --port
+      - "4200"
+      - --proxy-config
+      - proxy.docker.conf.json
+      - --poll
+      - "1000"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    depends_on:
+      - api-gateway
     networks:
       - medivet-network
 
@@ -627,3 +681,4 @@ volumes:
   notification_db_data:
   admin_db_data:
   vetinterop_db_data:
+  frontend_node_modules:

@@ -84,7 +84,7 @@
             <img [src]="animal.photoUrl || 'assets/images/pet-placeholder.png'" [alt]="animal.name" class="patient-photo" (error)="onImageError($event)">
             <div class="patient-info">
               <strong>{{ animal.name }}</strong>
-              <span>{{ animal.species }} • {{ getAge(animal.birthDate) }} ans</span>
+              <span>{{ speciesLabel(animal.species) }} • {{ getAge(animal.birthDate) }} ans</span>
             </div>
             <svg viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" width="18" height="18">
               <polyline points="9 18 15 12 9 6"/>
@@ -112,6 +112,131 @@
 
     <!-- MIDDLE: TREATMENTS HISTORY -->
     <main class="treatments-main">
+      @if (showAddVaccineCard()) {
+        <section class="quick-vaccine-card">
+          <div class="qvc-header">
+            <div class="qvc-title-wrap">
+              <div class="qvc-icon">💉</div>
+              <div>
+                <h3>Ajouter une vaccination</h3>
+                <p>Pour le patient sélectionné</p>
+              </div>
+            </div>
+            <button type="button" class="qvc-close" (click)="closeAddVaccineCard()" aria-label="Fermer">✕</button>
+          </div>
+
+          <!-- Sélection animal -->
+          <div class="qvc-animal-picker">
+            <label for="qvc-animal-select">Animal choisi *</label>
+            <select
+              id="qvc-animal-select"
+              [ngModel]="vaccineTargetAnimalId()"
+              (ngModelChange)="onVaccineAnimalChange($event)"
+            >
+              @for (a of animals(); track a.id) {
+                <option [ngValue]="a.id">{{ a.name }} ({{ speciesLabel(a.species) }} · {{ getAge(a.birthDate) }} ans)</option>
+              }
+            </select>
+          </div>
+
+          <!-- Informations PostgreSQL de l'animal choisi -->
+          @if (vaccineCardLoading()) {
+            <div class="qvc-loading">Chargement des informations de l’animal...</div>
+          } @else if (vaccineCardAnimal(); as pet) {
+            <div class="qvc-pet-summary">
+              <div class="qvc-pet-hero">
+                <img
+                  [src]="pet.photoUrl || 'assets/images/pet-placeholder.png'"
+                  [alt]="pet.name"
+                  class="qvc-pet-avatar"
+                  (error)="onImageError($event)"
+                />
+                <div class="qvc-pet-head">
+                  <div class="qvc-pet-name-row">
+                    <strong>{{ pet.name }}</strong>
+                    <span class="qvc-chip">{{ speciesLabel(pet.species) }}</span>
+                    @if (pet.breed) {
+                      <span class="qvc-chip subtle">{{ pet.breed }}</span>
+                    }
+                  </div>
+                  <div class="qvc-pet-sub">
+                    {{ pet.gender === 'F' ? 'Femelle' : 'Mâle' }} · {{ getAge(pet.birthDate) }} ans
+                    @if (pet.ownerName) { · Propriétaire : <strong>{{ pet.ownerName }}</strong> }
+                  </div>
+                </div>
+              </div>
+
+              <div class="qvc-pg-grid">
+                <div class="qvc-pg-item">
+                  <span>Poids</span>
+                  <strong>{{ pet.weightKg ? (pet.weightKg + ' kg') : '—' }}</strong>
+                </div>
+                <div class="qvc-pg-item">
+                  <span>N° Puce</span>
+                  <strong>{{ pet.microchipNumber || '—' }}</strong>
+                </div>
+                <div class="qvc-pg-item">
+                  <span>Statut vaccinal</span>
+                  <strong>{{ formatVaccinationStatus(pet.vaccinationStatus) }}</strong>
+                </div>
+                <div class="qvc-pg-item">
+                  <span>Problèmes de santé</span>
+                  <strong>{{ pet.healthConditions || 'Aucun' }}</strong>
+                </div>
+                <div class="qvc-pg-item">
+                  <span>Allergies</span>
+                  <strong>{{ pet.allergies || 'Aucune' }}</strong>
+                </div>
+                <div class="qvc-pg-item">
+                  <span>Vaccins enregistrés</span>
+                  <strong>{{ vaccineCardVaccinations().length }}</strong>
+                </div>
+              </div>
+
+              @if (vaccineCardVaccinations().length > 0) {
+                <div class="qvc-existing-vacs">
+                  <span class="qvc-existing-lbl">Historique vaccins :</span>
+                  @for (v of vaccineCardVaccinations(); track v.id) {
+                    <span class="qvc-vac-pill">{{ v.vaccineName }} ({{ formatDate(v.dateAdministered || v.injectionDate) }})</span>
+                  }
+                </div>
+              }
+            </div>
+          }
+
+          <!-- Formulaire ajout vaccination -->
+          <div class="qvc-form-grid">
+            <div class="qvc-field">
+              <label>Nom du vaccin *</label>
+              <input type="text" [(ngModel)]="vaccineForm.vaccineName" placeholder="Ex : Rage, CHPPiL, Typhus..." />
+            </div>
+            <div class="qvc-field">
+              <label>Numéro de lot</label>
+              <input type="text" [(ngModel)]="vaccineForm.batchNumber" placeholder="Ex : LOT-2026-01" />
+            </div>
+            <div class="qvc-field">
+              <label>Date d'injection *</label>
+              <input type="date" [(ngModel)]="vaccineForm.injectionDate" />
+            </div>
+            <div class="qvc-field">
+              <label>Prochain rappel</label>
+              <input type="date" [(ngModel)]="vaccineForm.nextDueDate" />
+            </div>
+          </div>
+
+          @if (vaccineError()) {
+            <div class="qvc-error">{{ vaccineError() }}</div>
+          }
+
+          <div class="qvc-actions">
+            <button type="button" class="qvc-btn-cancel" (click)="closeAddVaccineCard()">Fermer</button>
+            <button type="button" class="qvc-btn-save" [disabled]="vaccineSaving()" (click)="submitQuickVaccination()">
+              {{ vaccineSaving() ? 'Enregistrement...' : '✓ Enregistrer la vaccination' }}
+            </button>
+          </div>
+        </section>
+      }
+
       <div class="treatments-header">
         <div class="header-left">
           <svg viewBox="0 0 24 24" fill="#10b981" width="20" height="20">
@@ -188,8 +313,9 @@
         }
       </div>
 
-      <!-- DETAILS SECTION (when animal selected) -->
-      @if (selectedAnimal()) {
+      <!-- DETAILS SECTION (when animal selected — fetched from PostgreSQL) -->
+      @if (selectedAnimal(); as sel) {
+        @let pet = careAnimalDetails() || sel;
         <div class="care-details-section">
           <div class="details-header">
             <svg viewBox="0 0 24 24" fill="#10b981" width="18" height="18">
@@ -197,19 +323,94 @@
               <path d="M12 16v-4M12 8h.01" stroke="#10b981" stroke-width="2" fill="none"/>
             </svg>
             <h3>Détails du soin</h3>
+            @if (careDetailsLoading()) {
+              <span class="details-sync-badge">Chargement...</span>
+            }
           </div>
 
           <div class="details-card">
             <div class="details-pet">
-              <img [src]="selectedAnimal()!.photoUrl || 'assets/images/pet-placeholder.png'" [alt]="selectedAnimal()!.name" (error)="onImageError($event)">
+              <img [src]="pet.photoUrl || 'assets/images/pet-placeholder.png'" [alt]="pet.name" (error)="onImageError($event)">
               <div class="pet-info-block">
-                <h4>{{ selectedAnimal()!.name }}</h4>
-                <p>{{ selectedAnimal()!.species || '—' }} • {{ getAge(selectedAnimal()!.birthDate) }} ans</p>
-                <span class="health-badge">{{ selectedHealthStatus() }}</span>
+                <h4>{{ pet.name }}</h4>
+                <p>
+                  {{ speciesLabel(pet.species) }}@if (pet.breed) { · {{ pet.breed }} } · {{ pet.gender === 'F' ? 'Femelle' : 'Mâle' }} · {{ getAge(pet.birthDate) }} ans
+                </p>
+                <div class="pet-badges-row">
+                  <span class="health-badge">{{ selectedHealthStatus() }}</span>
+                  @if (pet.ownerName) {
+                    <span class="owner-chip">👤 Propriétaire : {{ pet.ownerName }}</span>
+                  }
+                </div>
               </div>
             </div>
 
             <div class="details-grid">
+              <div class="detail-item">
+                <span class="detail-label">Propriétaire</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                  </svg>
+                  <span>{{ pet.ownerName || '—' }}</span>
+                </div>
+              </div>
+
+              <div class="detail-item">
+                <span class="detail-label">Poids</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
+                    <path d="M6 20h12l-1.5-10h-9L6 20z"/>
+                    <circle cx="12" cy="6" r="2.5"/>
+                  </svg>
+                  <span>{{ pet.weightKg ? (pet.weightKg + ' kg') : '—' }}</span>
+                </div>
+              </div>
+
+              <div class="detail-item">
+                <span class="detail-label">Numéro de puce</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
+                    <rect x="6" y="6" width="12" height="12" rx="2"/>
+                    <path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/>
+                  </svg>
+                  <span>{{ pet.microchipNumber || '—' }}</span>
+                </div>
+              </div>
+
+              <div class="detail-item">
+                <span class="detail-label">Date de naissance</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
+                    <rect x="3" y="4" width="18" height="18" rx="3"/>
+                    <line x1="3" y1="10" x2="21" y2="10"/>
+                  </svg>
+                  <span>{{ pet.birthDate ? formatDate(pet.birthDate) : '—' }}</span>
+                </div>
+              </div>
+
+              <div class="detail-item">
+                <span class="detail-label">Statut vaccinal</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="#10b981" width="16" height="16">
+                    <circle cx="12" cy="12" r="10"/>
+                    <path d="M9 12l2 2 4-4" stroke="#fff" stroke-width="2" fill="none"/>
+                  </svg>
+                  <span>{{ formatVaccinationStatus(pet.vaccinationStatus) }}</span>
+                </div>
+              </div>
+
+              <div class="detail-item">
+                <span class="detail-label">Stérilisé</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
+                    <circle cx="12" cy="12" r="9"/>
+                  </svg>
+                  <span>{{ pet.isSterilized ? 'Oui' : 'Non' }}</span>
+                </div>
+              </div>
+
               <div class="detail-item">
                 <span class="detail-label">Dernière vaccination</span>
                 <div class="detail-value">
@@ -236,7 +437,7 @@
                   <svg viewBox="0 0 24 24" fill="#10b981" width="16" height="16">
                     <path d="M9 11.24V7.5a2.5 2.5 0 015 0v3.74c1.21.81 2 2.18 2 3.76 0 2.49-2.01 4.5-4.5 4.5S7 17.49 7 15c0-1.58.79-2.95 2-3.76z"/>
                   </svg>
-                  <span>{{ selectedLastVaccination()?.title || '—' }}</span>
+                  <span>{{ selectedLastVaccination()?.title || pet.declaredVaccines || '—' }}</span>
                 </div>
               </div>
 
@@ -249,9 +450,40 @@
                   <span>{{ selectedCurrentTreatment()?.title || (selectedTreatmentsCount() > 0 ? (selectedTreatmentsCount() + ' en cours') : 'Aucun') }}</span>
                 </div>
               </div>
+
+              <div class="detail-item">
+                <span class="detail-label">Problèmes de santé</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
+                    <path d="M12 21s-7-4.35-7-10a4 4 0 0 1 7-2.65A4 4 0 0 1 19 11c0 5.65-7 10-7 10z"/>
+                  </svg>
+                  <span>{{ pet.healthConditions || 'Aucun signalé' }}</span>
+                </div>
+              </div>
+
+              <div class="detail-item">
+                <span class="detail-label">Allergies</span>
+                <div class="detail-value">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="16" height="16">
+                    <circle cx="12" cy="12" r="9"/>
+                    <line x1="12" y1="8" x2="12" y2="12"/>
+                    <line x1="12" y1="16" x2="12.01" y2="16"/>
+                  </svg>
+                  <span>{{ pet.allergies || 'Aucune connue' }}</span>
+                </div>
+              </div>
+
+              @if (pet.additionalNotes) {
+                <div class="detail-item full-width">
+                  <span class="detail-label">Notes supplémentaires</span>
+                  <div class="detail-value">
+                    <span>{{ pet.additionalNotes }}</span>
+                  </div>
+                </div>
+              }
             </div>
 
-            <button class="btn-view-detail" (click)="viewCareDetails(selectedAnimal()!.id)">
+            <button class="btn-view-detail" (click)="viewCareDetails(pet.id)">
               Voir le détail
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
                 <polyline points="9 18 15 12 9 6"/>
@@ -314,25 +546,6 @@
             <line x1="5" y1="12" x2="19" y2="12"/>
           </svg>
           Ajouter une vaccination
-        </button>
-
-        <button class="action-btn btn-secondary" (click)="prescribeTreatment()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="18" height="18">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-            <line x1="16" y1="13" x2="8" y2="13"/>
-            <line x1="16" y1="17" x2="8" y2="17"/>
-            <polyline points="10 9 9 9 8 9"/>
-          </svg>
-          Prescrire un traitement
-        </button>
-
-        <button class="action-btn btn-secondary" (click)="viewHealthRecord()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" width="18" height="18">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-          </svg>
-          Voir le carnet de santé
         </button>
       </div>
     </aside>

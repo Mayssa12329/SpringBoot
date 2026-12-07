@@ -261,7 +261,7 @@ export interface DisplayVaccination {
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5">
                                   <polyline points="20 6 9 17 4 12"></polyline>
                                 </svg>
-                                <span>{{ vac.status }}</span>
+                                <span>{{ vaccinationStatusLabel(vac.status) }}</span>
                               </span>
                             </td>
 
@@ -363,7 +363,7 @@ export interface DisplayVaccination {
               </div>
               <div class="detail-row">
                 <span class="detail-label">Statut :</span>
-                <span class="badge-status-ajour">✓ {{ selectedDetailVaccine.vac.status }}</span>
+                <span class="badge-status-ajour">✓ {{ vaccinationStatusLabel(selectedDetailVaccine.vac.status) }}</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">Numéro de lot :</span>
@@ -1511,13 +1511,12 @@ export class PetPassVaccinationsComponent {
 
   private extractApiError(err: any): string {
     if (err?.status === 403) {
-      return "Accès refusé : vous n'êtes pas autorisé à modifier les vaccinations de cet animal.";
+      return 'Accès refusé.';
     }
     if (err?.status === 404) {
-      return 'Animal ou vaccination introuvable.';
+      return 'Vaccination introuvable.';
     }
-    const msg = err?.error?.message || err?.error?.error || err?.message;
-    return msg || 'Une erreur est survenue lors de l\'enregistrement.';
+    return 'Action impossible. Réessayez.';
   }
 
   getVaccinationsForPet(pet: Animal): DisplayVaccination[] {
@@ -1623,6 +1622,20 @@ export class PetPassVaccinationsComponent {
     const d = new Date(dueRaw);
     if (isNaN(d.getTime())) return '—';
     return d.getTime() < Date.now() ? 'En retard' : 'À jour';
+  }
+
+  vaccinationStatusLabel(status: string): string {
+    const labels: Record<string, string> = {
+      UP_TO_DATE: 'À jour',
+      UPCOMING: 'À venir',
+      DUE_SOON: 'À venir',
+      OVERDUE: 'En retard',
+      LATE: 'En retard',
+      COMPLETED: 'Effectuée',
+      DONE: 'Effectuée'
+    };
+    const normalized = (status || '').toUpperCase();
+    return labels[normalized] || (status === 'À jour' || status === 'À venir' || status === 'En retard' ? status : '—');
   }
 
   private formatDate(isoOrFr: string): string {

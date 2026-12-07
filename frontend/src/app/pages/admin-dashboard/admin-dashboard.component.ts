@@ -91,48 +91,52 @@ export class AdminDashboardComponent implements OnInit {
       ];
     }
 
+    const vetsCount = data.users.items.filter(u => (u.role || '').toUpperCase() === 'VETERINAIRE').length;
+    const pharmaCount = data.users.items.filter(u => (u.role || '').toUpperCase() === 'PHARMACIE').length;
     const activeReports = data.reports.items.filter(report =>
       ['NOUVEAU', 'QUALIFIE', 'ATTRIBUE', 'EN_COURS'].includes(this.normalize(report.status))
     );
     const activeMissions = data.missions.items.filter(mission =>
       ['PENDING', 'ASSIGNED', 'IN_PROGRESS', 'ESCALATED', 'NOUVEAU', 'ATTRIBUE', 'EN_COURS'].includes(this.normalize(mission.status))
     );
+    const completedMissions = data.missions.items.filter(mission =>
+      ['COMPLETED', 'TERMINEE', 'TERMINE'].includes(this.normalize(mission.status))
+    );
+    const activeAnnouncements = data.announcements.items.filter(announcement =>
+      ['ACTIVE', 'PUBLIEE', 'DISPONIBLE'].includes(this.normalize(announcement.statut))
+    );
     const completedAdoptions = data.announcements.items.filter(announcement =>
       ['CLOTUREE', 'CLOSED', 'ADOPTED', 'TERMINEE'].includes(this.normalize(announcement.statut))
     );
-    const usersTrend = this.trendFromDates(data.users.items.map(user => user.dateCreation));
-    const reportsTrend = this.trendFromDates(activeReports.map(report => report.createdAt));
-    const missionsTrend = this.trendFromDates(data.missionEvents.items.map(event => event.occurredAt));
-    const adoptionsTrend = this.trendFromDates(completedAdoptions.map(announcement => announcement.createdAt));
 
     return [
       {
         id: 'users',
         label: 'Utilisateurs',
         value: this.metricValue(data.users.available, data.users.items.length),
-        trend: usersTrend,
-        trendPositive: !usersTrend.startsWith('-')
+        trend: `${vetsCount} vétérinaire(s) · ${pharmaCount} pharmacie(s)`,
+        trendPositive: true
       },
       {
         id: 'reports',
         label: 'Signalements actifs',
         value: this.metricValue(data.reports.available, activeReports.length),
-        trend: reportsTrend,
-        trendPositive: !reportsTrend.startsWith('-')
+        trend: `${data.reports.items.length} signalement(s) au total`,
+        trendPositive: true
       },
       {
         id: 'missions',
         label: 'Missions de sauvetage',
         value: this.metricValue(data.missions.available, activeMissions.length),
-        trend: missionsTrend,
-        trendPositive: !missionsTrend.startsWith('-')
+        trend: `${completedMissions.length} terminée(s)`,
+        trendPositive: true
       },
       {
         id: 'adoptions',
         label: 'Adoptions finalisées',
         value: this.metricValue(data.announcements.available, completedAdoptions.length),
-        trend: adoptionsTrend,
-        trendPositive: !adoptionsTrend.startsWith('-')
+        trend: `${activeAnnouncements.length} annonce(s) publiée(s)`,
+        trendPositive: true
       }
     ];
   });
@@ -197,7 +201,7 @@ export class AdminDashboardComponent implements OnInit {
       items.push({
         id: `audit-${log.id}`,
         title: log.details || log.action || 'Action administrateur',
-        description: [log.targetType, log.targetId ? `#${log.targetId}` : ''].filter(Boolean).join(' '),
+        description: [log.targetType, log.targetId ? `Réf. ${log.targetId}` : ''].filter(Boolean).join(' '),
         date,
         image: fallbackImage
       });
@@ -240,12 +244,13 @@ export class AdminDashboardComponent implements OnInit {
   readonly chartPoints = computed(() => {
     const months = this.chartMonths();
     const max = Math.max(1, ...months.map(month => month.total));
-    const width = 700;
+    const left = 60;
+    const right = 696;
     const baseline = 194;
     const usableHeight = 170;
     return months.map((month, index) => ({
       ...month,
-      x: months.length <= 1 ? width / 2 : 10 + index * (width - 20) / (months.length - 1),
+      x: months.length <= 1 ? (left + right) / 2 : left + index * (right - left) / (months.length - 1),
       y: baseline - month.total / max * usableHeight
     }));
   });
@@ -293,16 +298,28 @@ export class AdminDashboardComponent implements OnInit {
 
   activateNav(item: AdminNavItem): void {
     this.selectedNav.set(item.id);
-    const routes: Partial<Record<NavItemId, string>> = {
-      dashboard: this.previewMode() ? '/admin/dashboard-preview' : '/admin/dashboard',
-      roles: '/admin/roles',
-      reports: '/helpanimal',
-      adoptions: '/adoptanimal',
-      settings: '/profile'
-    };
-    const route = routes[item.id];
-    if (route) {
-      this.router.navigateByUrl(route);
+    if (item.id === 'dashboard') {
+      this.router.navigateByUrl(this.previewMode() ? '/admin/dashboard-preview' : '/admin/dashboard');
+      return;
+    }
+    if (item.id === 'roles') {
+      this.router.navigateByUrl('/admin/roles');
+      return;
+    }
+    if (item.id === 'reports') {
+      this.router.navigate(['/admin/moderation'], { queryParams: { tab: 'reports' } });
+      return;
+    }
+    if (item.id === 'adoptions') {
+      this.router.navigate(['/admin/moderation'], { queryParams: { tab: 'adoptions' } });
+      return;
+    }
+    if (item.id === 'audit') {
+      this.router.navigate(['/admin/moderation'], { queryParams: { tab: 'audit' } });
+      return;
+    }
+    if (item.id === 'settings') {
+      this.router.navigateByUrl('/profile');
       return;
     }
     if (item.id === 'notifications') {

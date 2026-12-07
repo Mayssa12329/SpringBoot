@@ -9,8 +9,8 @@ import { PatientOverviewStats } from '../../../../models/appointment.model';
   template: `
     <div class="overview-card">
       <div class="card-header">
-        <h3 class="card-title">Patient Overview</h3>
-        <span class="period-pill">This Week</span>
+        <h3 class="card-title">État des patients</h3>
+        <span class="period-pill">Cette semaine</span>
       </div>
 
       <div class="overview-body">
@@ -20,18 +20,18 @@ import { PatientOverviewStats } from '../../../../models/appointment.model';
             <!-- Background track -->
             <circle cx="60" cy="60" r="46" fill="none" stroke="#f1f5f9" stroke-width="14" />
             
-            <!-- Healthy -->
+            <!-- En bonne santé -->
             <circle cx="60" cy="60" r="46" fill="none" stroke="#10b981" stroke-width="14"
                     [attr.stroke-dasharray]="arc(healthyPct())" stroke-dashoffset="0"
                     transform="rotate(-90 60 60)" stroke-linecap="round" />
 
-            <!-- Under Treatment -->
+            <!-- En traitement -->
             <circle cx="60" cy="60" r="46" fill="none" stroke="#06b6d4" stroke-width="14"
                     [attr.stroke-dasharray]="arc(treatmentPct())"
                     [attr.stroke-dashoffset]="-arcLength(healthyPct())"
                     transform="rotate(-90 60 60)" stroke-linecap="round" />
 
-            <!-- Needs Follow-up -->
+            <!-- À surveiller -->
             <circle cx="60" cy="60" r="46" fill="none" stroke="#f59e0b" stroke-width="14"
                     [attr.stroke-dasharray]="arc(followUpPct())"
                     [attr.stroke-dashoffset]="-arcLength(healthyPct() + treatmentPct())"
@@ -41,7 +41,7 @@ import { PatientOverviewStats } from '../../../../models/appointment.model';
           <!-- Center label -->
           <div class="donut-center-text">
             <span class="donut-percent">{{ stats().healthyPercentage }}%</span>
-            <span class="donut-sub">Healthy</span>
+            <span class="donut-sub">En bonne santé</span>
           </div>
         </div>
 
@@ -49,17 +49,17 @@ import { PatientOverviewStats } from '../../../../models/appointment.model';
         <div class="legend-column">
           <div class="legend-item">
             <span class="legend-dot healthy"></span>
-            <span class="legend-label">Healthy</span>
+            <span class="legend-label">En bonne santé</span>
             <span class="legend-val">{{ stats().healthyPercentage }}%</span>
           </div>
           <div class="legend-item">
             <span class="legend-dot treatment"></span>
-            <span class="legend-label">Under Treatment</span>
+            <span class="legend-label">En traitement</span>
             <span class="legend-val">{{ stats().underTreatmentPercentage }}%</span>
           </div>
           <div class="legend-item">
             <span class="legend-dot follow-up"></span>
-            <span class="legend-label">Needs Follow-up</span>
+            <span class="legend-label">À surveiller</span>
             <span class="legend-val">{{ stats().needsFollowUpPercentage }}%</span>
           </div>
         </div>

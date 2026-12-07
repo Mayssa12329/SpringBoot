@@ -26,7 +26,7 @@ public class PetPassCareFileListener {
     public void onRescueCompleted(RescueCompletedEvent event) {
         reportRepository.findById(event.reportId())
             .filter(report -> report.getAssigneeId() != null && report.getPetpassAnimalId() == null)
-            .ifPresent(report -> petPassClient.registerRescuedAnimal(report)
+            .ifPresent(report -> petPassClient.registerRescuedAnimal(report, event.authorization())
                 .ifPresent(animalId -> reportRepository.linkPetPassAnimal(report.getId(), animalId)));
     }
 }

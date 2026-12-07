@@ -8,7 +8,7 @@
     <input
       type="text"
       [(ngModel)]="searchQuery"
-      placeholder="Search for a veterinarian..."
+      placeholder="Rechercher un vétérinaire..."
       class="search-input"
     />
   </div>
@@ -32,7 +32,7 @@
       </div>
       <div class="user-info">
         <span class="user-name">{{ user.name }}</span>
-        <span class="user-role">{{ user.role }}</span>
+        <span class="user-role">{{ roleLabel(user.role) }}</span>
       </div>
       <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <polyline points="6 9 12 15 18 9"/>

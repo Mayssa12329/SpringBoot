@@ -270,11 +270,18 @@ $slot = $r4b.Body | ConvertFrom-Json
 Show 'POST slots (creer creneau)' $r4b ("slotId=" + $slot.id + " status=" + $slot.status)
 $idSlot = $slot.id
 
-# Proprietaire 1 reserve
+# Proprietaire 1 reserve (nouveau flux : la demande part en PENDING, le veterinaire confirme ensuite)
 $r4c = Api POST '/api/v1/appointments' (@{slotId=$idSlot;ownerId=$idProprio;petId=$idAnimal1;consultationType='GENERAL';notes='Premier RDV'} | ConvertTo-Json -Compress) $tokProprio
 $appt = $r4c.Body | ConvertFrom-Json
 Show 'POST appointments (proprietaire 1)' $r4c ("id=" + $appt.id + " status=" + $appt.status)
-if ($appt.status -eq 'CONFIRMED') { Ok "RDV 1 confirme (RM06 : un seul RDV par creneau)" } else { Ko ("attendu CONFIRMED, obtenu " + $appt.status) }
+if ($appt.status -eq 'PENDING') { Ok "Demande de RDV enregistree (PENDING) - creneau reserve (RM06 : un seul RDV par creneau)" } else { Ko ("attendu PENDING, obtenu " + $appt.status) }
+
+# Le veterinaire confirme la demande -> CONFIRMED
+$r4c2 = Api PATCH ("/api/v1/appointments/" + $appt.id + "/confirm") $null $tokVet
+$apptConf = $r4c2.Body | ConvertFrom-Json
+Show 'PATCH appointments/{id}/confirm (veterinaire)' $r4c2 ("status=" + $apptConf.status)
+if ($apptConf.status -eq 'CONFIRMED') { Ok "RDV 1 confirme par le veterinaire (PENDING -> CONFIRMED)" } else { Ko ("attendu CONFIRMED apres confirm, obtenu " + $apptConf.status) }
+
 
 # Proprietaire 2 tente le meme creneau -> 409
 $r4d = Api POST '/api/v1/appointments' (@{slotId=$idSlot;ownerId=$idAdmin;consultationType='GENERAL';notes='Tentative concurrente'} | ConvertTo-Json -Compress) $tokVet

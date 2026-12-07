@@ -224,12 +224,39 @@ public class UserController {
     }
 
     // ================================================================
+    // Liste publique (utilisateurs authentifiés) des propriétaires actifs
+    // GET /api/utilisateurs/proprietaires
+    // ================================================================
+    @GetMapping("/proprietaires")
+    @Operation(summary = "Lister tous les propriétaires disponibles", description = "Accessible à tout utilisateur authentifié (ex: vétérinaire demandant un accès PetPass)")
+    public ResponseEntity<List<java.util.Map<String, Object>>> listerProprietaires() {
+        List<java.util.Map<String, Object>> owners = userService.getTousLesUtilisateurs().stream()
+                .filter(u -> u.getRole() == com.medivet.authentification.user.model.Role.UTILISATEUR)
+                .map(u -> {
+                    String prenom = u.getPrenom() != null ? u.getPrenom() : "";
+                    String nom = u.getNom() != null ? u.getNom() : "";
+                    java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("id", u.getId());
+                    m.put("email", u.getEmail());
+                    m.put("nom", nom);
+                    m.put("prenom", prenom);
+                    m.put("nomComplet", (prenom + " " + nom).trim());
+                    m.put("telephone", u.getTelephone());
+                    m.put("adresse", u.getAdresse());
+                    m.put("avatarUrl", u.getAvatarUrl());
+                    return m;
+                })
+                .toList();
+        return ResponseEntity.ok(owners);
+    }
+
+    // ================================================================
     // Liaison inter-services : résoudre le nom de plusieurs utilisateurs
     // GET /api/utilisateurs/profils?ids=1,2,3
     // ================================================================
     @GetMapping("/profils")
     @Operation(summary = "Récupérer les profils publics de plusieurs utilisateurs (liaison inter-services)",
-            description = "Renvoie l'identifiant et le nom complet des utilisateurs demandés. Utilisé par PetPass pour afficher le propriétaire d'un animal sans logique côté client.")
+            description = "Renvoie l'identifiant, le nom complet et la photo des utilisateurs demandés. Utilisé par PetPass pour afficher le propriétaire d'un animal sans logique côté client.")
     public ResponseEntity<List<java.util.Map<String, Object>>> profilsParIds(
             @RequestParam(name = "ids", required = false) List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
@@ -248,6 +275,9 @@ public class UserController {
                     m.put("prenom", prenom);
                     m.put("email", u.getEmail());
                     m.put("nomComplet", (prenom + " " + nom).trim());
+                    m.put("adresse", u.getAdresse());
+                    m.put("avatarUrl", u.getAvatarUrl());
+                    m.put("role", u.getRole() != null ? u.getRole().name() : null);
                     return m;
                 })
                 .toList();

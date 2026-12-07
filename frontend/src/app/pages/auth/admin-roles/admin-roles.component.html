@@ -115,7 +115,7 @@
               <tbody>
                 @for (user of filteredUsers; track user.id) {
                   <tr>
-                    <td><strong>#{{ user.id }}</strong></td>
+                    <td><strong>{{ user.id }}</strong></td>
                     <td>
                       <div class="user-cell">
                         <strong>{{ user.prenom }} {{ user.nom }}</strong>
@@ -134,7 +134,7 @@
                     </td>
                     <td>
                       <span class="role-pill" [ngClass]="user.role.toLowerCase()">
-                        {{ user.role }}
+                        {{ roleLabel(user.role) }}
                       </span>
                     </td>
                     <td>
@@ -186,7 +186,7 @@
               <tbody>
                 @for (vet of pendingVets; track vet.id) {
                   <tr>
-                    <td><strong>#{{ vet.id }}</strong></td>
+                    <td><strong>{{ vet.id }}</strong></td>
                     <td>{{ vet.nom }} {{ vet.prenom }}</td>
                     <td>{{ vet.email }}<br><small>{{ vet.telephone }}</small></td>
                     <td>

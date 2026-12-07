@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject, OnInit, output, signal, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { catchError, of } from 'rxjs';
 import { DETAIL_IMAGES } from '../../utils/constants/detail-images';
 import { PetPassService } from '../../services/petpass.service';
 import { ToastService } from '../../components/ui/toast/toast.service';
@@ -25,7 +26,7 @@ import { Vet } from '../../models/vet.model';
             <line x1="19" y1="12" x2="5" y2="12"></line>
             <polyline points="12 19 5 12 12 5"></polyline>
           </svg>
-          <span>Back to My Pets</span>
+          <span>Retour à mes animaux</span>
         </button>
         <div class="top-nav-paw" aria-hidden="true">
           <img src="assets/images/hero-paw.png" alt="" class="top-paw-img" />
@@ -44,8 +45,8 @@ import { Vet } from '../../models/vet.model';
         <div class="hero-left">
           <div class="pet-avatar-wrapper">
             <img [src]="currentPetAvatar()" [alt]="currentPet().name" class="hero-avatar-img" (error)="onAvatarError($event)" />
-            @if (canEditDossier()) {
-              <button class="avatar-camera-btn" (click)="fileInput.click()" aria-label="Change photo" title="Changer la photo de l'animal">
+            @if (!isVetUser() && canEditDossier()) {
+              <button class="avatar-camera-btn" (click)="fileInput.click()" aria-label="Changer la photo" title="Changer la photo de l'animal">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                   <circle cx="12" cy="13" r="4"/>
@@ -60,7 +61,7 @@ import { Vet } from '../../models/vet.model';
               <h1 class="hero-pet-name">{{ currentPet().name }}</h1>
               <img
                 [src]="currentPet().gender === 'F' ? 'assets/images/gender-female.png' : 'assets/images/gender-male.png'"
-                [alt]="currentPet().gender === 'F' ? 'Female' : 'Male'"
+                [alt]="currentPet().gender === 'F' ? 'Femelle' : 'Mâle'"
                 class="hero-gender-icon"
               />
             </div>
@@ -128,8 +129,8 @@ import { Vet } from '../../models/vet.model';
       <!-- Navigation Tabs Row (Exact Mockup Match) -->
       <nav class="detail-nav-tabs">
         <button class="nav-tab" [class.active]="activeTab === 'medical_record' || activeTab === 'overview'" (click)="setTab('medical_record')">
-          <img src="assets/images/tab-stethoscope.png" alt="Medical Record" class="tab-img-icon" />
-          <span>Medical Record</span>
+          <img src="assets/images/tab-stethoscope.png" alt="Dossier médical" class="tab-img-icon" />
+          <span>Dossier médical</span>
         </button>
 
         <button class="nav-tab" [class.active]="activeTab === 'vaccinations'" (click)="setTab('vaccinations')">
@@ -144,12 +145,12 @@ import { Vet } from '../../models/vet.model';
             <line x1="8" y1="2" x2="8" y2="6"/>
             <line x1="3" y1="10" x2="21" y2="10"/>
           </svg>
-          <span>Visits History</span>
+          <span>Historique des visites</span>
         </button>
 
         <button class="nav-tab" [class.active]="activeTab === 'medications'" (click)="setTab('medications')">
-          <img src="assets/images/tab-medications.png" alt="Medications" class="tab-img-icon" />
-          <span>Medications</span>
+          <img src="assets/images/tab-medications.png" alt="Traitements" class="tab-img-icon" />
+          <span>Traitements</span>
         </button>
 
         <button class="nav-tab" [class.active]="activeTab === 'documents'" (click)="setTab('documents')">
@@ -170,7 +171,7 @@ import { Vet } from '../../models/vet.model';
               <circle cx="19" cy="12" r="2"/>
               <circle cx="5" cy="12" r="2"/>
             </svg>
-            <span>More</span>
+            <span>Plus</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" [style.transform]="showMoreMenu ? 'rotate(180deg)' : 'none'" style="transition: transform 0.2s ease;">
               <polyline points="6 9 12 15 18 9"/>
             </svg>
@@ -211,7 +212,7 @@ import { Vet } from '../../models/vet.model';
                     <circle cx="12" cy="14" r="5"/><circle cx="6" cy="8" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="4" r="2"/><circle cx="15" cy="4" r="2"/>
                   </svg>
                 </div>
-                <h2 class="card-title">Pet Information</h2>
+                <h2 class="card-title">Informations sur l’animal</h2>
               </div>
               @if (canEditDossier()) {
                 <div class="pet-actions-container" (click)="$event.stopPropagation()">
@@ -224,12 +225,12 @@ import { Vet } from '../../models/vet.model';
                   </button>
                   @if (showPetActionsMenu) {
                     <div class="pet-actions-dropdown" role="menu">
-                      <button type="button" class="pet-action-item" (click)="openEditPetModal(); showPetActionsMenu = false">
+                      <button type="button" class="pet-action-item" (click)="isVetUser() ? openEditMedicalDetailsModal() : openEditPetModal(); showPetActionsMenu = false">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                           <path d="M12 20h9"/>
                           <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
                         </svg>
-                        <span>Éditer</span>
+                        <span>{{ isVetUser() ? 'Détails médicaux' : 'Éditer' }}</span>
                       </button>
                       @if (!isVetUser() && currentPet().id > 0) {
                         <button type="button" class="pet-action-item danger" (click)="openDeletePetModal(); showPetActionsMenu = false">
@@ -250,7 +251,7 @@ import { Vet } from '../../models/vet.model';
               <div class="info-row">
                 <span class="info-label">
                   <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                  Name
+                  Nom
                 </span>
                 <span class="info-val">{{ currentPet().name }}</span>
               </div>
@@ -258,7 +259,7 @@ import { Vet } from '../../models/vet.model';
               <div class="info-row">
                 <span class="info-label">
                   <svg class="row-icon" viewBox="0 0 24 24" fill="#059669"><circle cx="12" cy="14" r="5"/><circle cx="6" cy="8" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="4" r="2"/><circle cx="15" cy="4" r="2"/></svg>
-                  Species
+                  Espèce
                 </span>
                 <span class="info-val">{{ displaySpecies(currentPet().species) }}</span>
               </div>
@@ -266,7 +267,7 @@ import { Vet } from '../../models/vet.model';
               <div class="info-row">
                 <span class="info-label">
                   <svg class="row-icon" viewBox="0 0 24 24" fill="#059669"><circle cx="12" cy="14" r="5"/><circle cx="6" cy="8" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="4" r="2"/><circle cx="15" cy="4" r="2"/></svg>
-                  Breed
+                  Race
                 </span>
                 <span class="info-val">{{ currentPet().breed || '—' }}</span>
               </div>
@@ -274,7 +275,7 @@ import { Vet } from '../../models/vet.model';
               <div class="info-row">
                 <span class="info-label">
                   <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                  Age
+                  Âge
                 </span>
                 <span class="info-val">{{ petAgeText() }}</span>
               </div>
@@ -282,13 +283,13 @@ import { Vet } from '../../models/vet.model';
               <div class="info-row">
                 <span class="info-label">
                   <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><circle cx="12" cy="12" r="6"/><line x1="16" y1="8" x2="21" y2="3"/><line x1="17" y1="3" x2="21" y2="3"/><line x1="21" y1="3" x2="21" y2="7"/></svg>
-                  Gender
+                  Sexe
                 </span>
                 <span class="info-val">
-                  {{ currentPet().gender === 'F' ? 'Female' : 'Male' }}
+                  {{ currentPet().gender === 'F' ? 'Femelle' : 'Mâle' }}
                   <img
                     [src]="currentPet().gender === 'F' ? 'assets/images/gender-female.png' : 'assets/images/gender-male.png'"
-                    [alt]="currentPet().gender === 'F' ? 'Female' : 'Male'"
+                    [alt]="currentPet().gender === 'F' ? 'Femelle' : 'Mâle'"
                     class="info-gender-icon"
                   />
                 </span>
@@ -297,7 +298,7 @@ import { Vet } from '../../models/vet.model';
               <div class="info-row">
                 <span class="info-label">
                   <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 6 12 12 16 14"/></svg>
-                  Weight
+                  Poids
                 </span>
                 <span class="info-val">{{ currentPet().weightKg ? (currentPet().weightKg + ' kg') : '—' }}</span>
               </div>
@@ -305,13 +306,13 @@ import { Vet } from '../../models/vet.model';
               <div class="info-row">
                 <span class="info-label">
                   <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>
-                  Microchip ID
+                  Numéro de puce
                 </span>
                 <span class="info-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
                   <span>{{ currentPet().microchipNumber || 'Non renseigné' }}</span>
                   @if (currentPet().microchipStatus) {
                     <span class="chip-verdict-badge" [class.verified]="currentPet().microchipStatus === 'VERIFIED'" [class.pending]="currentPet().microchipStatus === 'PENDING'">
-                      {{ currentPet().microchipStatus }}
+                      {{ microchipStatusLabel(currentPet().microchipStatus) }}
                     </span>
                   }
                 </span>
@@ -329,9 +330,9 @@ import { Vet } from '../../models/vet.model';
                     <line x1="5" y1="12" x2="19" y2="12"></line>
                   </svg>
                 </div>
-                <h2 class="card-title">Health Summary</h2>
+                <h2 class="card-title">État de santé</h2>
               </div>
-              <button class="btn-card-link" (click)="openAddConsultationModal()">View Details &rarr;</button>
+              <button class="btn-card-link" (click)="openAddConsultationModal()">Voir les détails &rarr;</button>
             </div>
 
             <div class="health-summary-body">
@@ -394,7 +395,7 @@ import { Vet } from '../../models/vet.model';
                     <line x1="3" y1="10" x2="21" y2="10"/>
                   </svg>
                 </div>
-                <h2 class="card-title">Next Visit</h2>
+                <h2 class="card-title">Prochain rendez-vous</h2>
               </div>
             </div>
 
@@ -430,7 +431,7 @@ import { Vet } from '../../models/vet.model';
                 <line x1="8" y1="2" x2="8" y2="6"/>
                 <line x1="3" y1="10" x2="21" y2="10"/>
               </svg>
-              <span>Add to Calendar</span>
+              <span>Ajouter au calendrier</span>
             </button>
           </div>
         </div>
@@ -446,9 +447,9 @@ import { Vet } from '../../models/vet.model';
                     <path d="m18 2 4 4"/><path d="m17 7 3-3"/><path d="M19 9 8.7 19.3c-1 1-2.5 1-3.4 0l-.6-.6c-1-1-1-2.5 0-3.4L15 5"/><path d="m9 11 4 4"/><path d="m5 19-3 3"/><path d="m14 4 6 6"/>
                   </svg>
                 </div>
-                <h2 class="card-title">Vaccination History</h2>
+                <h2 class="card-title">Historique vaccinal</h2>
               </div>
-              <button class="btn-card-link" (click)="setTab('vaccinations')">View All &rarr;</button>
+              <button class="btn-card-link" (click)="setTab('vaccinations')">Tout voir &rarr;</button>
             </div>
 
             <div class="vac-history-table">
@@ -485,9 +486,9 @@ import { Vet } from '../../models/vet.model';
                     <line x1="9" y1="16" x2="13" y2="16"/>
                   </svg>
                 </div>
-                <h2 class="card-title">Medical History</h2>
+                <h2 class="card-title">Historique médical</h2>
               </div>
-              <button class="btn-card-link" (click)="setTab('visits')">View All &rarr;</button>
+              <button class="btn-card-link" (click)="setTab('visits')">Tout voir &rarr;</button>
             </div>
 
             <div class="med-history-list">
@@ -511,6 +512,113 @@ import { Vet } from '../../models/vet.model';
             </div>
           </div>
         </div>
+
+        <!-- Détails médicaux partagés (PostgreSQL : éditables par Propriétaire & Vétérinaire) -->
+        <div class="info-card shared-medical-details-card">
+          <div class="card-head smd-head">
+            <div class="head-left">
+              <div class="head-icon-circle green-soft smd-head-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 5v14M5 12h14"/>
+                </svg>
+              </div>
+              <div>
+                <h2 class="card-title">Détails médicaux</h2>
+                <p class="smd-subtitle">Dossier partagé — modifiable par le propriétaire et le vétérinaire</p>
+              </div>
+            </div>
+            @if (canEditDossier()) {
+              <button type="button" class="btn-edit-medical-pill" (click)="openEditMedicalDetailsModal()">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9"/>
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+                </svg>
+                <span>Modifier les détails médicaux</span>
+              </button>
+            }
+          </div>
+
+          <div class="smd-grid">
+            <div class="smd-item">
+              <div class="smd-item-head">
+                <span class="smd-mini-icon">💉</span>
+                <span class="smd-label">Statut vaccinal</span>
+              </div>
+              <div class="smd-value-wrap">
+                <span
+                  class="smd-status-badge"
+                  [class.up]="(currentPet().vaccinationStatus || '').toUpperCase() === 'UP_TO_DATE'"
+                  [class.part]="(currentPet().vaccinationStatus || '').toUpperCase() === 'PARTIALLY'"
+                  [class.none]="(currentPet().vaccinationStatus || '').toUpperCase() === 'NOT_VACCINATED'"
+                >
+                  {{ formatVaccinationStatusLabel(currentPet().vaccinationStatus) }}
+                </span>
+              </div>
+            </div>
+
+            <div class="smd-item">
+              <div class="smd-item-head">
+                <span class="smd-mini-icon">📋</span>
+                <span class="smd-label">Vaccins déclarés</span>
+              </div>
+              <div class="smd-value" [class.muted]="!currentPet().declaredVaccines">
+                {{ currentPet().declaredVaccines || 'Aucun vaccin déclaré' }}
+              </div>
+            </div>
+
+            <div class="smd-item">
+              <div class="smd-item-head">
+                <span class="smd-mini-icon">🛡️</span>
+                <span class="smd-label">Stérilisation</span>
+              </div>
+              <div class="smd-value-wrap">
+                <span class="smd-status-badge" [class.up]="currentPet().isSterilized === true" [class.neutral]="currentPet().isSterilized !== true">
+                  {{ currentPet().isSterilized === true ? 'Stérilisé' : currentPet().isSterilized === false ? 'Non stérilisé' : 'Non renseigné' }}
+                </span>
+              </div>
+            </div>
+
+            <div class="smd-item">
+              <div class="smd-item-head">
+                <span class="smd-mini-icon">🩺</span>
+                <span class="smd-label">Problèmes de santé</span>
+              </div>
+              <div class="smd-value" [class.muted]="!currentPet().healthConditions">
+                {{ currentPet().healthConditions || 'Aucun signalé' }}
+              </div>
+            </div>
+
+            <div class="smd-item">
+              <div class="smd-item-head">
+                <span class="smd-mini-icon">⚠️</span>
+                <span class="smd-label">Allergies</span>
+              </div>
+              <div class="smd-value" [class.muted]="!currentPet().allergies">
+                {{ currentPet().allergies || 'Aucune connue' }}
+              </div>
+            </div>
+
+            <div class="smd-item">
+              <div class="smd-item-head">
+                <span class="smd-mini-icon">💊</span>
+                <span class="smd-label">Médicaments actuels</span>
+              </div>
+              <div class="smd-value" [class.muted]="!currentPet().currentMedications">
+                {{ currentPet().currentMedications || 'Aucun traitement' }}
+              </div>
+            </div>
+
+            <div class="smd-item smd-full">
+              <div class="smd-item-head">
+                <span class="smd-mini-icon">📝</span>
+                <span class="smd-label">Notes supplémentaires</span>
+              </div>
+              <div class="smd-value" [class.muted]="!(currentPet().additionalNotes || currentPet().description)">
+                {{ currentPet().additionalNotes || currentPet().description || 'Aucune note médicale enregistrée.' }}
+              </div>
+            </div>
+          </div>
+        </div>
       }
 
       <!-- ==========================================
@@ -521,7 +629,7 @@ import { Vet } from '../../models/vet.model';
         <div class="feature-tab-container">
           <div class="tab-top-bar">
             <div>
-              <h2 class="tab-main-title">Vaccination History & Schedule</h2>
+              <h2 class="tab-main-title">Vaccinations et rappels</h2>
               <p class="tab-sub-title">Registre officiel des vaccins administrés avec numéro de lot et date de rappel.</p>
             </div>
             @if (canEditDossier()) {
@@ -530,7 +638,7 @@ import { Vet } from '../../models/vet.model';
                   <line x1="12" y1="5" x2="12" y2="19"></line>
                   <line x1="5" y1="12" x2="19" y2="12"></line>
                 </svg>
-                <span>+ Add Vaccination</span>
+                <span>+ Ajouter une vaccination</span>
               </button>
             }
           </div>
@@ -558,7 +666,7 @@ import { Vet } from '../../models/vet.model';
                   </div>
                   <div class="meta-row">
                     <span class="meta-k">Numéro de lot :</span>
-                    <span class="meta-v mono">{{ vac.batchNumber || 'N/A' }}</span>
+                    <span class="meta-v mono">{{ vac.batchNumber || 'Non renseigné' }}</span>
                   </div>
                   <div class="meta-row">
                     <span class="meta-k">Origine / Praticien :</span>
@@ -595,7 +703,7 @@ import { Vet } from '../../models/vet.model';
         <div class="feature-tab-container">
           <div class="tab-top-bar">
             <div>
-              <h2 class="tab-main-title">Consultations & Medical Records</h2>
+              <h2 class="tab-main-title">Consultations et actes médicaux</h2>
               <p class="tab-sub-title">Dossier médical complet, actes cliniques et ordonnances archivés.</p>
             </div>
             @if (canEditMedicalRecords()) {
@@ -669,7 +777,7 @@ import { Vet } from '../../models/vet.model';
         <div class="feature-tab-container">
           <div class="tab-top-bar">
             <div>
-              <h2 class="tab-main-title">Prescriptions & Active Medications</h2>
+              <h2 class="tab-main-title">Ordonnances et traitements</h2>
               <p class="tab-sub-title">Médicaments en cours d'administration, posologie et renouvellement.</p>
             </div>
             @if (canEditDossier()) {
@@ -678,7 +786,7 @@ import { Vet } from '../../models/vet.model';
                   <line x1="12" y1="5" x2="12" y2="19"></line>
                   <line x1="5" y1="12" x2="19" y2="12"></line>
                 </svg>
-                <span>+ Add Medication</span>
+                <span>+ Ajouter un médicament</span>
               </button>
             }
           </div>
@@ -687,8 +795,8 @@ import { Vet } from '../../models/vet.model';
             @for (med of medications(); track med.id) {
               <div class="item-feature-card">
                 <div class="card-badge-header">
-                  <img src="assets/images/tab-medications.png" alt="Medication" style="width: 24px; height: 24px;" />
-                  <span class="status-tag success">{{ med.status || '—' }}</span>
+                  <img src="assets/images/tab-medications.png" alt="Médicament" style="width: 24px; height: 24px;" />
+                  <span class="status-tag success">{{ medicationStatusLabel(med.status) }}</span>
                 </div>
                 <h3 class="item-title">{{ med.name }}</h3>
                 <div class="item-meta-grid">
@@ -740,7 +848,7 @@ import { Vet } from '../../models/vet.model';
         <div class="feature-tab-container">
           <div class="tab-top-bar">
             <div>
-              <h2 class="tab-main-title">PetPass Official Documents</h2>
+              <h2 class="tab-main-title">Documents officiels PetPass</h2>
               <p class="tab-sub-title">Certificats vétérinaires, passeport européen et résultats d'analyses.</p>
             </div>
             <button class="btn-primary-action" (click)="notifyCalendar()">
@@ -749,7 +857,7 @@ import { Vet } from '../../models/vet.model';
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              <span>Download Health Passport PDF</span>
+              <span>Télécharger le carnet de santé (PDF)</span>
             </button>
           </div>
 
@@ -767,6 +875,59 @@ import { Vet } from '../../models/vet.model';
               </div>
               <h3 class="item-title">Passeport Européen de Santé Animale</h3>
               <p class="meta-v">Valide pour les déplacements transfrontaliers</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Détails médicaux partagés (PostgreSQL : éditables par Propriétaire & Vétérinaire) -->
+        <div class="info-card shared-medical-details-card" style="margin-top: 20px;">
+          <div class="card-head">
+            <div class="head-left">
+              <div class="head-icon-circle green-soft">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2">
+                  <path d="M12 5v14M5 12h14"/>
+                </svg>
+              </div>
+              <div>
+                <h2 class="card-title">Détails médicaux</h2>
+                <p style="margin: 2px 0 0; font-size: 12px; color: #64748b;">Renseignés par le propriétaire et modifiables par le propriétaire ou le vétérinaire</p>
+              </div>
+            </div>
+            @if (canEditDossier()) {
+              <button type="button" class="btn-edit-medical-pill" (click)="openEditMedicalDetailsModal()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                <span>Modifier les détails médicaux</span>
+              </button>
+            }
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 10px;">
+            <div style="padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0;">
+              <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase;">Statut vaccinal</div>
+              <div style="font-size: 13.5px; font-weight: 700; color: #0f172a; margin-top: 3px;">{{ formatVaccinationStatusLabel(currentPet().vaccinationStatus) }}</div>
+            </div>
+            <div style="padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0;">
+              <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase;">Vaccins déclarés</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: #0f172a; margin-top: 3px;">{{ currentPet().declaredVaccines || '—' }}</div>
+            </div>
+            <div style="padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0;">
+              <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase;">Stérilisé</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: #0f172a; margin-top: 3px;">{{ currentPet().isSterilized === true ? 'Oui' : currentPet().isSterilized === false ? 'Non' : 'Non renseigné' }}</div>
+            </div>
+            <div style="padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0;">
+              <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase;">Problèmes de santé</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: #0f172a; margin-top: 3px;">{{ currentPet().healthConditions || 'Aucun signalé' }}</div>
+            </div>
+            <div style="padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0;">
+              <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase;">Allergies</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: #0f172a; margin-top: 3px;">{{ currentPet().allergies || 'Aucune connue' }}</div>
+            </div>
+            <div style="padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0;">
+              <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase;">Médicaments actuels</div>
+              <div style="font-size: 13.5px; font-weight: 600; color: #0f172a; margin-top: 3px;">{{ currentPet().currentMedications || 'Aucun traitement' }}</div>
+            </div>
+            <div style="grid-column: 1 / -1; padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0;">
+              <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase;">Notes supplémentaires</div>
+              <div style="font-size: 13.5px; font-weight: 500; color: #0f172a; margin-top: 3px;">{{ currentPet().additionalNotes || currentPet().description || '—' }}</div>
             </div>
           </div>
         </div>
@@ -812,7 +973,7 @@ import { Vet } from '../../models/vet.model';
                     <td class="col-vet">
                       <div class="vet-avatar-small">Dr</div>
                       <div class="vet-text">
-                        <span class="vet-name">{{ auth.veterinarianName || 'V?t?rinaire' }}</span>
+                        <span class="vet-name">{{ auth.veterinarianName || 'Vétérinaire' }}</span>
                       </div>
                     </td>
                     <td><span class="scope-pill {{ (auth.accessScope || auth.scope || '').toLowerCase() }}">{{ formatScopeLabel(auth.accessScope || auth.scope) }}</span></td>
@@ -828,9 +989,9 @@ import { Vet } from '../../models/vet.model';
                         <button class="btn-approve-auth" (click)="approveAccessRequest(auth)">Accepter</button>
                         <button class="btn-revoke" (click)="rejectAccessRequest(auth.id)">Refuser</button>
                       } @else if (auth.active) {
-                        <button class="btn-revoke" (click)="revokeAccess(auth.id)">R?voquer</button>
+                        <button class="btn-revoke" (click)="revokeAccess(auth.id)">Révoquer</button>
                       } @else {
-                        <span class="revoked-label">{{ auth.expired ? 'Expir?' : 'R?voqu?' }}</span>
+                        <span class="revoked-label">{{ auth.expired ? 'Expiré' : 'Révoqué' }}</span>
                       }
                     </td>
                   </tr>
@@ -875,11 +1036,11 @@ import { Vet } from '../../models/vet.model';
               </div>
               <div class="status-banner-text">
                 @if (isEligible()) {
-                  <h3 class="status-banner-heading">Animal 100% Éligible à l'Adoption</h3>
-                  <p class="status-banner-sub">Toutes les conditions sanitaires, légales et d'identification sont validées avec succès.</p>
+                  <h3 class="status-banner-heading">Animal éligible à l’adoption</h3>
+                  <p class="status-banner-sub">Conditions sanitaires, légales et d’identification validées.</p>
                 } @else {
-                  <h3 class="status-banner-heading">Dossier Non Éligible - Prérequis Manquants</h3>
-                  <p class="status-banner-sub">Veuillez régulariser les points de contrôle ci-dessous avant toute procédure d'adoption.</p>
+                  <h3 class="status-banner-heading">Animal non éligible : conditions à remplir</h3>
+                  <p class="status-banner-sub">Complétez les points ci-dessous pour poursuivre.</p>
                 }
               </div>
             </div>
@@ -988,9 +1149,9 @@ import { Vet } from '../../models/vet.model';
             <div class="form-group">
               <label class="form-label">Périmètre d'autorisation (Scope) *</label>
               <select [(ngModel)]="newAuth.accessScope" class="form-select">
-                <option value="FULL_ACCESS">Accès Complet (Consultation + Ajout d'actes)</option>
-                <option value="READ_ONLY">Lecture Seule (Consultation du carnet)</option>
-                <option value="EMERGENCY_ONLY">Urgence Uniquement</option>
+                <option value="FULL_ACCESS">Accès complet (lecture et ajout d’actes)</option>
+                <option value="READ_ONLY">Lecture seule</option>
+                <option value="EMERGENCY_ONLY">Urgences uniquement</option>
               </select>
             </div>
             <div class="form-group">
@@ -1091,6 +1252,11 @@ import { Vet } from '../../models/vet.model';
 
             <!-- Step 1 Body: Pet Information -->
             @if (editModalStep === 1) {
+              @if (isVetUser()) {
+                <div style="margin-bottom: 12px; padding: 10px 14px; border-radius: 10px; background: #fef3c7; border: 1px solid #fde68a; color: #92400e; font-size: 12.5px; font-weight: 600;">
+                  🔒 Mode vétérinaire : seuls <strong>l’âge</strong>, le <strong>poids (kg)</strong> et les <strong>Détails médicaux</strong> (étape 2) sont modifiables. Les autres informations sont réservées au propriétaire.
+                </div>
+              }
               <div class="add-pet-form-grid">
                 <!-- Row 1: Name & Species -->
                 <div class="form-field-wrap">
@@ -1100,7 +1266,7 @@ import { Vet } from '../../models/vet.model';
                   </label>
                   <div class="input-with-icon">
                     <img src="assets/images/green-paw-icon.png" alt="patte" class="prefix-icon-img" />
-                    <input type="text" [(ngModel)]="editPetForm.name" class="styled-input with-prefix" placeholder="ex. Milo, Bella, Max..." />
+                    <input type="text" [(ngModel)]="editPetForm.name" [disabled]="isVetUser()" class="styled-input with-prefix" placeholder="ex. Milo, Bella, Max..." />
                   </div>
                 </div>
 
@@ -1110,7 +1276,7 @@ import { Vet } from '../../models/vet.model';
                     Espèce *
                   </label>
                   <div class="select-with-icon">
-                    <select [(ngModel)]="editPetForm.species" class="styled-select">
+                    <select [(ngModel)]="editPetForm.species" [disabled]="isVetUser()" class="styled-select">
                       <option value="CHIEN">🐶 Chien</option>
                       <option value="CHAT">🐱 Chat</option>
                       <option value="NAC">🐰 Lapin (NAC)</option>
@@ -1129,7 +1295,7 @@ import { Vet } from '../../models/vet.model';
                   </label>
                   <div class="input-with-icon">
                     <span class="prefix-icon">🦴</span>
-                    <input type="text" [(ngModel)]="editPetForm.breed" class="styled-input with-prefix" placeholder="ex. Labrador, Siamois..." />
+                    <input type="text" [(ngModel)]="editPetForm.breed" [disabled]="isVetUser()" class="styled-input with-prefix" placeholder="ex. Labrador, Siamois..." />
                   </div>
                 </div>
 
@@ -1146,7 +1312,7 @@ import { Vet } from '../../models/vet.model';
                         class="prefix-icon-img"
                       />
                     }
-                    <select [(ngModel)]="editPetForm.gender" class="styled-select" [class.with-prefix]="!!editPetForm.gender">
+                    <select [(ngModel)]="editPetForm.gender" [disabled]="isVetUser()" class="styled-select" [class.with-prefix]="!!editPetForm.gender">
                       <option value="M">Mâle</option>
                       <option value="F">Femelle</option>
                     </select>
@@ -1158,10 +1324,13 @@ import { Vet } from '../../models/vet.model';
                   <label class="field-label">
                     <span class="field-icon">📅</span>
                     Âge *
+                    @if (isVetUser()) {
+                      <span class="vet-editable-badge">Modifiable</span>
+                    }
                   </label>
                   <div class="input-with-icon">
                     <span class="prefix-icon">🎂</span>
-                    <input type="text" [(ngModel)]="editPetForm.ageStr" class="styled-input with-prefix" placeholder="ex. 2 ans" />
+                    <input type="text" [(ngModel)]="editPetForm.ageStr" (ngModelChange)="onEditAgeChange()" class="styled-input with-prefix" [class.vet-editable-input]="isVetUser()" placeholder="ex. 2 ans" />
                   </div>
                 </div>
 
@@ -1169,10 +1338,13 @@ import { Vet } from '../../models/vet.model';
                   <label class="field-label">
                     <span class="field-icon">⚖</span>
                     Poids (kg) *
+                    @if (isVetUser()) {
+                      <span class="vet-editable-badge">Modifiable</span>
+                    }
                   </label>
                   <div class="input-with-icon">
                     <span class="prefix-icon">⚖</span>
-                    <input type="number" [(ngModel)]="editPetForm.weightKg" class="styled-input with-prefix" placeholder="ex. 10" />
+                    <input type="number" step="0.1" min="0.1" [(ngModel)]="editPetForm.weightKg" class="styled-input with-prefix" [class.vet-editable-input]="isVetUser()" placeholder="ex. 10" />
                   </div>
                 </div>
 
@@ -1182,7 +1354,7 @@ import { Vet } from '../../models/vet.model';
                     <span class="field-icon">📅</span>
                     Date de naissance *
                   </label>
-                  <input type="date" [(ngModel)]="editPetForm.birthDate" (change)="onEditBirthDateChange()" class="styled-input" />
+                  <input type="date" [(ngModel)]="editPetForm.birthDate" [disabled]="isVetUser()" (change)="onEditBirthDateChange()" class="styled-input" />
                 </div>
 
                 <!-- Row 5: Microchip Number (Full width) -->
@@ -1199,6 +1371,7 @@ import { Vet } from '../../models/vet.model';
                     <input
                       type="text"
                       [(ngModel)]="editPetForm.microchipNumber"
+                      [disabled]="isVetUser()"
                       (ngModelChange)="onEditMicrochipInput()"
                       (blur)="editMicrochipTouched = true"
                       maxlength="15"
@@ -1227,15 +1400,17 @@ import { Vet } from '../../models/vet.model';
                   </label>
 
                   <div class="photo-upload-row">
-                    <!-- Dropzone -->
-                    <label class="upload-dropzone" [class.has-file]="!!editPetPhotoPreview">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" class="upload-cloud-icon">
-                        <path d="M7 16a4 4 0 0 1-.88-7.9A5 5 0 0 1 15.9 6L16 6a5 5 0 0 1 1 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
-                      </svg>
-                      <span class="upload-primary-text">Cliquez pour télécharger ou glissez-déposez</span>
-                      <span class="upload-sub-text">PNG, JPG jusqu'à 5 Mo</span>
-                      <input type="file" accept="image/*" (change)="onEditPetPhotoSelected($event)" style="display:none" />
-                    </label>
+                    @if (!isVetUser()) {
+                      <!-- Dropzone -->
+                      <label class="upload-dropzone" [class.has-file]="!!editPetPhotoPreview">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" class="upload-cloud-icon">
+                          <path d="M7 16a4 4 0 0 1-.88-7.9A5 5 0 0 1 15.9 6L16 6a5 5 0 0 1 1 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                        </svg>
+                        <span class="upload-primary-text">Cliquez pour télécharger ou glissez-déposez</span>
+                        <span class="upload-sub-text">PNG, JPG jusqu'à 5 Mo</span>
+                        <input type="file" accept="image/*" (change)="onEditPetPhotoSelected($event)" style="display:none" />
+                      </label>
+                    }
 
                     <!-- Preview Thumbnail if selected -->
                     @if (editPetPhotoPreview) {
@@ -1244,9 +1419,11 @@ import { Vet } from '../../models/vet.model';
                           <img [src]="editPetPhotoPreview" alt="Aperçu de l'animal" class="preview-thumb" />
                           <span class="preview-check-badge">✓</span>
                         </div>
-                        <button type="button" class="btn-remove-photo" (click)="removeEditPhoto()">
-                          🗑 Supprimer
-                        </button>
+                        @if (!isVetUser()) {
+                          <button type="button" class="btn-remove-photo" (click)="removeEditPhoto()">
+                            🗑 Supprimer
+                          </button>
+                        }
                       </div>
                     }
                   </div>
@@ -1265,9 +1442,16 @@ import { Vet } from '../../models/vet.model';
                 <button type="button" class="btn-step-cancel" (click)="showEditPetModal = false">
                   ← Annuler
                 </button>
-                <button type="button" class="btn-step-next" (click)="nextEditStepFrom1()">
-                  Étape suivante →
-                </button>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  @if (isVetUser()) {
+                    <button type="button" class="btn-step-prev" [disabled]="isSavingPet" (click)="savePetDetails()">
+                      {{ isSavingPet ? 'Enregistrement...' : '✓ Enregistrer' }}
+                    </button>
+                  }
+                  <button type="button" class="btn-step-next" (click)="nextEditStepFrom1()">
+                    Étape suivante →
+                  </button>
+                </div>
               </div>
             }
 
@@ -1327,12 +1511,15 @@ import { Vet } from '../../models/vet.model';
                         <span class="radio-option-text">Non vacciné</span>
                       </label>
                     </div>
-                    <div style="margin-top: 10px;">
-                      <label class="field-label" style="font-size: 12px; margin-bottom: 4px;">Vaccins reçus par l'animal</label>
+                    <div class="declared-vaccines-box">
+                      <label class="declared-vaccines-label">
+                        <span>💉</span>
+                        <span>Vaccins reçus par l'animal</span>
+                      </label>
                       <input
                         type="text"
                         [(ngModel)]="editPetForm.declaredVaccines"
-                        class="styled-input"
+                        class="styled-input declared-vaccines-input"
                         placeholder="ex. Rage, Typhus, Coryza (séparés par des virgules)"
                       />
                     </div>
@@ -1500,7 +1687,7 @@ import { Vet } from '../../models/vet.model';
           </div>
           <div class="modal-body">
             <p style="margin:0;font-size:14px;color:#334155;line-height:1.5;">
-              Voulez-vous vraiment supprimer <strong>{{ currentPet().name }}</strong> et l'ensemble de son dossier médical (consultations, vaccins, médicaments et autorisations) ? Cette action est définitive.
+              Supprimer <strong>{{ currentPet().name }}</strong> et son dossier médical ? Cette action est définitive.
             </p>
           </div>
           <div class="modal-footer">
@@ -2135,6 +2322,159 @@ import { Vet } from '../../models/vet.model';
             color: #047857;
             text-decoration: underline;
           }
+        }
+      }
+    }
+
+    /* Shared Medical Details Card */
+    .shared-medical-details-card {
+      margin-top: 20px;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 6px 24px rgba(15, 23, 42, 0.04);
+
+      .smd-head {
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding-bottom: 14px;
+        border-bottom: 1px solid #f1f5f9;
+        margin-bottom: 16px;
+      }
+
+      .smd-head-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+      }
+
+      .smd-subtitle {
+        margin: 3px 0 0;
+        font-size: 12.5px;
+        color: #64748b;
+        font-weight: 500;
+      }
+
+      .btn-edit-medical-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 18px;
+        border-radius: 9999px;
+        border: 1.5px solid #a7f3d0;
+        background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+        color: #047857;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        box-shadow: 0 2px 8px rgba(5, 150, 105, 0.12);
+        transition: all 0.2s ease;
+
+        &:hover {
+          background: linear-gradient(135deg, #059669 0%, #047857 100%);
+          border-color: #059669;
+          color: #ffffff;
+          transform: translateY(-1px);
+          box-shadow: 0 6px 16px rgba(5, 150, 105, 0.24);
+        }
+      }
+
+      .smd-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+      }
+
+      @media (max-width: 1024px) {
+        .smd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+      @media (max-width: 640px) {
+        .smd-grid { grid-template-columns: 1fr; }
+      }
+
+      .smd-item {
+        padding: 13px 15px;
+        border-radius: 14px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+
+        &:hover {
+          background: #ffffff;
+          border-color: #a7f3d0;
+          box-shadow: 0 4px 12px rgba(5, 150, 105, 0.07);
+        }
+
+        &.smd-full {
+          grid-column: 1 / -1;
+        }
+      }
+
+      .smd-item-head {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .smd-mini-icon {
+        font-size: 14px;
+        line-height: 1;
+      }
+
+      .smd-label {
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: #64748b;
+      }
+
+      .smd-value {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: #0f172a;
+        line-height: 1.45;
+        word-break: break-word;
+
+        &.muted {
+          color: #64748b;
+          font-weight: 500;
+        }
+      }
+
+      .smd-value-wrap {
+        display: flex;
+        align-items: center;
+      }
+
+      .smd-status-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 11px;
+        border-radius: 9999px;
+        font-size: 12.5px;
+        font-weight: 700;
+        background: #e2e8f0;
+        color: #334155;
+
+        &.up {
+          background: #dcfce7;
+          color: #15803d;
+        }
+        &.part {
+          background: #fef3c7;
+          color: #b45309;
+        }
+        &.none {
+          background: #fee2e2;
+          color: #b91c1c;
+        }
+        &.neutral {
+          background: #f1f5f9;
+          color: #475569;
         }
       }
     }
@@ -3239,6 +3579,30 @@ import { Vet } from '../../models/vet.model';
               border-color: #059669;
               box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12);
             }
+
+            &:disabled {
+              background: #f1f5f9;
+              color: #64748b;
+              border-color: #e2e8f0;
+              cursor: not-allowed;
+              opacity: 0.85;
+            }
+
+            &.vet-editable-input {
+              border-color: #6ee7b7;
+              background: #ffffff;
+            }
+          }
+
+          .vet-editable-badge {
+            margin-left: auto;
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #047857;
+            background: #ecfdf5;
+            border: 1px solid #a7f3d0;
+            padding: 1px 7px;
+            border-radius: 9999px;
           }
 
           .input-with-icon {
@@ -3500,6 +3864,50 @@ import { Vet } from '../../models/vet.model';
                 font-size: 13px;
                 font-weight: 600;
                 color: #1e293b;
+              }
+            }
+          }
+
+          .declared-vaccines-box {
+            margin-top: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+
+            .declared-vaccines-label {
+              display: flex;
+              align-items: center;
+              gap: 6px;
+              font-size: 12.5px;
+              font-weight: 700;
+              color: #064e3b;
+            }
+
+            .declared-vaccines-input {
+              width: 100%;
+              height: 42px;
+              padding: 0 14px;
+              border: 1.5px solid #cbd5e1;
+              border-radius: 12px;
+              background: #ffffff;
+              font-family: inherit;
+              font-size: 13px;
+              color: #0f172a;
+              box-sizing: border-box;
+              outline: none;
+              transition: border-color 0.2s, box-shadow 0.2s;
+
+              &::placeholder {
+                color: #94a3b8;
+              }
+
+              &:hover {
+                border-color: #94a3b8;
+              }
+
+              &:focus {
+                border-color: #059669;
+                box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
               }
             }
           }
@@ -3905,6 +4313,12 @@ export class PetPassViewComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    // Recharger l'animal depuis PostgreSQL afin d'afficher les derniers Détails médicaux
+    const initialPet = this.petPassService.selectedAnimal();
+    if (initialPet?.id && initialPet.id > 0) {
+      this.petPassService.refreshAnimalById(initialPet.id).pipe(catchError(() => of(null))).subscribe();
+    }
+
     // Charger tous les vétérinaires réels depuis PostgreSQL pour le formulaire d'autorisation
     this.vetService.getAllAvailableVets().subscribe({
       next: (vets) => this.vetsForAuth.set(vets || []),
@@ -4067,10 +4481,10 @@ export class PetPassViewComponent implements OnInit {
 
   readonly petAgeText = computed(() => {
     const pet = this.currentPet();
-    if (!pet.birthDate) return '1 year old';
+    if (!pet.birthDate) return '1 an';
     const birth = new Date(pet.birthDate);
     const diffYears = Math.max(1, new Date().getFullYear() - birth.getFullYear());
-    return `${diffYears} ${diffYears > 1 ? 'years old' : 'year old'}`;
+    return `${diffYears} ${diffYears > 1 ? 'ans' : 'an'}`;
   });
 
   readonly vaccinations = computed(() => {
@@ -4086,13 +4500,37 @@ export class PetPassViewComponent implements OnInit {
   });
 
   displaySpecies(species: string): string {
-    if (!species) return 'Cat';
+    if (!species) return 'Chat';
     const s = species.toUpperCase();
-    if (s === 'CHIEN') return 'Dog';
-    if (s === 'CHAT') return 'Cat';
-    if (s === 'NAC') return 'Rabbit';
-    if (s === 'RONGEUR') return 'Rodent';
+    if (s === 'CHIEN') return 'Chien';
+    if (s === 'CHAT') return 'Chat';
+    if (s === 'NAC') return 'NAC';
+    if (s === 'RONGEUR') return 'Rongeur';
     return species;
+  }
+
+  microchipStatusLabel(status: string | null | undefined): string {
+    const labels: Record<string, string> = {
+      VERIFIED: 'Vérifiée',
+      PENDING: 'En attente',
+      NOT_FOUND: 'Non vérifiée',
+      INCONSISTENT: 'À vérifier',
+      UNDETERMINED: 'Vérification en attente'
+    };
+    return labels[(status || '').toUpperCase()] || status || '';
+  }
+
+  medicationStatusLabel(status: string | null | undefined): string {
+    const labels: Record<string, string> = {
+      ACTIVE: 'En cours',
+      IN_PROGRESS: 'En cours',
+      COMPLETED: 'Terminé',
+      DISCONTINUED: 'Arrêté',
+      CANCELLED: 'Arrêté',
+      PREVENTIVE: 'Préventif',
+      PREVENTIF: 'Préventif'
+    };
+    return labels[(status || '').toUpperCase()] || status || '—';
   }
 
   readonly nextVisitRecord = computed<{ date: Date | null; title: string; time: string; doctor: string }>(() => {
@@ -4478,7 +4916,7 @@ export class PetPassViewComponent implements OnInit {
       this.toast.show('Aucun rendez-vous à synchroniser', 'info');
       return;
     }
-    this.toast.show(`Rendez-vous "${v.title}" du ${v.date.toLocaleDateString('fr-FR')} synchronisé avec succès !`, 'success');
+    this.toast.show('Rendez-vous synchronisé.', 'success');
   }
 
   showEditPetModal = false;
@@ -4553,33 +4991,57 @@ export class PetPassViewComponent implements OnInit {
     this.editFormErrorMessage = '';
   }
 
-  openEditPetModal(): void {
+  openEditMedicalDetailsModal(): void {
+    this.openEditPetModal(2);
+  }
+
+  formatVaccinationStatusLabel(status?: string): string {
+    switch ((status || '').toUpperCase()) {
+      case 'UP_TO_DATE': return 'À jour';
+      case 'PARTIALLY': return 'Partiellement vacciné';
+      case 'NOT_VACCINATED': return 'Non vacciné';
+      default: return status || 'Non renseigné';
+    }
+  }
+
+  openEditPetModal(startStep: number = 1): void {
     const pet = this.currentPet();
-    this.editPetForm = {
-      name: pet.name || '',
-      species: pet.species || 'CHAT',
-      breed: pet.breed || '',
-      birthDate: pet.birthDate || '',
-      ageStr: this.computeAgeLabel(pet.birthDate),
-      microchipNumber: pet.microchipNumber || '',
-      gender: pet.gender || 'F',
-      weightKg: pet.weightKg ?? null,
-      photoUrl: pet.photoUrl || '',
-      vaccinationStatus: pet.vaccinationStatus || 'UP_TO_DATE',
-      declaredVaccines: pet.declaredVaccines || '',
-      medicalRecordsFileName: '',
-      isSterilized: Boolean(pet.isSterilized),
-      healthConditions: pet.healthConditions || '',
-      allergies: pet.allergies || '',
-      currentMedications: pet.currentMedications || '',
-      additionalNotes: pet.additionalNotes || pet.description || ''
+    const fillFromPet = (source: Animal) => {
+      this.editPetForm = {
+        name: source.name || '',
+        species: source.species || 'CHAT',
+        breed: source.breed || '',
+        birthDate: source.birthDate || '',
+        ageStr: this.computeAgeLabel(source.birthDate),
+        microchipNumber: source.microchipNumber || '',
+        gender: source.gender || 'F',
+        weightKg: source.weightKg ?? null,
+        photoUrl: source.photoUrl || '',
+        vaccinationStatus: source.vaccinationStatus || 'UP_TO_DATE',
+        declaredVaccines: source.declaredVaccines || '',
+        medicalRecordsFileName: '',
+        isSterilized: Boolean(source.isSterilized),
+        healthConditions: source.healthConditions || '',
+        allergies: source.allergies || '',
+        currentMedications: source.currentMedications || '',
+        additionalNotes: source.additionalNotes || source.description || ''
+      };
+      this.editModalStep = startStep;
+      this.editFormErrorMessage = '';
+      this.editMicrochipTouched = false;
+      this.isSavingPet = false;
+      this.editPetPhotoPreview = (source.photoUrl || '').split('#')[0].trim();
+      this.showEditPetModal = true;
     };
-    this.editModalStep = 1;
-    this.editFormErrorMessage = '';
-    this.editMicrochipTouched = false;
-    this.isSavingPet = false;
-    this.editPetPhotoPreview = (pet.photoUrl || '').split('#')[0].trim();
-    this.showEditPetModal = true;
+
+    if (pet.id > 0) {
+      this.petPassService.refreshAnimalById(pet.id).subscribe({
+        next: (fresh) => fillFromPet(fresh),
+        error: () => fillFromPet(pet)
+      });
+    } else {
+      fillFromPet(pet);
+    }
   }
 
   private computeAgeLabel(birthDate?: string): string {
@@ -4594,8 +5056,48 @@ export class PetPassViewComponent implements OnInit {
     this.editPetForm.ageStr = this.computeAgeLabel(this.editPetForm.birthDate);
   }
 
+  onEditAgeChange(): void {
+    const computed = this.parseAgeToBirthDate(this.editPetForm.ageStr, this.editPetForm.birthDate);
+    if (computed) {
+      this.editPetForm.birthDate = computed;
+    }
+  }
+
+  private parseAgeToBirthDate(ageStr: string, fallbackBirthDate?: string): string {
+    const raw = (ageStr || '').trim().toLowerCase();
+    const match = raw.match(/(\d+(?:[.,]\d+)?)/);
+    if (!match) return fallbackBirthDate || '';
+    const num = Number(match[1].replace(',', '.'));
+    if (!Number.isFinite(num) || num < 0) return fallbackBirthDate || '';
+
+    const now = new Date();
+    if (raw.includes('mois')) {
+      const months = Math.round(num);
+      const d = new Date(now.getFullYear(), now.getMonth() - months, Math.min(now.getDate(), 28));
+      return d.toISOString().slice(0, 10);
+    }
+
+    const years = Math.floor(num);
+    const extraMonths = Math.round((num - years) * 12);
+    let monthDay = '01-01';
+    if (fallbackBirthDate && /^\d{4}-\d{2}-\d{2}$/.test(fallbackBirthDate)) {
+      monthDay = fallbackBirthDate.slice(5, 10);
+    }
+    const targetYear = Math.max(1990, now.getFullYear() - years);
+    if (extraMonths > 0) {
+      const d = new Date(targetYear, now.getMonth() - extraMonths, Math.min(now.getDate(), 28));
+      return d.toISOString().slice(0, 10);
+    }
+    const candidate = `${targetYear}-${monthDay}`;
+    return new Date(candidate) > now ? `${targetYear - 1}-${monthDay}` : candidate;
+  }
+
   goToEditStep(step: number): void {
     if (step > 1 && !this.validateEditStep1()) {
+      return;
+    }
+    if (step >= 3) {
+      this.savePetDetails();
       return;
     }
     this.editFormErrorMessage = '';
@@ -4611,6 +5113,14 @@ export class PetPassViewComponent implements OnInit {
   }
 
   private validateEditStep1(): boolean {
+    if (this.isVetUser()) {
+      if (this.editPetForm.weightKg != null && Number(this.editPetForm.weightKg) <= 0) {
+        this.editFormErrorMessage = 'Le poids de l\'animal doit être supérieur à 0 kg.';
+        return false;
+      }
+      this.editFormErrorMessage = '';
+      return true;
+    }
     this.editMicrochipTouched = true;
     const fail = (msg: string): false => {
       this.editFormErrorMessage = msg;
@@ -4641,7 +5151,7 @@ export class PetPassViewComponent implements OnInit {
     const input = event.target as HTMLInputElement;
     if (input.files && input.files[0]) {
       this.editPetForm.medicalRecordsFileName = input.files[0].name;
-      this.toast.show(`Dossier médical « ${input.files[0].name} » ajouté`, 'success');
+      this.toast.show('Document médical ajouté.', 'success');
     }
   }
 
@@ -4711,29 +5221,38 @@ export class PetPassViewComponent implements OnInit {
         this.back.emit();
       },
       error: (err: any) => {
-        this.toast.show(err?.error?.message || 'Erreur lors de la suppression de l’animal.', 'error');
+        this.toast.show('Suppression impossible. Réessayez.', 'error');
       }
     });
   }
 
   savePetDetails(): void {
     if (this.isSavingPet) return;
+    const isVet = this.isVetUser();
     if (!this.validateEditStep1()) {
       this.editModalStep = 1;
       return;
     }
     const pet = this.currentPet();
-    const chip = this.editPetForm.microchipNumber.trim();
+    const chip = isVet ? (pet.microchipNumber || '') : this.editPetForm.microchipNumber.trim();
     this.isSavingPet = true;
-    const photoUrl = this.editPetForm.photoUrl || pet.photoUrl;
+    const photoUrl = isVet ? pet.photoUrl : (this.editPetForm.photoUrl || pet.photoUrl);
+    const resolvedBirthDate = isVet
+      ? this.parseAgeToBirthDate(this.editPetForm.ageStr, pet.birthDate)
+      : this.editPetForm.birthDate;
+    const resolvedWeight = this.editPetForm.weightKg != null && String(this.editPetForm.weightKg) !== ''
+      ? Number(this.editPetForm.weightKg)
+      : (isVet ? (pet.weightKg ?? null) : null);
+
     this.petPassService.updateAnimalDetails(pet.id, {
-      name: this.editPetForm.name.trim(),
-      species: this.editPetForm.species as Species,
-      breed: this.editPetForm.breed.trim(),
-      birthDate: this.editPetForm.birthDate,
+      ownerId: pet.ownerId,
+      name: isVet ? pet.name : this.editPetForm.name.trim(),
+      species: isVet ? pet.species : (this.editPetForm.species as Species),
+      breed: isVet ? (pet.breed || '') : this.editPetForm.breed.trim(),
+      birthDate: resolvedBirthDate,
       microchipNumber: chip,
-      gender: this.editPetForm.gender as 'M' | 'F',
-      weightKg: this.editPetForm.weightKg ? Number(this.editPetForm.weightKg) : null,
+      gender: isVet ? pet.gender : (this.editPetForm.gender as 'M' | 'F'),
+      weightKg: resolvedWeight,
       photoUrl,
       vaccinationStatus: this.editPetForm.vaccinationStatus,
       declaredVaccines: this.editPetForm.declaredVaccines.trim(),
@@ -4747,11 +5266,14 @@ export class PetPassViewComponent implements OnInit {
       next: () => {
         this.isSavingPet = false;
         this.showEditPetModal = false;
-        this.toast.show(`Informations de ${this.editPetForm.name} mises à jour avec succès !`, 'success');
+        this.toast.show(
+          isVet ? 'Détails médicaux enregistrés.' : 'Informations mises à jour.',
+          'success'
+        );
       },
       error: (err: any) => {
         this.isSavingPet = false;
-        const msg = err?.error?.message || 'Erreur lors de la mise à jour des informations.';
+        const msg = 'Mise à jour impossible. Réessayez.';
         this.editFormErrorMessage = msg;
         this.toast.show(msg, 'error');
       }
@@ -4780,7 +5302,7 @@ export class PetPassViewComponent implements OnInit {
     const petId = this.currentPet().id;
     this.petPassService.deleteVaccination(petId, vacId).subscribe({
       next: () => this.toast.show('Vaccin supprimé.', 'info'),
-      error: (err: any) => this.toast.show(err?.error?.message || 'Erreur lors de la suppression du vaccin', 'error')
+      error: () => this.toast.show('Suppression du vaccin impossible.', 'error')
     });
   }
 
@@ -4811,17 +5333,12 @@ export class PetPassViewComponent implements OnInit {
 
     req$.subscribe({
       next: () => {
-        this.toast.show(
-          this.editingVaccineId
-            ? `Vaccination "${this.newVaccine.name}" mise à jour !`
-            : `Vaccination "${this.newVaccine.name}" enregistrée avec succès !`,
-          'success'
-        );
+        this.toast.show(this.editingVaccineId ? 'Vaccination mise à jour.' : 'Vaccination enregistrée.', 'success');
         this.editingVaccineId = null;
         this.showVaccineModal = false;
       },
       error: (err: any) => {
-        this.toast.show(err?.error?.message || 'Erreur lors de l\'enregistrement du vaccin', 'error');
+        this.toast.show('Enregistrement du vaccin impossible.', 'error');
       }
     });
   }
@@ -4848,7 +5365,7 @@ export class PetPassViewComponent implements OnInit {
     const petId = this.currentPet().id;
     this.petPassService.deleteConsultation(petId, recordId).subscribe({
       next: () => this.toast.show('Consultation supprimée.', 'info'),
-      error: (err: any) => this.toast.show(err?.error?.message || 'Erreur lors de la suppression de la consultation', 'error')
+      error: () => this.toast.show('Suppression de la consultation impossible.', 'error')
     });
   }
 
@@ -4879,7 +5396,7 @@ export class PetPassViewComponent implements OnInit {
         this.showConsultationModal = false;
       },
       error: (err: any) => {
-        this.toast.show(err?.error?.message || 'Erreur lors de l\'enregistrement de la consultation', 'error');
+        this.toast.show('Enregistrement de la consultation impossible.', 'error');
       }
     });
   }
@@ -4920,7 +5437,7 @@ export class PetPassViewComponent implements OnInit {
     const petId = this.currentPet().id;
     this.petPassService.deleteMedication(petId, medicationId).subscribe({
       next: () => this.toast.show('Médicament supprimé.', 'info'),
-      error: (err: any) => this.toast.show(err?.error?.message || 'Erreur lors de la suppression du médicament', 'error')
+      error: () => this.toast.show('Suppression du médicament impossible.', 'error')
     });
   }
 
@@ -4945,17 +5462,12 @@ export class PetPassViewComponent implements OnInit {
 
     req$.subscribe({
       next: () => {
-        this.toast.show(
-          this.editingMedicationId
-            ? `Médicament "${this.newMedicationForm.name}" mis à jour !`
-            : `Médicament "${this.newMedicationForm.name}" enregistré avec succès !`,
-          'success'
-        );
+        this.toast.show(this.editingMedicationId ? 'Médicament mis à jour.' : 'Médicament enregistré.', 'success');
         this.editingMedicationId = null;
         this.showAddMedicationModal = false;
       },
       error: (err: any) => {
-        this.toast.show(err?.error?.message || 'Erreur lors de l\'enregistrement du médicament', 'error');
+        this.toast.show('Enregistrement du médicament impossible.', 'error');
       }
     });
   }
@@ -4992,11 +5504,11 @@ export class PetPassViewComponent implements OnInit {
       status: 'Actif'
     }).subscribe({
       next: () => {
-        this.toast.show('Autorisation vétérinaire accordée avec succès !', 'success');
+        this.toast.show('Autorisation accordée.', 'success');
         this.showAuthModal = false;
       },
       error: (err: any) => {
-        this.toast.show(err?.error?.message || 'Erreur lors de l\'octroi de l\'autorisation', 'error');
+        this.toast.show('Octroi de l’autorisation impossible.', 'error');
       }
     });
   }
@@ -5005,7 +5517,7 @@ export class PetPassViewComponent implements OnInit {
     const petId = this.currentPet().id;
     this.petPassService.revokeAccess(petId, authId).subscribe({
       next: () => {
-        this.toast.show('Autorisation r?voqu?e.', 'info');
+        this.toast.show('Autorisation révoquée.', 'info');
       }
     });
   }
@@ -5017,10 +5529,15 @@ export class PetPassViewComponent implements OnInit {
 
   getAuthStatusLabel(auth: any): string {
     if (this.isPendingAuth(auth)) return 'EN ATTENTE';
-    if (auth?.isRevoked) return 'R?VOQU?';
-    if (auth?.expired) return 'EXPIR?';
+    if (auth?.isRevoked) return 'RÉVOQUÉ';
+    if (auth?.expired) return 'EXPIRÉ';
     if (auth?.active) return 'ACTIF';
-    return String(auth?.status || 'INACTIF').toUpperCase();
+    const status = String(auth?.status || '').toUpperCase();
+    if (status === 'REVOKED' || status === 'RÉVOQUÉ') return 'RÉVOQUÉ';
+    if (status === 'EXPIRED' || status === 'EXPIRÉ') return 'EXPIRÉ';
+    if (status === 'PENDING' || status === 'EN_ATTENTE') return 'EN ATTENTE';
+    if (status === 'GRANTED' || status === 'APPROVED') return 'ACTIF';
+    return 'INACTIF';
   }
 
   approveAccessRequest(auth: any): void {
@@ -5037,12 +5554,12 @@ export class PetPassViewComponent implements OnInit {
       status: 'Actif'
     }).subscribe({
       next: () => {
-        // best-effort: marquer l'ancienne demande comme r?voqu?e (endpoint r?el existant)
+        // Met à jour l'ancienne demande si elle existe encore.
         if (auth?.id) this.petPassService.revokeAccess(petId, Number(auth.id)).subscribe({ next: () => {}, error: () => {} });
-        this.toast.show('Demande accept?e. Acc?s v?t?rinaire accord?.', 'success');
+        this.toast.show('Demande acceptée. Accès accordé.', 'success');
         this.petPassService.loadAuthorizations(petId);
       },
-      error: (err: any) => this.toast.show(err?.error?.message || "Erreur lors de l'acceptation", 'error')
+      error: () => this.toast.show('Acceptation impossible. Réessayez.', 'error')
     });
   }
 
@@ -5050,7 +5567,7 @@ export class PetPassViewComponent implements OnInit {
     const petId = this.currentPet().id;
     this.petPassService.revokeAccess(petId, authId).subscribe({
       next: () => {
-        this.toast.show('Demande refus?e.', 'info');
+        this.toast.show('Demande refusée.', 'info');
         this.petPassService.loadAuthorizations(petId);
       },
       error: () => this.toast.show('Impossible de refuser cette demande.', 'error')
@@ -5070,7 +5587,7 @@ export class PetPassViewComponent implements OnInit {
     const file = input.files[0];
 
     if (file.size > 5 * 1024 * 1024) {
-      this.toast.show('L\'image dépasse la taille maximale autorisée (5 Mo)', 'error');
+      this.toast.show('Image trop volumineuse (5 Mo max).', 'error');
       return;
     }
 
@@ -5125,7 +5642,7 @@ export class PetPassViewComponent implements OnInit {
     };
     reader.onerror = () => {
       this.isUpdatingPhoto.set(false);
-      this.toast.show('Impossible de lire le fichier image sélectionné', 'error');
+      this.toast.show('Lecture de l’image impossible.', 'error');
     };
     reader.readAsDataURL(file);
     input.value = '';

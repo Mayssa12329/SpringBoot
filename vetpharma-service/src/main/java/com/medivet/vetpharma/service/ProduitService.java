@@ -3,6 +3,7 @@ package com.medivet.vetpharma.service;
 import com.medivet.vetpharma.entity.Produit;
 import com.medivet.vetpharma.exception.ResourceNotFoundException;
 import com.medivet.vetpharma.repository.ProduitRepository;
+import com.medivet.vetpharma.repository.ReservationRepository;
 import com.medivet.vetpharma.repository.StockRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,10 +17,12 @@ public class ProduitService {
 
     private final ProduitRepository repo;
     private final StockRepository   stockRepo;
+    private final ReservationRepository reservationRepo;
 
-    public ProduitService(ProduitRepository repo, StockRepository stockRepo) {
+    public ProduitService(ProduitRepository repo, StockRepository stockRepo, ReservationRepository reservationRepo) {
         this.repo      = repo;
         this.stockRepo = stockRepo;
+        this.reservationRepo = reservationRepo;
     }
 
     // ── Lecture ───────────────────────────────────────────────────────────
@@ -52,22 +55,46 @@ public class ProduitService {
 
     @Transactional
     public Produit creer(String nom, String description, String categorie, String unite, BigDecimal prix) {
+        return creer(nom, description, categorie, unite, prix, null, null);
+    }
+
+    @Transactional
+    public Produit creer(String nom, String description, String categorie, String unite, BigDecimal prix,
+                        byte[] imageData, String imageContentType) {
         validerChampsProduit(nom, categorie, unite);
-        return repo.save(new Produit(nom, description, categorie, unite, prix));
+        Produit produit = new Produit(nom, description, categorie, unite, prix);
+        if (imageData != null && imageData.length > 0) {
+            produit.setImage(imageData, imageContentType);
+        }
+        return repo.save(produit);
     }
 
     @Transactional
     public Produit modifier(Long id, String nom, String description, String categorie, String unite, BigDecimal prix) {
+        return modifier(id, nom, description, categorie, unite, prix, null, null);
+    }
+
+    /**
+     * Met à jour le produit. L'image n'est remplacée que lorsqu'une nouvelle image est fournie,
+     * afin de conserver l'image existante lors d'une modification sans nouveau fichier.
+     */
+    @Transactional
+    public Produit modifier(Long id, String nom, String description, String categorie, String unite, BigDecimal prix,
+                            byte[] imageData, String imageContentType) {
         validerChampsProduit(nom, categorie, unite);
         Produit p = obtenirParId(id);
         p.mettreAJour(nom, description, categorie, unite, prix);
+        if (imageData != null && imageData.length > 0) {
+            p.setImage(imageData, imageContentType);
+        }
         return repo.save(p);
     }
 
     @Transactional
     public void supprimer(Long id) {
         Produit p = obtenirParId(id);
-        // Supprimer d'abord les stocks liés (contrainte FK stock_produit_id_fkey)
+        // Supprimer d'abord les réservations puis les stocks liés (contraintes FK)
+        reservationRepo.deleteAll(reservationRepo.findAllByProduitId(id));
         stockRepo.deleteAll(stockRepo.findByProduitId(id));
         repo.delete(p);
     }

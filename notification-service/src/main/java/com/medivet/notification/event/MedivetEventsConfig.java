@@ -51,6 +51,7 @@ public class MedivetEventsConfig {
             BindingBuilder.bind(notificationEventsQueue).to(medivetEventsExchange).with("helpanimal.#"),
             BindingBuilder.bind(notificationEventsQueue).to(medivetEventsExchange).with("petpass.#"),
             BindingBuilder.bind(notificationEventsQueue).to(medivetEventsExchange).with("vetbooking.#"),
-            BindingBuilder.bind(notificationEventsQueue).to(medivetEventsExchange).with("rescue.#"));
+            BindingBuilder.bind(notificationEventsQueue).to(medivetEventsExchange).with("rescue.#"),
+            BindingBuilder.bind(notificationEventsQueue).to(medivetEventsExchange).with("vetpharma.#"));
     }
 }

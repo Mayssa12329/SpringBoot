@@ -173,7 +173,7 @@ export class ReportForm {
           this.store.focusRequest.set(position);
           this.store.showToast({
             kind: 'success',
-            text: `Signalement #${report.id} envoyé. Merci !`,
+            text: 'Signalement envoyé. Merci !',
           });
           this.store.refresh();
         },

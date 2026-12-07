@@ -73,7 +73,7 @@
 
       @if (previewMode()) {
         <div class="preview-notice" role="status">
-          Aperçu visuel : connectez-vous avec un compte administrateur pour charger les données PostgreSQL.
+          Connectez-vous comme administrateur pour afficher les données.
         </div>
       } @else if (hasUnavailableSources()) {
         <div class="source-warning" role="status">
@@ -148,10 +148,14 @@
                 <line x1="48" x2="708" [attr.y1]="tick.y" [attr.y2]="tick.y" stroke="#e6edf0" stroke-width="1"></line>
                 <text x="38" [attr.y]="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
               }
-              <path [attr.d]="chartArea()" fill="url(#activityArea)"></path>
-              <polyline [attr.points]="chartLine()" fill="none" stroke="#10a86f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></polyline>
-              @for (point of chartPoints(); track point.key) {
-                <circle [attr.cx]="point.x" [attr.cy]="point.y" r="4.5" fill="#10a86f" stroke="white" stroke-width="2"></circle>
+              @if (!loading() && chartPoints().length > 0) {
+                <path [attr.d]="chartArea()" fill="url(#activityArea)"></path>
+                <polyline [attr.points]="chartLine()" fill="none" stroke="#10a86f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></polyline>
+                @for (point of chartPoints(); track point.key) {
+                  <circle [attr.cx]="point.x" [attr.cy]="point.y" r="4.5" fill="#10a86f" stroke="white" stroke-width="2">
+                    <title>{{ point.label }} : {{ point.total }} enregistrement(s)</title>
+                  </circle>
+                }
               }
             </svg>
             <div class="chart-months">

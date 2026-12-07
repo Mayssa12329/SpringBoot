@@ -1,6 +1,10 @@
 spring:
   application:
     name: ${SERVICE_NAME:vetpharma-service}
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5436/vetpharma_db}
     username: ${SPRING_DATASOURCE_USERNAME:vetpharma_user}
@@ -22,6 +26,21 @@ server:
 grpc:
   server:
     port: ${GRPC_PORT:9091}
+
+jwt:
+  secret: ${JWT_SECRET:MedivetSecretKey2024SuperLongueClePourLaSecuriteJWT!}
+
+auth:
+  service:
+    url: ${AUTH_SERVICE_URL:http://auth-service:8081}
+
+medivet:
+  events:
+    enabled: ${MEDIVET_EVENTS_ENABLED:false}
+    exchange: ${MEDIVET_EVENTS_EXCHANGE:medivet.events}
+  grpc:
+    # Jeton interne partagé, exigé dans la metadata gRPC x-internal-token (Gap 5)
+    internal-token: ${GRPC_INTERNAL_TOKEN:}
 
 # ── Actuator ─────────────────────────────────────────────────────────
 management:

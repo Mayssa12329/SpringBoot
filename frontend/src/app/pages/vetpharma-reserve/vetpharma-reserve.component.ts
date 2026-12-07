@@ -161,7 +161,7 @@ interface ReserveRow {
         @if (loading()) {
           <div class="state-box">
             <div class="spinner"></div>
-            <span>Chargement des pharmacies depuis PostgreSQL...</span>
+            <span>Chargement des pharmacies...</span>
           </div>
         } @else if (filteredRows().length === 0) {
           <div class="state-box">
@@ -728,9 +728,9 @@ export class VetPharmaReserveComponent implements OnInit {
       quantite: qte,
       patientId,
       animalId
-    }).pipe(catchError(err => {
+    }).pipe(catchError(() => {
       row.reserving = false;
-      this.toast(err?.error?.message || 'Erreur lors de la réservation', true);
+      this.toast('Réservation impossible. Réessayez.', true);
       return of(null);
     })).subscribe(res => {
       row.reserving = false;
@@ -738,7 +738,7 @@ export class VetPharmaReserveComponent implements OnInit {
         row.quantiteDispo = Math.max(0, row.quantiteDispo - qte);
         row.statut = row.quantiteDispo === 0 ? 'RUPTURE' : (row.quantiteDispo <= 15 ? 'FAIBLE' : 'DISPONIBLE');
         this.rows.set([...this.rows()]);
-        this.toast(`Réservation #${res.reservationId} en attente chez ${row.pharmacieNom} — à confirmer sous 15 min`, false);
+        this.toast(`Demande envoyée à ${row.pharmacieNom}. Confirmation sous 15 min.`, false);
       }
     });
   }

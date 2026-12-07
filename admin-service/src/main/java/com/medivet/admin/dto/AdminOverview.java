@@ -6,5 +6,7 @@ public record AdminOverview(
         AdminCollection<Object> missions,
         AdminCollection<Object> missionEvents,
         AdminCollection<Object> announcements,
-        AdminCollection<Object> auditLogs) {
+        AdminCollection<Object> candidatures,
+        AdminCollection<Object> auditLogs,
+        AdminNotificationStats notifications) {
 }

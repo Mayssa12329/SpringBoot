@@ -9,11 +9,11 @@
       <img class="photo" [src]="r.photoUrl" [alt]="categoryLabels[r.category]" />
 
       <div class="body">
-        <p class="id">Signalement #{{ r.id }}</p>
+        <p class="id">Référence n° {{ r.id }}</p>
         <h2>{{ categoryLabels[r.category] }}</h2>
         <ul class="facts">
           <li>
-            <span>Espèce</span><strong class="capitalize">{{ r.species }}</strong>
+            <span>Espèce</span><strong class="capitalize">{{ speciesLabel(r.species) }}</strong>
           </li>
           <li>
             <span>Gravité</span><strong>{{ r.severity }}/5</strong>

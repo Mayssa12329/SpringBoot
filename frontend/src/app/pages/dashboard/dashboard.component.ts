@@ -13,7 +13,7 @@ interface VetAppointment {
   petName: string;
   gender: '♀' | '♂';
   reason: string;
-  status: 'Confirmé' | 'En cours' | 'À venir';
+  status: 'Confirmé' | 'En cours' | 'À venir' | 'Terminé' | 'Annulé' | 'Refusé' | 'En attente';
   statusType: 'confirmed' | 'in-progress' | 'upcoming';
   avatar: string;
 }
@@ -107,8 +107,8 @@ interface CareItem {
       <!-- ══════════════ 2. KPI STATS ROW — données réelles PostgreSQL ══════════════ -->
       <div class="stats-row">
 
-        <!-- 1. Rendez-vous aujourd'hui -->
-        <div class="stat-card">
+        <!-- 1. Tous mes rendez-vous -->
+        <div class="stat-card" (click)="goTo('/vet-schedule')" style="cursor: pointer;">
           <div class="stat-icon-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" width="34" height="34">
               <rect x="3" y="4" width="18" height="18" rx="2"/>
@@ -121,7 +121,7 @@ interface CareItem {
           </div>
           <div class="stat-info">
             <span class="stat-number">{{ stats().todayAppointments }}</span>
-            <span class="stat-label">Rendez-vous aujourd'hui</span>
+            <span class="stat-label">Tous mes rendez-vous</span>
           </div>
           <div class="stat-arrow-btn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="13" height="13">
@@ -214,7 +214,7 @@ interface CareItem {
                   <line x1="3" y1="10" x2="21" y2="10"/>
                 </svg>
               </div>
-              <h2>Rendez-vous du jour</h2>
+              <h2>Mes rendez-vous</h2>
             </div>
             <button type="button" class="btn-link" (click)="goTo('/agenda')">Voir tout →</button>
           </div>
@@ -242,11 +242,11 @@ interface CareItem {
                   }
                   {{ appt.status }}
                 </span>
-                <button type="button" class="row-menu-btn">⋮</button>
+                <button type="button" class="row-menu-btn" (click)="goTo('/vet-schedule')" title="Voir dans l'agenda">⋮</button>
               </div>
             }
             @if (todayAppointments().length === 0) {
-              <div class="empty-state">Aucun rendez-vous aujourd'hui</div>
+              <div class="empty-state">Aucun rendez-vous enregistré</div>
             }
           </div>
 
@@ -414,7 +414,7 @@ interface CareItem {
         </div>
 
         <div class="shortcuts-grid">
-          <button type="button" class="shortcut-tile tile-mint" (click)="goTo('/pets')">
+          <button type="button" class="shortcut-tile tile-mint" (click)="goTo('/vet-consultations')">
             <span class="tile-icon green">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" width="22" height="22">
                 <path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/>
@@ -438,7 +438,7 @@ interface CareItem {
             <span class="tile-arrow">›</span>
           </button>
 
-          <button type="button" class="shortcut-tile tile-purple" (click)="goTo('/pets')">
+          <button type="button" class="shortcut-tile tile-purple" (click)="goTo('/vet-patients')">
             <span class="tile-icon purple">
               <svg viewBox="0 0 24 24" fill="currentColor" width="22" height="22">
                 <path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/>
@@ -448,7 +448,7 @@ interface CareItem {
             <span class="tile-arrow">›</span>
           </button>
 
-          <button type="button" class="shortcut-tile tile-teal" (click)="goTo('/vetpharma')">
+          <button type="button" class="shortcut-tile tile-teal" (click)="goTo('/vet-vaccinations')">
             <span class="tile-icon green">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" width="22" height="22">
                 <path d="m18 2 4 4"/><path d="m17 7 3-3"/>
@@ -1107,11 +1107,27 @@ export class DashboardComponent implements OnInit {
   readonly careItems = signal<CareItem[]>([]);
   readonly careCounts = signal({ vaccinations: 0, treatments: 0 });
 
+  private formatConsultationType(type: string): string {
+    const labels: Record<string, string> = {
+      GENERAL: 'Contrôle général',
+      SURGERY: 'Chirurgie',
+      DERMATOLOGY: 'Dermatologie',
+      CARDIOLOGY: 'Cardiologie',
+      ORTHOPEDICS: 'Orthopédie',
+      OPHTHALMOLOGY: 'Ophtalmologie',
+      DENTISTRY: 'Dentisterie',
+      EMERGENCY: 'Urgence',
+      VACCINATION: 'Vaccination'
+    };
+    return labels[type.toUpperCase()] || type;
+  }
+
   ngOnInit(): void {
     const userId = this.authService.currentUser()?.id;
     const token = this.authService.token();
     const headers = token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
-    const today = new Date().toISOString().split('T')[0];
+    const nowLocal = new Date();
+    const today = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
 
     forkJoin({
       vets: this.http.get<any[]>('/api/v1/vets', { headers }).pipe(catchError(() => of([]))),
@@ -1124,7 +1140,15 @@ export class DashboardComponent implements OnInit {
       animals: this.http.get<any[]>('/api/v1/animals', { headers }).pipe(catchError(() => of([]))),
     }).subscribe(({ vets, rescueKpis, missions, events, reports, animals }) => {
       const userEmail = (this.authService.userEmail() || '').toLowerCase();
-      const matchedVet = userEmail ? (vets as any[]).find(v => (v.email || '').toLowerCase() === userEmail) : undefined;
+      const currUser = this.authService.currentUser();
+      const userFullName = `${currUser?.prenom || ''} ${currUser?.nom || ''}`.trim().toLowerCase();
+      const matchedVet = userEmail
+        ? (vets as any[]).find(v => (v.email || '').toLowerCase() === userEmail)
+        : undefined;
+      const fallbackVet = !matchedVet && userFullName
+        ? (vets as any[]).find(v => `${v.firstName || ''} ${v.lastName || ''}`.trim().toLowerCase() === userFullName)
+        : undefined;
+      const resolvedVet = matchedVet || fallbackVet;
 
       const animalMap = new Map<number, any>((animals as any[]).map(a => [a.id, a]));
       const themes: Array<'mint' | 'blue' | 'indigo'> = ['mint', 'blue', 'indigo'];
@@ -1132,41 +1156,64 @@ export class DashboardComponent implements OnInit {
       const mapToVetAppointment = (a: any, i: number): VetAppointment => {
         const pet = a.petId ? animalMap.get(a.petId) : null;
         const rawTime = a.slotStartTime || a.appointmentTime || '';
-        const formattedTime = rawTime.includes('T')
+        const datePart = rawTime.includes('T')
+          ? `${rawTime.slice(8, 10)}/${rawTime.slice(5, 7)} • `
+          : '';
+        const timePart = rawTime.includes('T')
           ? rawTime.split('T')[1].slice(0, 5)
           : (rawTime ? rawTime.slice(0, 5) : '--:--');
+        const formattedTime = `${datePart}${timePart}`;
         const statusRaw = (a.status || '').toUpperCase();
         return {
           id: a.id,
           time: formattedTime,
           timeTheme: themes[i % 3],
-          petName: pet?.name || a.patientName || a.animalName || `Patient #${a.petId || a.id}`,
+          petName: pet?.name || a.patientName || a.animalName || 'Animal sans nom',
           gender: (pet?.gender === 'F' || pet?.gender === 'Femelle') ? '♀' : '♂',
-          reason: a.consultationType || a.notes || a.reason || 'Consultation',
+          reason: a.consultationType
+            ? this.formatConsultationType(a.consultationType)
+            : a.notes || a.reason || 'Consultation',
           status: statusRaw === 'CONFIRMED' || statusRaw === 'CHECKED_IN'
             ? 'Confirmé'
             : statusRaw === 'IN_PROGRESS'
               ? 'En cours'
-              : 'À venir',
+              : statusRaw === 'COMPLETED'
+                ? 'Terminé'
+                : statusRaw === 'CANCELLED' || statusRaw === 'LATE_CANCELLED'
+                  ? 'Annulé'
+                  : statusRaw === 'REJECTED'
+                    ? 'Refusé'
+                    : 'En attente',
           statusType: statusRaw === 'CONFIRMED' || statusRaw === 'CHECKED_IN'
             ? 'confirmed'
-            : statusRaw === 'IN_PROGRESS'
+            : statusRaw === 'IN_PROGRESS' || statusRaw === 'COMPLETED'
               ? 'in-progress'
               : 'upcoming',
-          avatar: pet?.photoUrl || 'assets/images/buddy-avatar.png',
+          avatar: this.fixPhotoUrl(pet?.photoUrl) || 'assets/images/buddy-avatar.png',
         };
       };
 
       const applyAppointments = (appts: any[], authorizedCount: number) => {
         const todayAppts = appts.filter((a: any) => {
           const d = a.slotStartTime || a.appointmentDate || a.date || '';
-          return !d || d.startsWith(today);
+          const s = (a.status || '').toUpperCase();
+          return d.startsWith(today) && !['CANCELLED', 'LATE_CANCELLED', 'REJECTED'].includes(s);
         });
 
-        this.todayAppointments.set(todayAppts.slice(0, 5).map(mapToVetAppointment));
+        // Tous les rendez-vous de ce vétérinaire depuis PostgreSQL (du jour et à venir en priorité, puis passés)
+        const sortedAll = [...appts].sort((a: any, b: any) => {
+          const da = String(a.slotStartTime || a.appointmentDate || '');
+          const db = String(b.slotStartTime || b.appointmentDate || '');
+          const aUpcoming = da >= today ? 0 : 1;
+          const bUpcoming = db >= today ? 0 : 1;
+          if (aUpcoming !== bUpcoming) return aUpcoming - bUpcoming;
+          return aUpcoming === 0 ? da.localeCompare(db) : db.localeCompare(da);
+        });
+
+        this.todayAppointments.set(sortedAll.map(mapToVetAppointment));
 
         this.stats.set({
-          todayAppointments: todayAppts.length,
+          todayAppointments: appts.length,
           authorizedRecords: authorizedCount,
           pendingRequests: appts.filter((a: any) => {
             const s = (a.status || '').toUpperCase();
@@ -1176,7 +1223,7 @@ export class DashboardComponent implements OnInit {
         });
       };
 
-      const effectiveVetId = matchedVet?.id || null;
+      const effectiveVetId = resolvedVet?.id || null;
       if (effectiveVetId || userId) {
         const authChecks$ = (animals as any[]).length > 0
           ? forkJoin((animals as any[]).map(a =>
@@ -1190,7 +1237,7 @@ export class DashboardComponent implements OnInit {
             : of([]),
           authsPerAnimal: authChecks$,
         }).subscribe(({ vetAppts, authsPerAnimal }) => {
-          const todayIso = new Date().toISOString().slice(0, 10);
+          const todayIso = today;
           const isAuthorized = (a: any) => {
             const idMatch = (effectiveVetId != null && a.veterinarianId === effectiveVetId) || (userId != null && a.veterinarianId === userId);
             const emailMatch = !!userEmail && !!a.veterinarianEmail && a.veterinarianEmail.toLowerCase() === userEmail;
@@ -1212,7 +1259,7 @@ export class DashboardComponent implements OnInit {
             .filter((a: any) => {
               const d = ((a.slotStartTime || '').split('T')[0]) || '';
               const s = (a.status || '').toUpperCase();
-              return d > todayIso && !['CANCELLED', 'LATE_CANCELLED', 'COMPLETED'].includes(s);
+              return d > todayIso && !['CANCELLED', 'LATE_CANCELLED', 'COMPLETED', 'REJECTED'].includes(s);
             })
             .sort((a: any, b: any) => (a.slotStartTime || '').localeCompare(b.slotStartTime || ''))
             .slice(0, 5);
@@ -1256,7 +1303,7 @@ export class DashboardComponent implements OnInit {
    * Charge les vaccinations et traitements à suivre des patients autorisés (PetPass).
    */
   private loadCareItems(animalIds: number[], animalMap: Map<number, any>, headers: HttpHeaders): void {
-    const targets = animalIds.slice(0, 12);
+    const targets = animalIds;
     if (targets.length === 0) {
       this.careItems.set([]);
       this.careCounts.set({ vaccinations: 0, treatments: 0 });
@@ -1288,43 +1335,91 @@ export class DashboardComponent implements OnInit {
         const items: CareItem[] = [];
 
         (vaccinations as any[][]).forEach((list, idx) => {
-          const name = animalMap.get(targets[idx])?.name || `Patient #${targets[idx]}`;
-          (list || []).forEach(v => {
-            const due = dueLabel(v.nextDueDate);
-            items.push({
-              id: `v-${v.id}`,
-              petName: name,
-              kind: 'Vaccination',
-              label: v.vaccineName || 'Vaccin',
-              dueLabel: due.label,
-              overdue: due.overdue,
+          const animal = animalMap.get(targets[idx]);
+          const name = animal?.name || 'Animal sans nom';
+          const rows = list || [];
+          if (rows.length > 0) {
+            rows.forEach(v => {
+              const due = dueLabel(v.nextDueDate);
+              items.push({
+                id: `v-${v.id}`,
+                petName: name,
+                kind: 'Vaccination',
+                label: v.vaccineName || 'Vaccin',
+                dueLabel: due.label,
+                overdue: due.overdue,
+              });
             });
-          });
+          } else if (animal?.declaredVaccines && String(animal.declaredVaccines).trim()) {
+            String(animal.declaredVaccines).split(/[,;]+/).map(s => s.trim()).filter(Boolean).forEach((vName, vIdx) => {
+              items.push({
+                id: `vd-${targets[idx]}-${vIdx}`,
+                petName: name,
+                kind: 'Vaccination',
+                label: vName,
+                dueLabel: animal.vaccinationStatus === 'UP_TO_DATE' ? 'À jour' : 'Déclaré',
+                overdue: false,
+              });
+            });
+          }
         });
 
         (medications as any[][]).forEach((list, idx) => {
-          const name = animalMap.get(targets[idx])?.name || `Patient #${targets[idx]}`;
-          (list || []).forEach(m => {
-            const due = dueLabel(m.nextDoseDate);
-            items.push({
-              id: `m-${m.id}`,
-              petName: name,
-              kind: 'Traitement',
-              label: m.medicationName || 'Traitement',
-              dueLabel: due.label,
-              overdue: due.overdue,
+          const animal = animalMap.get(targets[idx]);
+          const name = animal?.name || 'Animal sans nom';
+          const rows = list || [];
+          if (rows.length > 0) {
+            rows.forEach(m => {
+              const due = m.nextDoseDate
+                ? dueLabel(m.nextDoseDate)
+                : { label: m.status || 'En cours', overdue: false };
+              items.push({
+                id: `m-${m.id}`,
+                petName: name,
+                kind: 'Traitement',
+                label: m.medicationName || 'Traitement',
+                dueLabel: due.label,
+                overdue: due.overdue,
+              });
             });
-          });
+          } else if (animal?.currentMedications && String(animal.currentMedications).trim() && String(animal.currentMedications).trim().toLowerCase() !== 'aucun') {
+            String(animal.currentMedications).split(/[,;]+/).map(s => s.trim()).filter(Boolean).forEach((mName, mIdx) => {
+              items.push({
+                id: `md-${targets[idx]}-${mIdx}`,
+                petName: name,
+                kind: 'Traitement',
+                label: mName,
+                dueLabel: 'En cours',
+                overdue: false,
+              });
+            });
+          }
         });
 
         items.sort((a, b) => Number(b.overdue) - Number(a.overdue));
 
-        this.careItems.set(items.slice(0, 6));
+        this.careItems.set(items.slice(0, 12));
         this.careCounts.set({
           vaccinations: items.filter(i => i.kind === 'Vaccination').length,
           treatments: items.filter(i => i.kind === 'Traitement').length,
         });
       });
+  }
+
+  private fixPhotoUrl(raw: any): string {
+    const clean = String(raw || '').split('#')[0].trim();
+    if (!clean) return '';
+    if (/^data:(application\/octet-stream|);base64,/i.test(clean)) {
+      const b64 = (clean.split(',')[1] || '').replace(/\s/g, '');
+      const mime = b64.startsWith('iVBOR') ? 'image/png' : b64.startsWith('R0lGOD') ? 'image/gif' : b64.startsWith('UklGR') ? 'image/webp' : 'image/jpeg';
+      return `data:${mime};base64,${b64}`;
+    }
+    if (/^[A-Za-z0-9+/=\r\n]+$/.test(clean) && clean.length > 128) {
+      const b64 = clean.replace(/\s/g, '');
+      const mime = b64.startsWith('iVBOR') ? 'image/png' : b64.startsWith('R0lGOD') ? 'image/gif' : b64.startsWith('UklGR') ? 'image/webp' : 'image/jpeg';
+      return `data:${mime};base64,${b64}`;
+    }
+    return clean;
   }
 
   private formatRelativeTime(iso?: string): string {
@@ -1348,7 +1443,8 @@ export class DashboardComponent implements OnInit {
     if (alert.type === 'blue' || alert.type === 'green' || alert.type === 'orange') {
       this.router.navigate(['/rescuecoordination']);
     } else {
-      this.router.navigate(['/pets']);
+      // /pets est réservé au rôle UTILISATEUR ; le vétérinaire est renvoyé vers sa liste de patients.
+      this.router.navigate(['/vet-patients']);
     }
   }
 

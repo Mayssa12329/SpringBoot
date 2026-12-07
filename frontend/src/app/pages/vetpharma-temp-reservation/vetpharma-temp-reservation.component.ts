@@ -89,7 +89,7 @@ interface TempMedRow {
           </div>
           <div class="banner-text">
             <h1 class="banner-title">Réservation temporaire</h1>
-            <p class="banner-subtitle">Veuillez confirmer votre réservation pour la valider</p>
+            <p class="banner-subtitle">Suivez vos demandes et leur validation par la pharmacie</p>
           </div>
         </div>
 
@@ -180,7 +180,7 @@ interface TempMedRow {
         @if (loading()) {
           <div class="state-box">
             <div class="spinner"></div>
-            <span>Chargement des réservations depuis PostgreSQL...</span>
+            <span>Chargement des réservations...</span>
           </div>
         } @else if (rows().length === 0) {
           <div class="state-box">
@@ -224,14 +224,7 @@ interface TempMedRow {
                     {{ statutLabel(row.statut) }}
                   </span>
                   @if (row.statut === 'EN_ATTENTE') {
-                    <button
-                      type="button"
-                      class="btn-row-confirm"
-                      [disabled]="row.busy"
-                      (click)="confirmRow(row)"
-                    >
-                      ✓ Confirmer
-                    </button>
+                    <span class="pending-explanation">Validation par la pharmacie</span>
                     <button
                       type="button"
                       class="btn-row-cancel"
@@ -262,17 +255,12 @@ interface TempMedRow {
             ← Retour
           </button>
 
-          <div class="confirm-all-wrap">
-            <span class="ray left" aria-hidden="true"></span>
-            <button
-              type="button"
-              class="btn-confirm-all"
-              [disabled]="confirmingAll() || rows().length === 0"
-              (click)="confirmAll()"
-            >
-              ✓ {{ confirmingAll() ? 'Confirmation en cours...' : 'Confirmer la réservation' }}
-            </button>
-            <span class="ray right" aria-hidden="true"></span>
+          <div class="pharmacy-confirm-note" role="status">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 7v5l3 2"></path>
+            </svg>
+            <span>La pharmacie confirmera votre demande. Vous pouvez l’annuler tant qu’elle est en attente.</span>
           </div>
         </div>
 
@@ -640,19 +628,10 @@ interface TempMedRow {
       &.badge-cancelled { background: #f1f5f9; color: #64748b; }
     }
 
-    .btn-row-confirm {
-      padding: 8px 18px;
-      border-radius: 9999px;
-      border: none;
-      background: #059669;
-      color: #ffffff;
+    .pending-explanation {
+      color: #64748b;
       font-size: 0.84rem;
-      font-weight: 700;
-      cursor: pointer;
       white-space: nowrap;
-      transition: all 0.2s;
-      &:hover:not(:disabled) { background: #047857; }
-      &:disabled { opacity: 0.6; cursor: not-allowed; }
     }
 
     .btn-row-cancel {
@@ -693,26 +672,21 @@ interface TempMedRow {
       &:hover { background: #f8fafc; border-color: #059669; }
     }
 
-    .confirm-all-wrap {
+    .pharmacy-confirm-note {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
+      max-width: 560px;
       margin: 0 auto;
-    }
-
-    .btn-confirm-all {
-      padding: 13px 36px;
-      border-radius: 9999px;
-      border: none;
-      background: linear-gradient(135deg, #059669, #047857);
-      color: #ffffff;
-      font-size: 1rem;
-      font-weight: 800;
-      cursor: pointer;
-      box-shadow: 0 8px 20px rgba(5, 150, 105, 0.28);
-      transition: all 0.2s ease;
-      &:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(5, 150, 105, 0.36); }
-      &:disabled { opacity: 0.6; cursor: not-allowed; }
+      padding: 12px 18px;
+      border: 1px solid #a7f3d0;
+      border-radius: 16px;
+      background: #ecfdf5;
+      color: #047857;
+      font-size: 0.88rem;
+      font-weight: 600;
+      line-height: 1.45;
+      svg { flex: 0 0 auto; }
     }
 
     .state-box {
@@ -765,7 +739,6 @@ export class VetPharmaTempReservationComponent implements OnInit, OnDestroy {
 
   loading = signal(true);
   rows = signal<TempMedRow[]>([]);
-  confirmingAll = signal(false);
 
   toastMsg = signal('');
   toastError = signal(false);
@@ -836,59 +809,6 @@ export class VetPharmaTempReservationComponent implements OnInit, OnDestroy {
     });
   }
 
-  confirmRow(row: TempMedRow): void {
-    row.busy = true;
-    if (row.reservationId) {
-      this.http.patch<any>(`/api/v1/produits/reservations/${row.reservationId}/confirm`, {})
-        .pipe(catchError(() => {
-          row.busy = false;
-          this.toast('Erreur lors de la confirmation', true);
-          return of(null);
-        }))
-        .subscribe(res => {
-          row.busy = false;
-          if (res) {
-            row.statut = 'CONFIRMEE';
-            this.rows.set([...this.rows()]);
-            this.toast(`Réservation #${row.reservationId} (${row.nom}) confirmée !`, false);
-            this.loadData(true);
-          }
-        });
-    } else {
-      const user = this.auth.currentUser();
-      const patientId = user?.id != null ? String(user.id) : this.auth.userEmail();
-      if (!patientId) {
-        row.busy = false;
-        this.toast('Connectez-vous pour confirmer la réservation', true);
-        return;
-      }
-      this.http.post<any>('/api/v1/produits/reservations', {
-        produitId: row.produitId,
-        pharmacieId: row.pharmacieId,
-        quantite: row.quantite,
-        patientId
-      }).pipe(catchError(() => {
-        row.busy = false;
-        this.toast('Erreur lors de la réservation', true);
-        return of(null);
-      })).subscribe(created => {
-        if (created?.reservationId) {
-          row.reservationId = created.reservationId;
-          this.http.patch<any>(`/api/v1/produits/reservations/${created.reservationId}/confirm`, {})
-            .pipe(catchError(() => of(null)))
-            .subscribe(() => {
-              row.busy = false;
-              row.statut = 'CONFIRMEE';
-              this.rows.set([...this.rows()]);
-              this.toast(`Réservation #${created.reservationId} (${row.nom}) confirmée !`, false);
-            });
-        } else {
-          row.busy = false;
-        }
-      });
-    }
-  }
-
   cancelRow(row: TempMedRow): void {
     row.busy = true;
     if (row.reservationId) {
@@ -903,7 +823,7 @@ export class VetPharmaTempReservationComponent implements OnInit, OnDestroy {
           if (res) {
             row.statut = 'ANNULEE';
             this.rows.set([...this.rows()]);
-            this.toast(`Réservation #${row.reservationId} annulée`, false);
+            this.toast('Réservation annulée', false);
             this.loadData(true);
           }
         });
@@ -913,17 +833,6 @@ export class VetPharmaTempReservationComponent implements OnInit, OnDestroy {
       this.rows.set([...this.rows()]);
       this.toast(`"${row.nom}" retiré de la sélection`, false);
     }
-  }
-
-  confirmAll(): void {
-    const active = this.rows().filter(r => r.statut === 'EN_ATTENTE');
-    if (active.length === 0) {
-      this.toast('Toutes les réservations ont déjà été traitées', false);
-      return;
-    }
-    this.confirmingAll.set(true);
-    active.forEach(r => this.confirmRow(r));
-    setTimeout(() => this.confirmingAll.set(false), 800);
   }
 
   goBack(): void {

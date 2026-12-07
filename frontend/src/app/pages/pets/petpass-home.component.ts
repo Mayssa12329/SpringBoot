@@ -707,12 +707,15 @@ import { SearchService } from '../../services/search.service';
                           <span class="radio-option-text">Non vacciné</span>
                         </label>
                       </div>
-                      <div style="margin-top: 10px;">
-                        <label class="field-label" style="font-size: 12px; margin-bottom: 4px;">Vaccins reçus par l'animal</label>
+                      <div class="declared-vaccines-box">
+                        <label class="declared-vaccines-label">
+                          <span>💉</span>
+                          <span>Vaccins reçus par l'animal</span>
+                        </label>
                         <input
                           type="text"
                           [(ngModel)]="newPetMedical.declaredVaccines"
-                          class="styled-input"
+                          class="styled-input declared-vaccines-input"
                           placeholder="ex. Rage, Typhus, Coryza (séparés par des virgules)"
                         />
                       </div>
@@ -827,7 +830,7 @@ import { SearchService } from '../../services/search.service';
             </div>
             <div class="delete-pet-body">
               <p>
-                Voulez-vous vraiment supprimer <strong>{{ petToDelete()?.name }}</strong> et l'ensemble de son dossier médical (consultations, vaccins, médicaments et autorisations) ? Cette action est définitive.
+                Supprimer <strong>{{ petToDelete()?.name }}</strong> et son dossier médical ? Cette action est définitive.
               </p>
             </div>
             <div class="delete-pet-foot">
@@ -2782,6 +2785,50 @@ import { SearchService } from '../../services/search.service';
             }
           }
 
+          .declared-vaccines-box {
+            margin-top: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+
+            .declared-vaccines-label {
+              display: flex;
+              align-items: center;
+              gap: 6px;
+              font-size: 12.5px;
+              font-weight: 700;
+              color: #064e3b;
+            }
+
+            .declared-vaccines-input {
+              width: 100%;
+              height: 42px;
+              padding: 0 14px;
+              border: 1.5px solid #cbd5e1;
+              border-radius: 12px;
+              background: #ffffff;
+              font-family: inherit;
+              font-size: 13px;
+              color: #0f172a;
+              box-sizing: border-box;
+              outline: none;
+              transition: border-color 0.2s, box-shadow 0.2s;
+
+              &::placeholder {
+                color: #94a3b8;
+              }
+
+              &:hover {
+                border-color: #94a3b8;
+              }
+
+              &:focus {
+                border-color: #059669;
+                box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
+              }
+            }
+          }
+
           .medical-records-col {
             .medical-upload-dropzone {
               border: 1.5px dashed #cbd5e1;
@@ -3115,6 +3162,10 @@ export class PetPassHomeComponent implements OnInit {
   readonly ownerAppointments = signal<AppointmentResponse[]>([]);
 
   ngOnInit(): void {
+    if ((this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE') {
+      this.router.navigateByUrl('/dashboard');
+      return;
+    }
     const userId = this.authService.currentUser()?.id;
     if (userId != null) {
       this.petPassService.loadAnimals();
@@ -3402,7 +3453,7 @@ export class PetPassHomeComponent implements OnInit {
     const speciesMap: Record<string, string> = {
       'CHIEN': 'Chien',
       'CHAT': 'Chat',
-      'NAC': 'Lapin',
+      'NAC': 'NAC',
       'RONGEUR': 'Rongeur',
       'OISEAU': 'Oiseau',
       'AUTRE': 'Animal'
@@ -3487,7 +3538,7 @@ export class PetPassHomeComponent implements OnInit {
       },
       error: (err: any) => {
         this.isDeletingPet = false;
-        this.toast.show(err?.error?.message || 'Erreur lors de la suppression de l’animal.', 'error');
+        this.toast.show('Suppression impossible. Réessayez.', 'error');
       }
     });
   }
@@ -3745,15 +3796,15 @@ export class PetPassHomeComponent implements OnInit {
         this.formErrorMessage = '';
         const status = (created.microchipStatus || 'PENDING').toUpperCase();
         if (status === 'VERIFIED') {
-          this.toast.show(`Animal « ${created.name} » ajouté et puce vérifiée.`, 'success');
+          this.toast.show('Animal ajouté. Puce vérifiée.', 'success');
         } else if (status === 'NOT_FOUND') {
-          this.toast.show(`Animal « ${created.name} » ajouté (puce non reconnue dans le registre).`, 'warning');
+          this.toast.show('Animal ajouté. Puce non vérifiée.', 'warning');
         } else if (status === 'INCONSISTENT') {
-          this.toast.show(`Animal « ${created.name} » ajouté (informations de puce différentes du registre).`, 'warning');
+          this.toast.show('Animal ajouté. Données de puce différentes.', 'warning');
         } else if (status === 'UNDETERMINED') {
-          this.toast.show(`Animal « ${created.name} » ajouté (puce en cours de vérification).`, 'warning');
+          this.toast.show('Animal ajouté. Vérification de la puce en cours.', 'warning');
         } else {
-          this.toast.show(`Animal « ${created.name} » ajouté (vérification de la puce en attente).`, 'info');
+          this.toast.show('Animal ajouté. Vérification en attente.', 'info');
         }
         this.showAddPetModal = false;
         this.currentModalStep = 1;
@@ -3762,8 +3813,8 @@ export class PetPassHomeComponent implements OnInit {
       error: (err) => {
         this.isCreatingPet = false;
         this.formErrorMessage = err?.status === 409
-          ? (err?.error?.message || 'Ce numéro de puce est déjà utilisé par un autre animal.')
-          : (err?.error?.message || 'Impossible d\'enregistrer l\'animal. Veuillez vérifier les informations saisies.');
+          ? 'Ce numéro de puce est déjà utilisé.'
+          : 'Ajout impossible. Vérifiez les informations.';
       }
     });
   }

@@ -25,15 +25,15 @@ export class AdoptAnimalComponent implements OnInit {
   private readonly searchService = inject(SearchService);
 
   protected readonly categories: { key: Category; label: string; emoji: string }[] = [
-    { key: 'all', label: 'All Animals', emoji: '🐾' },
-    { key: 'chien', label: 'Dogs', emoji: '🐶' },
-    { key: 'chat', label: 'Cats', emoji: '🐱' },
-    { key: 'lapin', label: 'Rabbits', emoji: '🐰' },
-    { key: 'others', label: 'Others', emoji: '🐹' }
+    { key: 'all', label: 'Tous les animaux', emoji: '🐾' },
+    { key: 'chien', label: 'Chiens', emoji: '🐶' },
+    { key: 'chat', label: 'Chats', emoji: '🐱' },
+    { key: 'lapin', label: 'Lapins', emoji: '🐰' },
+    { key: 'others', label: 'Autres', emoji: '🐹' }
   ];
   protected readonly ageOptions = [
-    { label: 'All', value: null }, { label: 'Up to 1 year', value: 1 }, { label: 'Up to 2 years', value: 2 },
-    { label: 'Up to 5 years', value: 5 }, { label: 'Up to 10 years', value: 10 }
+    { label: 'Tous les âges', value: null }, { label: 'Jusqu’à 1 an', value: 1 }, { label: 'Jusqu’à 2 ans', value: 2 },
+    { label: 'Jusqu’à 5 ans', value: 5 }, { label: 'Jusqu’à 10 ans', value: 10 }
   ];
   protected readonly category = signal<Category>('all');
   protected readonly ageMax = signal<number | null>(null);
@@ -99,8 +99,7 @@ export class AdoptAnimalComponent implements OnInit {
       },
       error: (e: HttpErrorResponse) => {
         this.annonces.set([]);
-        this.error.set((e.error as Partial<ApiError> | null)?.message
-          ?? (e.status === 0 ? 'Cannot reach the adoption service.' : 'Unable to load animals.'));
+        this.error.set(e.status === 0 ? 'Service adoption injoignable.' : 'Impossible de charger les annonces.');
         this.loading.set(false);
       }
     });

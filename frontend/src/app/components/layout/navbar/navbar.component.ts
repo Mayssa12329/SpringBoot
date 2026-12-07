@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule, Router } from '@angular/router';
 import { AuthService, LoginResponse, User } from '../../../services/auth.service';
+import { formatRoleLabel } from '../../../utils/display-labels';
 
 @Component({
   selector: 'app-navbar',
@@ -12,6 +13,7 @@ import { AuthService, LoginResponse, User } from '../../../services/auth.service
 })
 export class NavbarComponent implements OnInit {
   public pendingCount = 0;
+  public readonly roleLabel = formatRoleLabel;
 
   constructor(public authService: AuthService, private router: Router) {}
 

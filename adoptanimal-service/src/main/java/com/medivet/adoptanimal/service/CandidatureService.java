@@ -5,6 +5,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.medivet.adoptanimal.client.NotificationClient;
+import com.medivet.adoptanimal.client.PetPassAdoptionClient;
 import com.medivet.adoptanimal.dto.CandidatureRequest;
 import com.medivet.adoptanimal.dto.HistoriqueResponse;
 import com.medivet.adoptanimal.dto.RencontreResponse;
@@ -35,6 +36,7 @@ public class CandidatureService {
     private final DecisionHistoriqueRepository decisionHistoriqueRepository;
     private final HistoriqueService historiqueService;
     private final NotificationClient notificationClient;
+    private final PetPassAdoptionClient petPassAdoptionClient;
 
     /** US29 : une seule candidature active par candidat et par annonce ; refus si l'animal est déjà adopté. */
     @Transactional
@@ -104,6 +106,49 @@ public class CandidatureService {
                 rencontre, historique);
     }
 
+    /** Administration : liste toutes les candidatures avec le suivi complet (annonce + historique + rencontre). */
+    @Transactional(readOnly = true)
+    public List<SuiviCandidatureResponse> listerPourAdmin() {
+        return candidatureRepository.findAll().stream()
+                .map(this::versSuivi)
+                .toList();
+    }
+
+    /**
+     * Décision d'administration : accepter ou refuser une candidature.
+     * Une candidature encore SOUMISE est d'abord prise en charge (EN_EXAMEN) afin de respecter
+     * la machine à états, puis reçoit la décision finale.
+     */
+    @Transactional
+    public Candidature deciderParAdmin(Long id, StatutCandidature cible, String commentaire, Long acteurId) {
+        if (cible != StatutCandidature.ACCEPTEE && cible != StatutCandidature.REFUSEE) {
+            throw new ConflitMetierException("Une décision d'administration doit être ACCEPTEE ou REFUSEE");
+        }
+        Candidature candidature = candidatureRepository.findById(id)
+                .orElseThrow(() -> new RessourceIntrouvableException("Candidature " + id + " introuvable"));
+        StatutCandidature actuel = candidature.getStatut();
+        if (actuel == StatutCandidature.ACCEPTEE || actuel == StatutCandidature.REFUSEE) {
+            throw new ConflitMetierException("Cette candidature a déjà été traitée (" + actuel + ")");
+        }
+        if (actuel == StatutCandidature.SOUMISE) {
+            candidature.setStatut(StatutCandidature.EN_EXAMEN);
+            historiqueService.enregistrer("CANDIDATURE", id, "SOUMISE->EN_EXAMEN", acteurId,
+                    "Prise en charge par l'administration");
+        }
+        candidature.setStatut(cible);
+        if (commentaire != null) {
+            candidature.setCommentaire(commentaire);
+        }
+        Candidature enregistree = candidatureRepository.save(candidature);
+        historiqueService.enregistrer("CANDIDATURE", id, StatutCandidature.EN_EXAMEN + "->" + cible, acteurId, commentaire);
+        if (cible == StatutCandidature.ACCEPTEE) {
+            rattacherAnimalAdopte(candidature);
+        }
+        notificationClient.notifier("CANDIDATURE_" + cible, id, candidature.getCandidatId(),
+                "Votre candidature a été " + (cible == StatutCandidature.ACCEPTEE ? "acceptée" : "refusée"));
+        return enregistree;
+    }
+
     /** US30 : Soumise -> En examen -> Acceptée / Refusée uniquement, sinon 409. */
     @Transactional
     public Candidature changerStatut(Long id, StatutCandidature cible, String commentaire, Long acteurId) {
@@ -119,10 +164,21 @@ public class CandidatureService {
         }
         Candidature enregistree = candidatureRepository.save(candidature);
         historiqueService.enregistrer("CANDIDATURE", id, actuel + "->" + cible, acteurId, commentaire);
+        if (cible == StatutCandidature.ACCEPTEE) {
+            rattacherAnimalAdopte(candidature);
+        }
         if (cible == StatutCandidature.ACCEPTEE || cible == StatutCandidature.REFUSEE) {
             notificationClient.notifier("CANDIDATURE_" + cible, id, candidature.getCandidatId(),
                     "Votre candidature a été " + (cible == StatutCandidature.ACCEPTEE ? "acceptée" : "refusée"));
         }
         return enregistree;
+    }
+
+    /** Ajoute l'animal de l'annonce a la liste PetPass du candidat retenu. */
+    private void rattacherAnimalAdopte(Candidature candidature) {
+        Annonce annonce = annonceRepository.findById(candidature.getAnnonceId()).orElse(null);
+        if (annonce != null) {
+            petPassAdoptionClient.rattacherAnimalAuCandidat(annonce, candidature.getCandidatId());
+        }
     }
 }

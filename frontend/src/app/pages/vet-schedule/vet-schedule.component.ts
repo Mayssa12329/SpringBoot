@@ -249,7 +249,7 @@ interface WeekDayCol {
                     <strong>{{ ev.petName }}</strong>
                     <span>{{ ev.reason }}</span>
                   </div>
-                  <span class="list-status">{{ ev.status }}</span>
+                  <span class="list-status">{{ detailStatusLabel(ev.status) }}</span>
                   @if ((ev.status || '').toUpperCase() === 'PENDING') {
                     <button type="button" class="btn-today" style="padding: 5px 10px; font-size: 0.75rem;" (click)="confirmVisit(ev.id)">
                       ✓ Confirmer
@@ -268,7 +268,7 @@ interface WeekDayCol {
                 </div>
               }
               @if (weekEvents().length === 0) {
-                <div class="list-empty">Aucun rendez-vous enregistré pour cette semaine dans la base de données.</div>
+                <div class="list-empty">Aucun rendez-vous cette semaine.</div>
               }
             </div>
           }
@@ -472,7 +472,7 @@ interface WeekDayCol {
                 </span>
                 <div>
                   <h3>Détails du rendez-vous</h3>
-                  <p>Données enregistrées dans la base PostgreSQL</p>
+                  <p>Rendez-vous enregistré.</p>
                 </div>
               </div>
               <button type="button" class="appt-modal-close" (click)="closeApptDetails()" aria-label="Fermer">✕</button>
@@ -493,7 +493,7 @@ interface WeekDayCol {
                   </div>
                   <div class="appt-modal-hero-main">
                     <span class="appt-modal-pet">{{ detailPetName(appt) }}</span>
-                    <span class="appt-modal-type">{{ appt.consultationType || '—' }}</span>
+                    <span class="appt-modal-type">{{ consultationTypeLabel(appt.consultationType) }}</span>
                   </div>
                   <span class="appt-status-badge" [class]="'st-' + (appt.status || '').toLowerCase()">
                     {{ detailStatusLabel(appt.status) }}
@@ -511,7 +511,7 @@ interface WeekDayCol {
                   </div>
                   <div class="appt-detail-item">
                     <span class="appt-detail-lbl">Type de consultation</span>
-                    <span class="appt-detail-val">{{ appt.consultationType || '—' }}</span>
+                    <span class="appt-detail-val">{{ consultationTypeLabel(appt.consultationType) }}</span>
                   </div>
                   <div class="appt-detail-item">
                     <span class="appt-detail-lbl">Statut</span>
@@ -535,7 +535,7 @@ interface WeekDayCol {
                   </div>
                   <div class="appt-detail-item">
                     <span class="appt-detail-lbl">Identifiant RDV</span>
-                    <span class="appt-detail-val">#{{ appt.id }}</span>
+                    <span class="appt-detail-val">{{ appt.id }}</span>
                   </div>
                   <div class="appt-detail-item">
                     <span class="appt-detail-lbl">Créé le</span>
@@ -1736,7 +1736,7 @@ export class VetScheduleComponent implements OnInit {
 
         return {
           id: a.id,
-          petName: pet?.name || a.patientName || `Patient #${a.petId || a.id}`,
+          petName: pet?.name || a.patientName || 'Animal sans nom',
           reason: a.consultationType || a.notes || 'Consultation',
           dayIndex,
           startHour: Math.max(8, Math.min(17, startHour)),
@@ -1998,7 +1998,7 @@ export class VetScheduleComponent implements OnInit {
         this.closeApptDetails();
         this.ngOnInit();
       },
-      error: (err: any) => this.toast.show(err?.error?.message || 'Refus impossible.', 'error')
+      error: () => this.toast.show('Refus impossible. Réessayez.', 'error')
     });
   }
 
@@ -2031,7 +2031,7 @@ export class VetScheduleComponent implements OnInit {
 
   detailPetName(appt: any): string {
     const pet = appt?.petId ? this.animalsMap().get(appt.petId) : null;
-    return pet?.name || appt?.patientName || `Patient #${appt?.petId ?? appt?.id ?? '—'}`;
+    return pet?.name || appt?.patientName || 'Animal sans nom';
   }
 
   detailPetPhoto(appt: any): string {
@@ -2046,7 +2046,7 @@ export class VetScheduleComponent implements OnInit {
 
   detailOwnerName(appt: any): string {
     const pet = appt?.petId ? this.animalsMap().get(appt.petId) : null;
-    return pet?.ownerName || (appt?.ownerId ? `Propriétaire #${appt.ownerId}` : '—');
+    return pet?.ownerName || (appt?.ownerId ? 'Propriétaire' : '—');
   }
 
   detailStatusLabel(status: string): string {
@@ -2059,6 +2059,22 @@ export class VetScheduleComponent implements OnInit {
       CHECKED_IN: 'Enregistré',
     };
     return labels[(status || '').toUpperCase()] || (status || '—');
+  }
+
+  consultationTypeLabel(type?: string): string {
+    if (!type) return '—';
+    const labels: Record<string, string> = {
+      GENERAL: 'Contrôle général',
+      SURGERY: 'Chirurgie',
+      DERMATOLOGY: 'Dermatologie',
+      CARDIOLOGY: 'Cardiologie',
+      ORTHOPEDICS: 'Orthopédie',
+      OPHTHALMOLOGY: 'Ophtalmologie',
+      DENTISTRY: 'Dentisterie',
+      EMERGENCY: 'Urgence',
+      VACCINATION: 'Vaccination'
+    };
+    return labels[type.toUpperCase()] || type;
   }
 
   formatDetailDate(value: string): string {
@@ -2155,7 +2171,7 @@ export class VetScheduleComponent implements OnInit {
           this.persistAvailabilitiesForVet(createdVet.id);
         } else {
           this.savingSlots.set(false);
-          this.toast.show('Impossible de créer le profil vétérinaire dans PostgreSQL.', 'error');
+          this.toast.show('Création du profil impossible.', 'error');
         }
       });
       return;

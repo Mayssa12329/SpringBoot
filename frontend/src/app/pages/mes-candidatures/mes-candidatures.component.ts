@@ -141,14 +141,14 @@ import { AuthService } from '../../services/auth.service';
                 <div class="mc-photo">
                   <img [src]="c.annoncePhotoUrl || '/assets/images/hero-pets.webp'"
                        [alt]="c.annonceNom ?? 'Animal proposé à l’adoption'" loading="lazy">
-                  <span class="mc-photo-ref">#{{ c.annonceId }}</span>
+                  <span class="mc-photo-ref">Réf. {{ c.annonceId }}</span>
                 </div>
 
                 <div class="mc-body">
                   <div class="mc-card-top">
                     <div>
-                      <span class="mc-card-kicker">CANDIDATURE #{{ c.id }}</span>
-                      <h3>{{ c.annonceNom ?? ('Annonce #' + c.annonceId) }}</h3>
+                      <span class="mc-card-kicker">CANDIDATURE N° {{ c.id }}</span>
+                      <h3>{{ c.annonceNom ?? ('Annonce n° ' + c.annonceId) }}</h3>
                     </div>
                     <span class="mc-badge" [class]="'mc-badge st-' + c.statut.toLowerCase()">{{ label(c.statut) }}</span>
                   </div>

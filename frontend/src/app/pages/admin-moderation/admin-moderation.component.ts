@@ -3,16 +3,18 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { NavTab, SidebarComponent } from '../../components/layout/sidebar/sidebar.component';
 import { AuthService } from '../../services/auth.service';
+import { formatSpeciesLabel } from '../../utils/display-labels';
 import {
   AdminAuditEntry,
   AdminModerationData,
   AdminModerationService,
+  ModerationCandidature,
   ModerationReport,
   ModerationUser
 } from '../../services/admin-moderation.service';
 
-type AdminSection = 'dashboard' | 'roles' | 'reports' | 'adoptions' | 'statistics' | 'audit' | 'notifications' | 'settings';
-type QueueTab = 'reports' | 'adoptions';
+type AdminSection = 'dashboard' | 'roles' | 'reports' | 'adoptions' | 'candidatures' | 'statistics' | 'audit' | 'notifications' | 'settings';
+type QueueTab = 'reports' | 'adoptions' | 'candidatures';
 
 interface AdminNavItem {
   id: AdminSection;
@@ -27,6 +29,7 @@ interface AdminNavItem {
   styleUrl: './admin-moderation.component.scss'
 })
 export class AdminModerationComponent implements OnInit {
+  readonly speciesLabel = formatSpeciesLabel;
   private readonly moderationService = inject(AdminModerationService);
   readonly auth = inject(AuthService);
   private readonly router = inject(Router);
@@ -38,11 +41,16 @@ export class AdminModerationComponent implements OnInit {
   readonly selectedSection = signal<AdminSection>('roles');
   readonly queueTab = signal<QueueTab>('reports');
   readonly searchQuery = signal('');
-  readonly showAllUsers = signal(false);
-  readonly showAllAudit = signal(false);
+  readonly showAllUsers = signal(true);
+  readonly showAllReports = signal(true);
+  readonly showAllListings = signal(true);
+  readonly showAllCandidatures = signal(true);
+  readonly showAllAudit = signal(true);
   readonly notificationsOpen = signal(false);
   readonly changingUserId = signal<number | null>(null);
   readonly changingReportId = signal<number | null>(null);
+  readonly changingListingId = signal<number | null>(null);
+  readonly changingCandidatureId = signal<number | null>(null);
   readonly message = signal('');
   readonly messageType = signal<'success' | 'error'>('success');
 
@@ -59,6 +67,7 @@ export class AdminModerationComponent implements OnInit {
     { id: 'roles', label: 'Utilisateurs et rôles' },
     { id: 'reports', label: 'Signalements' },
     { id: 'adoptions', label: 'Annonces d’adoption' },
+    { id: 'candidatures', label: 'Candidatures d’adoption' },
     { id: 'statistics', label: 'Statistiques' },
     { id: 'audit', label: 'Journal d’audit' },
     { id: 'notifications', label: 'Notifications' },
@@ -66,9 +75,11 @@ export class AdminModerationComponent implements OnInit {
   ];
 
   readonly visibleUsers = computed(() => {
-    const users = [...(this.data()?.users.items || [])].sort(
-      (a, b) => Number(this.isProfessionalPending(b)) - Number(this.isProfessionalPending(a))
-    );
+    const users = [...(this.data()?.users.items || [])].sort((a, b) => {
+      const pendingDiff = Number(this.isProfessionalPending(b)) - Number(this.isProfessionalPending(a));
+      if (pendingDiff !== 0) return pendingDiff;
+      return (b.id || 0) - (a.id || 0);
+    });
     const query = this.searchQuery().trim().toLocaleLowerCase('fr');
     const filtered = users.filter(user =>
       !query || `${user.prenom} ${user.nom} ${user.email} ${user.role} ${user.roleDemande || ''}`
@@ -80,17 +91,33 @@ export class AdminModerationComponent implements OnInit {
   readonly visibleReports = computed(() => {
     const reports = this.data()?.reports.items || [];
     const query = this.searchQuery().trim().toLocaleLowerCase('fr');
-    return reports.filter(report =>
+    const filtered = reports.filter(report =>
       !query || `${report.species} ${report.category} ${report.status}`.toLocaleLowerCase('fr').includes(query)
-    ).slice(0, 4);
+    );
+    return this.showAllReports() ? filtered : filtered.slice(0, 4);
   });
 
   readonly visibleListings = computed(() => {
     const listings = this.data()?.listings.items || [];
     const query = this.searchQuery().trim().toLocaleLowerCase('fr');
-    return listings.filter(listing =>
+    const filtered = listings.filter(listing =>
       !query || `${listing.nom} ${listing.espece} ${listing.statut}`.toLocaleLowerCase('fr').includes(query)
-    ).slice(0, 4);
+    );
+    return this.showAllListings() ? filtered : filtered.slice(0, 4);
+  });
+
+  readonly visibleCandidatures = computed(() => {
+    const candidatures = [...(this.data()?.candidatures.items || [])].sort((a, b) => {
+      const activeDiff = Number(this.isCandidatureActive(b)) - Number(this.isCandidatureActive(a));
+      if (activeDiff !== 0) return activeDiff;
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    const query = this.searchQuery().trim().toLocaleLowerCase('fr');
+    const filtered = candidatures.filter(candidature =>
+      !query || `${candidature.annonceNom} ${candidature.annonceEspece} ${candidature.statut} ${candidature.candidatId}`
+        .toLocaleLowerCase('fr').includes(query)
+    );
+    return this.showAllCandidatures() ? filtered : filtered.slice(0, 4);
   });
 
   readonly visibleAudit = computed(() => {
@@ -102,13 +129,21 @@ export class AdminModerationComponent implements OnInit {
   readonly activeUserCount = computed(() =>
     this.data()?.users.items.filter(user => !this.isProfessionalPending(user)).length ?? 0
   );
-  readonly readNotificationCount = computed(() =>
-    this.auth.notifications().filter(notification => notification.lu).length
+  readonly notificationStatsAvailable = computed(() =>
+    this.data()?.notifications?.available === true
   );
-  readonly totalNotificationCount = computed(() => this.auth.notifications().length);
+  readonly readNotificationCount = computed(() =>
+    this.notificationStatsAvailable() ? this.data()!.notifications.read : 0
+  );
+  readonly statusUnreadCount = computed(() =>
+    this.notificationStatsAvailable() ? this.data()!.notifications.unread : 0
+  );
+  readonly totalNotificationCount = computed(() =>
+    this.notificationStatsAvailable() ? this.data()!.notifications.total : 0
+  );
   readonly notificationReadRate = computed(() => {
     const total = this.totalNotificationCount();
-    return total ? Math.round(this.readNotificationCount() / total * 100) : 0;
+    return total ? Math.round((this.readNotificationCount() / total) * 100) : 0;
   });
   readonly hasUnavailableSources = computed(() => {
     const data = this.data();
@@ -122,7 +157,9 @@ export class AdminModerationComponent implements OnInit {
         users: { items: [], available: true },
         reports: { items: [], available: true },
         listings: { items: [], available: true },
-        audit: { items: [], available: true }
+        candidatures: { items: [], available: true },
+        audit: { items: [], available: true },
+        notifications: { total: 0, read: 0, unread: 0, available: true }
       });
       this.loading.set(false);
       return;
@@ -134,6 +171,20 @@ export class AdminModerationComponent implements OnInit {
       return;
     }
     this.auth.loadNotifications();
+    const tabParam = (this.route.snapshot.queryParamMap.get('tab') || '').toLowerCase();
+    if (tabParam === 'adoptions') {
+      this.selectedSection.set('adoptions');
+      this.queueTab.set('adoptions');
+    } else if (tabParam === 'candidatures') {
+      this.selectedSection.set('candidatures');
+      this.queueTab.set('candidatures');
+    } else if (tabParam === 'reports') {
+      this.selectedSection.set('reports');
+      this.queueTab.set('reports');
+    } else if (tabParam === 'audit') {
+      this.selectedSection.set('audit');
+      this.showAllAudit.set(true);
+    }
     this.loadData();
   }
 
@@ -163,16 +214,27 @@ export class AdminModerationComponent implements OnInit {
 
   activateNav(item: AdminNavItem): void {
     this.selectedSection.set(item.id);
-    const routes: Partial<Record<AdminSection, string>> = {
-      dashboard: '/admin/dashboard',
-      roles: '/admin/moderation',
-      reports: '/helpanimal',
-      adoptions: '/adoptanimal',
-      settings: '/profile'
-    };
-    const route = routes[item.id];
-    if (route && route !== '/admin/roles') {
-      this.router.navigateByUrl(route);
+    if (item.id === 'dashboard') {
+      this.router.navigateByUrl('/admin/dashboard');
+      return;
+    }
+    if (item.id === 'settings') {
+      this.router.navigateByUrl('/profile');
+      return;
+    }
+    if (item.id === 'reports') {
+      this.queueTab.set('reports');
+      document.getElementById('moderation-queue')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (item.id === 'adoptions') {
+      this.queueTab.set('adoptions');
+      document.getElementById('moderation-queue')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (item.id === 'candidatures') {
+      this.queueTab.set('candidatures');
+      document.getElementById('moderation-queue')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     if (item.id === 'notifications') {
@@ -197,11 +259,27 @@ export class AdminModerationComponent implements OnInit {
     this.showAllUsers.update(show => !show);
   }
 
+  toggleAllQueue(): void {
+    if (this.queueTab() === 'reports') {
+      this.showAllReports.update(show => !show);
+    } else if (this.queueTab() === 'adoptions') {
+      this.showAllListings.update(show => !show);
+    } else {
+      this.showAllCandidatures.update(show => !show);
+    }
+  }
+
   toggleAllAudit(): void {
     this.showAllAudit.update(show => !show);
   }
 
-  updateRole(user: ModerationUser, role: string): void {
+  rejectProAccount(user: ModerationUser): void {
+    const reason = window.prompt('Motif du refus (optionnel) :');
+    if (reason === null) return;
+    this.updateRole(user, 'UTILISATEUR', reason.trim() || 'Demande professionnelle refusée');
+  }
+
+  updateRole(user: ModerationUser, role: string, reason?: string): void {
     if (!user.id || user.id === this.auth.currentUser()?.id) return;
     if (role === user.role && !this.isProfessionalPending(user)) return;
     if (!['UTILISATEUR', 'VETERINAIRE', 'PHARMACIE', 'ADMINISTRATEUR'].includes(role)) return;
@@ -209,7 +287,8 @@ export class AdminModerationComponent implements OnInit {
     this.changingUserId.set(user.id);
     this.moderationService.updateUserRole(
       user.id,
-      role as ModerationUser['role']
+      role as ModerationUser['role'],
+      reason
     ).subscribe({
       next: () => {
         this.changingUserId.set(null);
@@ -322,22 +401,165 @@ export class AdminModerationComponent implements OnInit {
     return labels[status] || status;
   }
 
-  auditAction(entry: AdminAuditEntry): string {
+  hideReport(report: ModerationReport): void {
+    if (!report.id) return;
+    const reason = window.prompt('Motif du masquage du signalement :');
+    if (reason === null) return;
+    const clean = reason.trim();
+    if (!clean) {
+      this.setMessage('Un motif est obligatoire pour masquer un signalement.', 'error');
+      return;
+    }
+    this.changingReportId.set(report.id);
+    this.moderationService.hideReport(report.id, clean).subscribe({
+      next: () => {
+        this.changingReportId.set(null);
+        this.setMessage('Signalement masqué et journalisé.', 'success');
+        this.loadData();
+      },
+      error: () => {
+        this.changingReportId.set(null);
+        this.setMessage('Le masquage du signalement a échoué.', 'error');
+      }
+    });
+  }
+
+  hideListing(listingId: number): void {
+    const reason = window.prompt('Motif du masquage de l’annonce :');
+    if (reason === null) return;
+    const clean = reason.trim();
+    if (!clean) {
+      this.setMessage('Un motif est obligatoire pour masquer une annonce.', 'error');
+      return;
+    }
+    this.changingListingId.set(listingId);
+    this.moderationService.hideAnnouncement(listingId, clean).subscribe({
+      next: () => {
+        this.changingListingId.set(null);
+        this.setMessage('Annonce d’adoption masquée et journalisée.', 'success');
+        this.loadData();
+      },
+      error: () => {
+        this.changingListingId.set(null);
+        this.setMessage('Le masquage de l’annonce a échoué.', 'error');
+      }
+    });
+  }
+
+  isCandidatureActive(candidature: ModerationCandidature): boolean {
+    return candidature.statut === 'SOUMISE' || candidature.statut === 'EN_EXAMEN';
+  }
+
+  candidatureStatusLabel(statut: string): string {
     const labels: Record<string, string> = {
+      SOUMISE: 'Soumise',
+      EN_EXAMEN: 'En examen',
+      ACCEPTEE: 'Acceptée',
+      REFUSEE: 'Refusée'
+    };
+    return labels[statut] || statut;
+  }
+
+  acceptCandidature(candidature: ModerationCandidature): void {
+    this.decideCandidature(candidature, 'ACCEPTEE');
+  }
+
+  rejectCandidature(candidature: ModerationCandidature): void {
+    this.decideCandidature(candidature, 'REFUSEE');
+  }
+
+  private decideCandidature(candidature: ModerationCandidature, statut: 'ACCEPTEE' | 'REFUSEE'): void {
+    if (!candidature.id) return;
+    let commentaire = 'Candidature acceptée par un administrateur.';
+    if (statut === 'REFUSEE') {
+      const reason = window.prompt('Indiquez le motif du refus de la candidature :');
+      if (reason === null) return;
+      commentaire = reason.trim();
+      if (!commentaire) {
+        this.setMessage('Un motif est obligatoire pour refuser une candidature.', 'error');
+        return;
+      }
+    }
+    this.changingCandidatureId.set(candidature.id);
+    this.moderationService.decideCandidature(candidature.id, statut, commentaire).subscribe({
+      next: () => {
+        this.changingCandidatureId.set(null);
+        this.setMessage(
+          statut === 'ACCEPTEE' ? 'Candidature acceptée.' : 'Candidature refusée.',
+          'success'
+        );
+        this.loadData();
+      },
+      error: () => {
+        this.changingCandidatureId.set(null);
+        this.setMessage('Cette décision d’adoption a échoué. Réessayez.', 'error');
+      }
+    });
+  }
+
+  auditAction(entry: AdminAuditEntry): string {
+    const actionLabels: Record<string, string> = {
+      ROLE_MODIFIE: 'Rôle modifié',
+      STATUT_SIGNALEMENT_MODIFIE: 'Statut de signalement modifié',
+      SIGNALEMENT_MASQUE: 'Signalement masqué',
+      ANNONCE_MASQUEE: 'Annonce d’adoption masquée',
+      CANDIDATURE_DECIDEE: 'Candidature d’adoption tranchée',
       REPORT_HIDDEN: 'Signalement masqué',
       REPORT_REJECTED: 'Signalement rejeté',
       REPORT_STATUS_CHANGED: 'Statut de signalement modifié'
     };
-    return labels[entry.action] || entry.details || entry.action;
-  }
 
-  auditTarget(entry: AdminAuditEntry): string {
-    return entry.targetId ? `#${entry.targetId}` : entry.targetType || '—';
+    const target = this.auditTargetDescription(entry);
+    const details = this.formatAuditDetails(entry.details);
+    const prefix = entry.action === 'ROLE_MODIFIE' && target
+      ? `Rôle de ${target} modifié`
+      : target
+        ? `${actionLabels[entry.action] || entry.action} (${target})`
+        : (actionLabels[entry.action] || entry.action);
+
+    const outcomeSuffix = entry.outcome === 'FAILED' ? ' [Échec]' : '';
+    return details ? `${prefix} — ${details}${outcomeSuffix}` : `${prefix}${outcomeSuffix}`;
   }
 
   administratorName(entry: AdminAuditEntry): string {
     const user = this.data()?.users.items.find(item => item.id === entry.actorId);
-    return user ? `${user.prenom} ${user.nom}`.trim() : 'Administrateur';
+    if (user) {
+      return `${user.prenom} ${user.nom}`.trim();
+    }
+    return entry.actorEmail || 'Administrateur';
+  }
+
+  private auditTargetDescription(entry: AdminAuditEntry): string {
+    if (!entry.targetId) return '';
+    if (entry.targetType === 'UTILISATEUR') {
+      const user = this.data()?.users.items.find(item => item.id === entry.targetId);
+      return user ? `${user.prenom} ${user.nom}`.trim() : 'compte supprimé';
+    }
+    if (entry.targetType === 'SIGNALEMENT') {
+      const report = this.data()?.reports.items.find(item => item.id === entry.targetId);
+      return report?.species ? report.species : 'signalement';
+    }
+    if (entry.targetType === 'ANNONCE') {
+      const listing = this.data()?.listings.items.find(item => item.id === entry.targetId);
+      return listing ? (listing.nom || listing.espece || 'annonce') : 'annonce';
+    }
+    if (entry.targetType === 'CANDIDATURE') {
+      const candidature = this.data()?.candidatures.items.find(item => item.id === entry.targetId);
+      return candidature
+        ? `candidature ${candidature.id} — ${candidature.annonceNom || candidature.annonceEspece || 'annonce'}`
+        : 'candidature';
+    }
+    return '';
+  }
+
+  private formatAuditDetails(details?: string | null): string {
+    if (!details) return '';
+    return details
+      .replace('Nouveau rôle :', 'nouveau rôle :')
+      .replace(/\bVETERINAIRE\b/g, 'Vétérinaire')
+      .replace(/\bPHARMACIE\b/g, 'Pharmacien')
+      .replace(/\bUTILISATEUR\b/g, 'Utilisateur')
+      .replace(/\bADMINISTRATEUR\b/g, 'Administrateur');
   }
 
   formatDate(value?: string | null): string {

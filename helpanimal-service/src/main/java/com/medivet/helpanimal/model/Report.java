@@ -105,6 +105,17 @@ public class Report {
         this.updatedAt = now;
     }
 
+    /**
+     * Libere une mission ATTRIBUE apres expiration du delai de 15 minutes cote
+     * RescueCoordination afin qu'un autre veterinaire puisse l'accepter.
+     */
+    public void unassignToQualified(Instant now) {
+        this.assigneeId = null;
+        this.takenChargeAt = null;
+        this.status = ReportStatus.QUALIFIE;
+        this.updatedAt = now;
+    }
+
     /** Appele uniquement par ReportStateMachine, qui verifie la transition. */
     void setStatus(ReportStatus status, Instant now) {
         this.status = status;

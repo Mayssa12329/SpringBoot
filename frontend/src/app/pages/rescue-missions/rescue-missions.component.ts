@@ -168,11 +168,6 @@ interface MissionView {
                     <span class="status-badge" [class]="getBadgeClass(m.summary)">
                       {{ getBadgeLabel(m.summary) }}
                     </span>
-                    @if (!isOwner()) {
-                    <button class="check-btn" title="Marquer">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg>
-                    </button>
-                    }
                   </div>
                   <h3 class="mission-title">{{ getTitle(m.summary) }}</h3>
                   <div class="mission-meta">
@@ -199,10 +194,20 @@ interface MissionView {
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14"><polyline points="20 6 9 17 4 12"/></svg>
                         Accepter la mission
                       </button>
+                    } @else if (canStartIntervention(m)) {
+                      <button class="btn-start" (click)="$event.stopPropagation(); startMission(m.summary.id)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="14" height="14"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                        Commencer
+                      </button>
+                    } @else if (canCompleteMission(m)) {
+                      <button class="btn-complete" (click)="$event.stopPropagation(); completeMission(m.summary.id)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14"><polyline points="20 6 9 17 4 12"/></svg>
+                        Clôturer
+                      </button>
                     } @else {
                       <button class="btn-in-progress" disabled>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
-                        {{ isMissionActive(m.summary) ? 'Mission en cours' : 'Non disponible' }}
+                        {{ m.summary.status === 'TERMINE' ? 'Terminée' : (isMissionActive(m.summary) ? 'Mission en cours' : 'Non disponible') }}
                       </button>
                     }
                     @if (canRefuse(m.summary)) {
@@ -319,10 +324,20 @@ interface MissionView {
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="18" height="18"><polyline points="20 6 9 17 4 12"/></svg>
                   Accepter la mission
                 </button>
+              } @else if (isVeterinaire() && canStartIntervention(d)) {
+                <button class="btn-start-large" (click)="startMission(d.id)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="18" height="18"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                  Commencer l'intervention
+                </button>
+              } @else if (isVeterinaire() && canCompleteMission(d)) {
+                <button class="btn-complete-large" (click)="completeMission(d.id)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="18" height="18"><polyline points="20 6 9 17 4 12"/></svg>
+                  Clôturer la mission
+                </button>
               } @else if (isVeterinaire() && isMissionActive(d)) {
                 <button class="btn-accept-large" disabled style="opacity:0.6;cursor:not-allowed;">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
-                  Mission en cours
+                  {{ d.status === 'TERMINE' ? 'Mission terminée' : 'Mission en cours' }}
                 </button>
               } @else if (isVeterinaire()) {
                 <button class="btn-accept-large" disabled style="opacity:0.6;cursor:not-allowed;">
@@ -335,10 +350,6 @@ interface MissionView {
                   Refuser le signalement
                 </button>
               }
-              <button class="btn-contact">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                Contacter le demandeur
-              </button>
             </div>
           } @else if (detailLoading()) {
             <div class="detail-empty" role="status">
@@ -693,6 +704,27 @@ interface MissionView {
       white-space: nowrap;
       &:hover { transform: translateY(-1px); box-shadow: 0 3px 12px rgba(245,158,11,0.35); }
     }
+    .btn-start, .btn-complete {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+      border: none;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      white-space: nowrap;
+      &:hover { transform: translateY(-1px); box-shadow: 0 3px 12px rgba(37,99,235,0.35); }
+    }
+    .btn-complete {
+      background: linear-gradient(135deg, #059669, #047857);
+      &:hover { box-shadow: 0 3px 12px rgba(5,150,105,0.35); }
+    }
     .btn-refuse {
       display: flex;
       align-items: center;
@@ -836,6 +868,26 @@ interface MissionView {
       cursor: pointer;
       transition: all 0.2s;
       &:hover { transform: translateY(-1px); box-shadow: 0 5px 16px rgba(245,158,11,0.35); }
+    }
+    .btn-start-large, .btn-complete-large {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 20px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+      border: none;
+      border-radius: 14px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      &:hover { transform: translateY(-1px); box-shadow: 0 5px 16px rgba(37,99,235,0.35); }
+    }
+    .btn-complete-large {
+      background: linear-gradient(135deg, #059669, #047857);
+      &:hover { box-shadow: 0 5px 16px rgba(5,150,105,0.35); }
     }
     .btn-refuse-large {
       display: flex;
@@ -1140,7 +1192,21 @@ export class RescueMissionsComponent implements OnInit, OnDestroy {
     this.loadError.set(null);
     // Le proprietaire ne suit que les missions liees a ses propres signalements ;
     // le veterinaire voit toutes les missions ouvertes pour intervenir.
-    const source = this.isOwner() ? this.reportService.mine() : this.reportService.list();
+    const source = this.isOwner()
+      ? this.reportService.mine()
+      : forkJoin({
+          active: this.reportService.list(),
+          completed: this.reportService.list({ statuses: ['TERMINE'] }).pipe(catchError(() => of([] as ReportSummary[]))),
+        }).pipe(
+          map(({ active, completed }) => {
+            const seen = new Set<number>();
+            return [...active, ...completed].filter(r => {
+              if (seen.has(r.id)) return false;
+              seen.add(r.id);
+              return true;
+            });
+          })
+        );
     source.pipe(
       catchError(error => {
         this.loadError.set(apiErrorMessage(error));
@@ -1318,15 +1384,75 @@ export class RescueMissionsComponent implements OnInit, OnDestroy {
     return s === 'ATTRIBUE' || s === 'EN_COURS' || s === 'TERMINE';
   }
 
-  qualifyMission(id: number): void {
-    this.reportService.changeStatus(id, 'QUALIFIE', 'Qualification pour prise en charge').pipe(
-      catchError(err => {
-        this.showToast(err?.error?.message || 'Qualification impossible.', 'error');
+  private isAssignedToCurrentVet(target: MissionView | ReportSummary | ReportDetail): boolean {
+    const detail = (target as MissionView).detail ?? (target as ReportDetail);
+    const assigneeId = detail?.assigneeId;
+    return assigneeId != null && Number(assigneeId) === this.currentUserId();
+  }
+
+  canStartIntervention(target: MissionView | ReportSummary | ReportDetail): boolean {
+    const status = ((target as MissionView).summary?.status ?? (target as any).status) as ReportStatus;
+    return status === 'ATTRIBUE' && this.isAssignedToCurrentVet(target);
+  }
+
+  canCompleteMission(target: MissionView | ReportSummary | ReportDetail): boolean {
+    const status = ((target as MissionView).summary?.status ?? (target as any).status) as ReportStatus;
+    return status === 'EN_COURS' && this.isAssignedToCurrentVet(target);
+  }
+
+  startMission(id: number): void {
+    this.reportService.changeStatus(id, 'EN_COURS', 'Intervention démarrée par le vétérinaire').pipe(
+      catchError(() => {
+        this.showToast('Démarrage impossible. Réessayez.', 'error');
         return of(null);
       })
     ).subscribe(res => {
       if (res) {
-        this.showToast('Signalement qualifié, vous pouvez maintenant l\'accepter.', 'success');
+        this.showToast('Intervention démarrée.', 'success');
+        this.missions.update(list => list.map(m =>
+          m.summary.id === id
+            ? { summary: { ...m.summary, status: 'EN_COURS' as ReportStatus }, detail: res as ReportDetail }
+            : m
+        ));
+        if (this.selectedId() === id) {
+          this.selectedDetail.set(res as ReportDetail);
+          this.loadHistory(id, res.history);
+        }
+      }
+    });
+  }
+
+  completeMission(id: number): void {
+    this.reportService.changeStatus(id, 'TERMINE', 'Mission clôturée par le vétérinaire').pipe(
+      catchError(() => {
+        this.showToast('Clôture impossible. Réessayez.', 'error');
+        return of(null);
+      })
+    ).subscribe(res => {
+      if (res) {
+        this.showToast('Mission clôturée.', 'success');
+        this.missions.update(list => list.map(m =>
+          m.summary.id === id
+            ? { summary: { ...m.summary, status: 'TERMINE' as ReportStatus }, detail: res as ReportDetail }
+            : m
+        ));
+        if (this.selectedId() === id) {
+          this.selectedDetail.set(res as ReportDetail);
+          this.loadHistory(id, res.history);
+        }
+      }
+    });
+  }
+
+  qualifyMission(id: number): void {
+    this.reportService.changeStatus(id, 'QUALIFIE', 'Qualification pour prise en charge').pipe(
+      catchError(() => {
+        this.showToast('Qualification impossible. Réessayez.', 'error');
+        return of(null);
+      })
+    ).subscribe(res => {
+      if (res) {
+        this.showToast('Signalement qualifié.', 'success');
         this.missions.update(list => list.map(m =>
           m.summary.id === id
             ? { summary: { ...m.summary, status: 'QUALIFIE' as ReportStatus }, detail: res as ReportDetail }
@@ -1339,8 +1465,8 @@ export class RescueMissionsComponent implements OnInit, OnDestroy {
 
   refuseMission(id: number): void {
     this.reportService.changeStatus(id, 'REJETE', 'Signalement refusé par le vétérinaire').pipe(
-      catchError(err => {
-        this.showToast(err?.error?.message || 'Refus impossible.', 'error');
+      catchError(() => {
+        this.showToast('Refus impossible. Réessayez.', 'error');
         return of(null);
       })
     ).subscribe(res => {
@@ -1361,14 +1487,13 @@ export class RescueMissionsComponent implements OnInit, OnDestroy {
 
   acceptMission(id: number): void {
     this.reportService.accept(id).pipe(
-      catchError(err => {
-        const msg = err?.error?.message || 'Cette mission est déjà prise par un autre vétérinaire.';
-        this.showToast(msg, 'error');
+      catchError(() => {
+        this.showToast('Cette mission est déjà attribuée.', 'error');
         return of(null);
       })
     ).subscribe(res => {
       if (res) {
-        this.showToast('Mission acceptée avec succès !', 'success');
+        this.showToast('Mission acceptée.', 'success');
         this.missions.update(list => list.map(m =>
           m.summary.id === id
             ? { summary: { ...m.summary, status: 'ATTRIBUE' as ReportStatus }, detail: res as ReportDetail }

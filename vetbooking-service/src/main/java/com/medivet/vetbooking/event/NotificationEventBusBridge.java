@@ -38,8 +38,9 @@ public class NotificationEventBusBridge {
             case APPOINTMENT_REQUESTED -> "Demande de rendez-vous";
             case APPOINTMENT_CONFIRMED -> "Rendez-vous confirm?";
             case APPOINTMENT_MODIFIED  -> "Rendez-vous modifi?";
-            case APPOINTMENT_CANCELLED -> "Rendez-vous annul?";
-            case APPOINTMENT_REJECTED  -> "Demande refus?e";
+            case APPOINTMENT_CANCELLED -> "Rendez-vous annulé";
+            case APPOINTMENT_COMPLETED -> "Compte rendu de consultation disponible";
+            case APPOINTMENT_REJECTED  -> "Demande refusée";
             case WAITING_LIST_OFFER    -> "Cr?neau disponible";
         };
     }

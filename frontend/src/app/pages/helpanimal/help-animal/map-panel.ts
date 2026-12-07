@@ -79,7 +79,7 @@ const RADIUS_OPTIONS = [1, 5, 10, 25, 50];
       <div class="map-box">
         @if (store.relocatingReportId(); as id) {
           <div class="banner">
-            <span>Cliquez sur la nouvelle position du signalement #{{ id }}</span>
+            <span>Cliquez sur le nouvel emplacement du signalement.</span>
             <button type="button" class="btn" (click)="store.relocatingReportId.set(null)">
               Annuler
             </button>
@@ -327,7 +327,7 @@ export class MapPanel {
         this.store.relocatingReportId.set(null);
         this.store.showToast({
           kind: 'success',
-          text: `Position du signalement #${relocating} corrigée.`,
+          text: 'Position du signalement mise à jour.',
         });
         this.store.refresh();
       },

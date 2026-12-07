@@ -47,6 +47,9 @@ services:
     internal-token: ${ADMIN_INTERNAL_TOKEN:local-admin-service-token}
   rescue:
     url: ${RESCUE_SERVICE_URL:http://localhost:8086}
+  notification:
+    url: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+    internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-service-token}
 
 management:
   endpoints:

@@ -13,6 +13,7 @@ import { AuthService } from '../../services/auth.service';
 import { SearchService } from '../../services/search.service';
 import { PetPassService } from '../../services/petpass.service';
 import { Animal } from '../../models/animal.model';
+import { formatSpeciesLabel } from '../../utils/display-labels';
 
 interface CalendarDay {
   date: Date;
@@ -31,6 +32,7 @@ interface CalendarDay {
   styleUrls: ['./booking.component.scss']
 })
 export class BookingComponent implements OnInit {
+  readonly speciesLabel = formatSpeciesLabel;
 
   // ── Data ─────────────────────────────────────────────────────────────────
   vets: Vet[] = [];
@@ -560,14 +562,14 @@ selectDay(day: CalendarDay): void {
       next: () => {
         this.waitingListLoading = false;
         this.selectedFullSlot = null;
-        this.waitingListSuccess = 'Vous êtes inscrit sur la liste d’attente pour ce créneau.';
+        this.waitingListSuccess = 'Inscription à la liste d’attente confirmée.';
         this.loadOwnerActivity();
         this.cdr.detectChanges();
         setTimeout(() => { this.waitingListSuccess = ''; this.cdr.detectChanges(); }, 4000);
       },
-      error: err => {
+      error: () => {
         this.waitingListLoading = false;
-        this.bookingError = err?.error?.message || 'Impossible de rejoindre la liste d’attente.';
+        this.bookingError = 'Inscription impossible. Réessayez.';
         this.cdr.detectChanges();
         setTimeout(() => { this.bookingError = ''; this.cdr.detectChanges(); }, 4000);
       }
@@ -577,14 +579,14 @@ selectDay(day: CalendarDay): void {
   acceptWaitingOffer(entry: WaitingListEntry): void {
     this.vetService.acceptWaitingListOffer(entry.id).subscribe({
       next: () => {
-        this.waitingListSuccess = 'Créneau accepté et rendez-vous confirmé !';
+        this.waitingListSuccess = 'Rendez-vous confirmé.';
         this.loadOwnerActivity();
         if (this.selectedVet) this.loadSlots(this.selectedVet.id, true);
         this.cdr.detectChanges();
         setTimeout(() => { this.waitingListSuccess = ''; this.cdr.detectChanges(); }, 4000);
       },
-      error: err => {
-        this.bookingError = err?.error?.message || 'Offre expirée ou indisponible.';
+      error: () => {
+        this.bookingError = 'Offre expirée ou indisponible.';
         this.cdr.detectChanges();
       }
     });
@@ -596,8 +598,8 @@ selectDay(day: CalendarDay): void {
         this.loadOwnerActivity();
         this.cdr.detectChanges();
       },
-      error: err => {
-        this.bookingError = err?.error?.message || 'Erreur lors de l’annulation.';
+      error: () => {
+        this.bookingError = 'Annulation impossible. Réessayez.';
         this.cdr.detectChanges();
       }
     });
@@ -635,15 +637,15 @@ selectDay(day: CalendarDay): void {
       next: () => {
         this.modifySaving = false;
         this.editingAppt = null;
-        this.waitingListSuccess = 'Rendez-vous modifié avec succès !';
+        this.waitingListSuccess = 'Rendez-vous modifié.';
         this.loadOwnerActivity();
         if (this.selectedVet) this.loadSlots(this.selectedVet.id, true);
         this.cdr.detectChanges();
         setTimeout(() => { this.waitingListSuccess = ''; this.cdr.detectChanges(); }, 4000);
       },
-      error: err => {
+      error: () => {
         this.modifySaving = false;
-        this.bookingError = err?.error?.message || 'Impossible de modifier ce rendez-vous.';
+        this.bookingError = 'Modification impossible. Réessayez.';
         this.cdr.detectChanges();
       }
     });
@@ -652,14 +654,14 @@ selectDay(day: CalendarDay): void {
   cancelOwnerAppt(appt: AppointmentResponse): void {
     this.vetService.cancelAppointment(appt.id).subscribe({
       next: () => {
-        this.waitingListSuccess = 'Rendez-vous annulé et créneau libéré.';
+        this.waitingListSuccess = 'Rendez-vous annulé.';
         this.loadOwnerActivity();
         if (this.selectedVet) this.loadSlots(this.selectedVet.id, true);
         this.cdr.detectChanges();
         setTimeout(() => { this.waitingListSuccess = ''; this.cdr.detectChanges(); }, 4000);
       },
-      error: err => {
-        this.bookingError = err?.error?.message || 'Impossible d’annuler ce rendez-vous.';
+      error: () => {
+        this.bookingError = 'Annulation impossible. Réessayez.';
         this.cdr.detectChanges();
       }
     });
@@ -670,6 +672,17 @@ selectDay(day: CalendarDay): void {
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
+
+  waitingListStatusLabel(status: string): string {
+    const labels: Record<string, string> = {
+      WAITING: 'En attente',
+      OFFERED: 'Créneau proposé',
+      ACCEPTED: 'Accepté',
+      EXPIRED: 'Expiré',
+      CANCELLED: 'Annulé'
+    };
+    return labels[(status || '').toUpperCase()] || 'En attente';
+  }
 
   hasAvailableToday(v: Vet): boolean {
     if (v.hasBookingProfile === false) return false;

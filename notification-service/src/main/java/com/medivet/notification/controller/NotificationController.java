@@ -3,6 +3,7 @@ package com.medivet.notification.controller;
 import com.medivet.notification.dto.EventReceipt;
 import com.medivet.notification.dto.NotificationEventRequest;
 import com.medivet.notification.dto.NotificationPreferenceRequest;
+import com.medivet.notification.dto.NotificationStats;
 import com.medivet.notification.model.Notification;
 import com.medivet.notification.model.NotificationPreference;
 import com.medivet.notification.security.CurrentUserService;
@@ -56,6 +57,15 @@ public class NotificationController {
     @GetMapping("/unread-count")
     public long unreadCount(@RequestHeader("Authorization") String authorization) {
         return queryService.unreadCount(currentUser.userId(authorization));
+    }
+
+    @GetMapping("/stats")
+    public NotificationStats stats(HttpServletRequest httpRequest) {
+        String provided = httpRequest.getHeader("X-Notification-Token");
+        if (provided == null || !MessageDigest.isEqual(internalToken, provided.getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Jeton interservice invalide");
+        }
+        return queryService.stats();
     }
 
     @PutMapping("/{id}/read")

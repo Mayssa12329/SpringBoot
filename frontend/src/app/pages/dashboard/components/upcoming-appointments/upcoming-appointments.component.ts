@@ -10,9 +10,9 @@ import { Appointment } from '../../../../models/appointment.model';
     <div class="appointments-card">
       <!-- Header -->
       <div class="card-header">
-        <h3 class="card-title">Upcoming Appointments</h3>
+        <h3 class="card-title">Prochains rendez-vous</h3>
         <button class="view-all-btn" (click)="viewAll.emit()">
-          View All <span class="arrow">→</span>
+          Tout voir <span class="arrow">→</span>
         </button>
       </div>
 
@@ -39,11 +39,11 @@ import { Appointment } from '../../../../models/appointment.model';
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
                     <polyline points="20 6 9 17 4 12"></polyline>
                   </svg>
-                  Checked In
+                  Arrivé
                 </span>
               } @else {
                 <button class="check-in-btn" (click)="onCheckIn(item.id)">
-                  Check In
+                  Confirmer l’arrivée
                 </button>
               }
             </div>

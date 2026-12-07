@@ -62,7 +62,7 @@ export class AdoptionDialogComponent {
   private toMessages(e: HttpErrorResponse): string[] {
     const body = e.error as Partial<ApiError> | null;
     if (body?.message) return [body.message, ...(body.details ?? [])];
-    if (e.status === 0) return ['The server is unreachable. Please try again in a moment.'];
-    return ['Something went wrong. Please try again.'];
+    if (e.status === 0) return ['Service indisponible. Réessayez.'];
+    return ['Une erreur est survenue. Réessayez.'];
   }
 }

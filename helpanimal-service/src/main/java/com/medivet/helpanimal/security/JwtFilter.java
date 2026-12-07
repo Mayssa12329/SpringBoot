@@ -6,6 +6,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -51,11 +55,11 @@ public class JwtFilter extends OncePerRequestFilter {
                 authorities.add(new SimpleGrantedAuthority("ROLE_UTILISATEUR"));
 
                 // Role reel fourni par UserService ; repli deterministe si le service est injoignable.
-                String role = lookupRole();
+                String role = lookupRole(authHeader);
                 if (role == null) {
                     role = roleDepuisEmail(email);
                 }
-                if (role != null && List.of("UTILISATEUR", "VETERINAIRE", "ADMINISTRATEUR").contains(role)) {
+                if (role != null && List.of("UTILISATEUR", "VETERINAIRE", "ADMINISTRATEUR", "PHARMACIE", "BENEVOLE", "REFUGE").contains(role)) {
                     authorities.add(new SimpleGrantedAuthority("ROLE_" + role));
                 }
 
@@ -72,13 +76,19 @@ public class JwtFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private String lookupRole() {
+    private String lookupRole(String authHeader) {
         if (restTemplate == null) {
             return null;
         }
         try {
-            Map<?, ?> profile = restTemplate.getForObject(
-                    authServiceUrl + "/api/utilisateurs/moi", Map.class);
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("Authorization", authHeader);
+            ResponseEntity<Map> resp = restTemplate.exchange(
+                    authServiceUrl + "/api/utilisateurs/moi",
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers),
+                    Map.class);
+            Map<?, ?> profile = resp.getBody();
             Object role = profile == null ? null : profile.get("role");
             return role == null ? null : role.toString();
         } catch (RuntimeException ignored) {

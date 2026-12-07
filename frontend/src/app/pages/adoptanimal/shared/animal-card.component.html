@@ -5,9 +5,9 @@
     } @else {
       <div class="fallback" aria-hidden="true">{{ species().emoji }}</div>
     }
-    <span class="status"><i></i>Available</span>
+    <span class="status"><i></i>Disponible</span>
     <button class="fav" type="button" [class.on]="isFavorite()" (click)="toggleFavorite()"
-            [attr.aria-pressed]="isFavorite()" [attr.aria-label]="(isFavorite() ? 'Remove ' : 'Add ') + animal().nom + (isFavorite() ? ' from' : ' to') + ' favorites'">
+            [attr.aria-pressed]="isFavorite()" [attr.aria-label]="isFavorite() ? 'Retirer ' + animal().nom + ' des favoris' : 'Ajouter ' + animal().nom + ' aux favoris'">
       <app-adopt-icon name="heart" [size]="24" />
     </button>
   </div>
@@ -22,7 +22,7 @@
       }
     </ul>
     <button class="adopt" type="button" (click)="adopt.emit(animal())">
-      Adopt Now <app-adopt-icon name="arrow" [size]="16" />
+      Adopter <app-adopt-icon name="arrow" [size]="16" />
     </button>
   </div>
 </article>

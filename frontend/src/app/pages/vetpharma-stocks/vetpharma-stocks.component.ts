@@ -1,9 +1,10 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, OnDestroy, computed, inject, signal, WritableSignal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, forkJoin, of } from 'rxjs';
 import { SearchService } from '../../services/search.service';
+import { AuthService } from '../../services/auth.service';
 
 interface CatalogueItem {
   stockId: number;
@@ -20,6 +21,7 @@ interface CatalogueItem {
   pharmacieTelephone: string;
   quantiteDispo: number;
   statut: string;
+  imageUrl?: string | null;
 }
 
 interface PharmacieItem {
@@ -28,11 +30,15 @@ interface PharmacieItem {
   adresse: string;
   ville: string;
   telephone: string;
+  imageUrl?: string | null;
 }
 
 interface StockStats {
   totalProduits: number;
+  quantiteTotale: number;
+  produitsEnRupture: number;
   stockFaible: number;
+  reservationsEnAttente: number;
   commandesDuMois: number;
 }
 
@@ -41,6 +47,7 @@ interface StockRow {
   produitId: number;
   nom: string;
   subtitle: string;
+  description: string;
   categorie: string;
   unite: string;
   pharmacieId: number;
@@ -122,6 +129,38 @@ interface StockRow {
           </div>
         </div>
 
+        <!-- Quantité totale disponible -->
+        <div class="kpi-card">
+          <div class="kpi-icon-circle mint">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" width="22" height="22">
+              <path d="M20 7L9 18l-5-5"/>
+            </svg>
+          </div>
+          <div class="kpi-body">
+            <span class="kpi-label">Quantité totale disponible</span>
+            <div class="kpi-value-row">
+              <span class="kpi-value">{{ quantiteTotaleDispo() }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Produits en rupture -->
+        <div class="kpi-card">
+          <div class="kpi-icon-circle amber">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2.2" width="22" height="22">
+              <circle cx="12" cy="12" r="9"/>
+              <line x1="12" y1="8" x2="12" y2="13"/>
+              <line x1="12" y1="16.5" x2="12" y2="16.5"/>
+            </svg>
+          </div>
+          <div class="kpi-body">
+            <span class="kpi-label">Produits en rupture</span>
+            <div class="kpi-value-row">
+              <span class="kpi-value red">{{ produitsEnRuptureCount() }}</span>
+            </div>
+          </div>
+        </div>
+
         <!-- Stock Faible -->
         <div class="kpi-card">
           <div class="kpi-icon-circle amber">
@@ -136,6 +175,22 @@ interface StockRow {
             <div class="kpi-value-row">
               <span class="kpi-value red">{{ stockFaibleCount() }}</span>
               <span class="kpi-warn">⚠</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Réservations en attente -->
+        <div class="kpi-card">
+          <div class="kpi-icon-circle mint">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" width="22" height="22">
+              <circle cx="12" cy="12" r="9"/>
+              <polyline points="12 7 12 12 15.5 14"/>
+            </svg>
+          </div>
+          <div class="kpi-body">
+            <span class="kpi-label">Réservations en attente</span>
+            <div class="kpi-value-row">
+              <span class="kpi-value">{{ reservationsEnAttenteCount() }}</span>
             </div>
           </div>
         </div>
@@ -208,6 +263,16 @@ interface StockRow {
               Nouvelle pharmacie
             </button>
 
+            <button type="button" class="btn-add-product secondary" (click)="openPharmaList()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="15" height="15">
+                <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+                <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+                <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+                <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+              </svg>
+              Gérer les pharmacies
+            </button>
+
             <button type="button" class="btn-add-product" (click)="openAddModal()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="15" height="15">
                 <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
@@ -221,7 +286,7 @@ interface StockRow {
         @if (loading()) {
           <div class="state-box">
             <div class="spinner"></div>
-            <span>Chargement des stocks depuis PostgreSQL...</span>
+            <span>Chargement des stocks...</span>
           </div>
         } @else if (filteredStocks().length === 0) {
           <div class="state-box">
@@ -305,6 +370,30 @@ interface StockRow {
                         </button>
                         <button
                           type="button"
+                          class="btn-icon"
+                          title="Modifier le produit"
+                          (click)="openEditProduit(row)"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
+                            <path d="M12 20h9"/>
+                            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          class="btn-icon danger"
+                          title="Supprimer le produit"
+                          (click)="confirmDeleteProduit(row)"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
+                            <polyline points="3 6 5 6 21 6"/>
+                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                            <path d="M10 11v6M14 11v6"/>
+                            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
                           class="btn-more"
                           title="Détails pharmacie"
                           (click)="showRowInfo(row)"
@@ -350,12 +439,12 @@ interface StockRow {
         }
       </section>
 
-      <!-- ══════════════ 4. ADD PRODUCT MODAL ══════════════ -->
+      <!-- ══════════════ 4. ADD / EDIT PRODUCT MODAL ══════════════ -->
       @if (showAddModal()) {
         <div class="modal-backdrop" (click)="closeAddModal()">
           <div class="modal-card" (click)="$event.stopPropagation()">
             <div class="modal-header">
-              <h3>Ajouter un produit en stock</h3>
+              <h3>{{ editingProduitId ? 'Modifier le produit' : 'Ajouter un produit en stock' }}</h3>
               <button type="button" class="modal-close" (click)="closeAddModal()">✕</button>
             </div>
             <div class="modal-body">
@@ -367,38 +456,42 @@ interface StockRow {
                 <div class="form-group">
                   <label>Catégorie *</label>
                   <select [(ngModel)]="newProdCategorie" class="modal-input">
-                    <option value="Antibiotique">Antibiotique</option>
-                    <option value="Antiparasitaires">Antiparasitaires</option>
-                    <option value="AINS">AINS</option>
-                    <option value="Hygiène">Hygiène</option>
-                    <option value="Compléments & Soins">Compléments &amp; Soins</option>
-                    <option value="Vaccin">Vaccin</option>
+                    @for (cat of categorieOptions; track cat) {
+                      <option [value]="cat">{{ cat }}</option>
+                    }
+                    @if (!categorieOptions.includes(newProdCategorie)) {
+                      <option [value]="newProdCategorie">{{ newProdCategorie }}</option>
+                    }
                   </select>
                 </div>
                 <div class="form-group">
                   <label>Unité *</label>
                   <select [(ngModel)]="newProdUnite" class="modal-input">
-                    <option value="comprimé">comprimé</option>
-                    <option value="ml">ml</option>
-                    <option value="pipette">pipette</option>
-                    <option value="dose">dose</option>
-                  </select>
-                </div>
-              </div>
-              <div class="form-row">
-                <div class="form-group">
-                  <label>Pharmacie *</label>
-                  <select [(ngModel)]="newProdPharmacieId" class="modal-input">
-                    @for (ph of pharmacies(); track ph.pharmacieId) {
-                      <option [ngValue]="ph.pharmacieId">{{ ph.nom }} ({{ ph.ville }})</option>
+                    @for (u of uniteOptions; track u) {
+                      <option [value]="u">{{ u }}</option>
+                    }
+                    @if (!uniteOptions.includes(newProdUnite)) {
+                      <option [value]="newProdUnite">{{ newProdUnite }}</option>
                     }
                   </select>
                 </div>
-                <div class="form-group">
-                  <label>Stock initial *</label>
-                  <input type="number" min="0" [(ngModel)]="newProdQuantite" class="modal-input" />
-                </div>
               </div>
+              @if (!editingProduitId) {
+                <div class="form-row">
+                  <div class="form-group">
+                    <label>Pharmacie *</label>
+                    <select [(ngModel)]="newProdPharmacieId" class="modal-input">
+                      @for (ph of pharmacies(); track ph.pharmacieId) {
+                        <option [ngValue]="ph.pharmacieId">{{ ph.nom }} ({{ ph.ville }})</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>Stock initial *</label>
+                    <input type="number" min="0" [(ngModel)]="newProdQuantite" class="modal-input" />
+                  </div>
+                </div>
+              }
               <div class="form-group">
                 <label>Prix unitaire (DT)</label>
                 <input type="number" min="0" step="0.01" [(ngModel)]="newProdPrix" placeholder="Ex: 12.50" class="modal-input" />
@@ -406,6 +499,18 @@ interface StockRow {
               <div class="form-group">
                 <label>Description</label>
                 <input type="text" [(ngModel)]="newProdDescription" placeholder="Description courte..." class="modal-input" />
+              </div>
+              <div class="form-group">
+                <label>{{ editingProduitId ? 'Nouvelle image du produit (facultatif)' : 'Image du produit (facultatif, 5 Mo maximum)' }}</label>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  class="modal-input"
+                  (change)="onProductImageSelected($event)"
+                />
+                @if (newProdImagePreview()) {
+                  <img [src]="newProdImagePreview()" [alt]="'Aperçu de ' + newProdNom" class="product-image-preview" />
+                }
               </div>
             </div>
             <div class="modal-footer">
@@ -418,12 +523,12 @@ interface StockRow {
         </div>
       }
 
-      <!-- ══════════════ 5. ADD PHARMACY MODAL ══════════════ -->
+      <!-- ══════════════ 5. ADD / EDIT PHARMACY MODAL ══════════════ -->
       @if (showPharmaModal()) {
         <div class="modal-backdrop" (click)="closePharmaModal()">
           <div class="modal-card" (click)="$event.stopPropagation()">
             <div class="modal-header">
-              <h3>Enregistrer une pharmacie</h3>
+              <h3>{{ editingPharmaId ? 'Modifier la pharmacie' : 'Enregistrer une pharmacie' }}</h3>
               <button type="button" class="modal-close" (click)="closePharmaModal()">✕</button>
             </div>
             <div class="modal-body">
@@ -445,12 +550,81 @@ interface StockRow {
                 <label>Adresse</label>
                 <input type="text" [(ngModel)]="newPharmaAdresse" placeholder="Ex: 12 Rue de la Paix" class="modal-input" />
               </div>
+              <div class="form-group">
+                <label>{{ editingPharmaId ? 'Nouvelle image de la pharmacie (facultatif)' : 'Image de la pharmacie (facultatif, 5 Mo maximum)' }}</label>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  class="modal-input"
+                  (change)="onPharmaImageSelected($event)"
+                />
+                @if (newPharmaImagePreview()) {
+                  <img [src]="newPharmaImagePreview()" [alt]="'Aperçu de ' + newPharmaNom" class="product-image-preview" />
+                }
+              </div>
             </div>
             <div class="modal-footer">
               <button type="button" class="btn-cancel" (click)="closePharmaModal()">Annuler</button>
               <button type="button" class="btn-save" [disabled]="savingPharma()" (click)="submitNewPharma()">
                 {{ savingPharma() ? 'Enregistrement...' : 'Enregistrer' }}
               </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- ══════════════ 6. PHARMACY MANAGEMENT MODAL ══════════════ -->
+      @if (showPharmaListModal()) {
+        <div class="modal-backdrop" (click)="closePharmaList()">
+          <div class="modal-card" (click)="$event.stopPropagation()">
+            <div class="modal-header">
+              <h3>Mes pharmacies</h3>
+              <button type="button" class="modal-close" (click)="closePharmaList()">✕</button>
+            </div>
+            <div class="modal-body">
+              @if (pharmacies().length === 0) {
+                <p class="empty-note">Aucune pharmacie enregistrée pour le moment.</p>
+              } @else {
+                <ul class="pharma-list">
+                  @for (ph of pharmacies(); track ph.pharmacieId) {
+                    <li class="pharma-item">
+                      @if (ph.imageUrl) {
+                        <img [src]="ph.imageUrl" [alt]="ph.nom" class="pharma-thumb" (error)="hideOnErr($event)" />
+                      } @else {
+                        <span class="pharma-thumb placeholder">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" width="20" height="20">
+                            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                          </svg>
+                        </span>
+                      }
+                      <div class="pharma-meta">
+                        <span class="pharma-name">{{ ph.nom }}</span>
+                        <span class="pharma-sub">{{ ph.ville }}@if (ph.telephone) { • {{ ph.telephone }} }</span>
+                      </div>
+                      <div class="pharma-actions">
+                        <button type="button" class="btn-icon" title="Modifier la pharmacie" (click)="openEditPharma(ph)">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
+                            <path d="M12 20h9"/>
+                            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>
+                          </svg>
+                        </button>
+                        <button type="button" class="btn-icon danger" title="Supprimer la pharmacie" (click)="confirmDeletePharma(ph)">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
+                            <polyline points="3 6 5 6 21 6"/>
+                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                            <path d="M10 11v6M14 11v6"/>
+                            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+                          </svg>
+                        </button>
+                      </div>
+                    </li>
+                  }
+                </ul>
+              }
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn-cancel" (click)="closePharmaList()">Fermer</button>
+              <button type="button" class="btn-save" (click)="openPharmaModalFromList()">Nouvelle pharmacie</button>
             </div>
           </div>
         </div>
@@ -853,6 +1027,105 @@ interface StockRow {
       &:hover { background: #f8fafc; color: #0f172a; }
     }
 
+    .btn-add-product.secondary {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.4);
+      &:hover { background: rgba(255, 255, 255, 0.24); }
+    }
+
+    .btn-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #475569;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.18s ease;
+      &:hover { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+      &.danger:hover { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
+    }
+
+    .pharma-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    .pharma-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      background: #ffffff;
+    }
+
+    .pharma-thumb {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 1px solid #e2e8f0;
+
+      &.placeholder {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: #f8fafc;
+      }
+    }
+
+    .pharma-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .pharma-name {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #0f172a;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .pharma-sub {
+      font-size: 0.78rem;
+      color: #64748b;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .pharma-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .empty-note {
+      margin: 0;
+      font-size: 0.85rem;
+      color: #64748b;
+      text-align: center;
+      padding: 12px 0;
+    }
+
     .table-footer {
       padding: 14px 22px;
       display: flex;
@@ -982,6 +1255,14 @@ interface StockRow {
       &:focus { border-color: #059669; }
     }
 
+    .product-image-preview {
+      width: 96px;
+      height: 96px;
+      object-fit: cover;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+    }
+
     .modal-footer {
       padding: 14px 22px;
       border-top: 1px solid #f1f5f9;
@@ -1035,14 +1316,19 @@ interface StockRow {
     }
   `]
 })
-export class VetPharmaStocksComponent implements OnInit {
+export class VetPharmaStocksComponent implements OnInit, OnDestroy {
   private readonly http = inject(HttpClient);
   private readonly searchService = inject(SearchService);
+  private readonly authService = inject(AuthService);
+
+  // Flux temps réel des stocks poussé par VetPharmaService (gRPC) puis relayé
+  // par l'API Gateway en Server-Sent Events (Gap 2).
+  private stockStream?: EventSource;
 
   loading = signal(true);
   rows = signal<StockRow[]>([]);
   pharmacies = signal<PharmacieItem[]>([]);
-  stats = signal<StockStats>({ totalProduits: 0, stockFaible: 0, commandesDuMois: 0 });
+  stats = signal<StockStats>({ totalProduits: 0, quantiteTotale: 0, produitsEnRupture: 0, stockFaible: 0, reservationsEnAttente: 0, commandesDuMois: 0 });
 
   localSearch = '';
   currentPage = signal(1);
@@ -1053,10 +1339,16 @@ export class VetPharmaStocksComponent implements OnInit {
   savingProduct = signal(false);
   showPharmaModal = signal(false);
   savingPharma = signal(false);
+  showPharmaListModal = signal(false);
+  // Identifiants non nuls lorsque le modal sert à modifier un élément existant.
+  editingProduitId: number | null = null;
+  editingPharmaId: number | null = null;
   newPharmaNom = '';
   newPharmaVille = '';
   newPharmaAdresse = '';
   newPharmaTel = '';
+  newPharmaImage: File | null = null;
+  newPharmaImagePreview = signal<string | null>(null);
   newProdNom = '';
   newProdCategorie = 'Antibiotique';
   newProdUnite = 'comprimé';
@@ -1064,6 +1356,11 @@ export class VetPharmaStocksComponent implements OnInit {
   newProdQuantite = 50;
   newProdPrix = 0;
   newProdDescription = '';
+  newProdImage: File | null = null;
+  newProdImagePreview = signal<string | null>(null);
+
+  readonly categorieOptions = ['Antibiotique', 'Antiparasitaires', 'AINS', 'Hygiène', 'Compléments & Soins', 'Vaccin'];
+  readonly uniteOptions = ['comprimé', 'ml', 'pipette', 'dose'];
 
   // Toast
   toastMsg = signal('');
@@ -1106,9 +1403,12 @@ export class VetPharmaStocksComponent implements OnInit {
     this.stats().totalProduits || this.rows().length
   );
 
-  readonly stockFaibleCount = computed(() =>
-    this.rows().filter(r => r.quantiteDispo <= 15 || r.statut !== 'DISPONIBLE').length
-  );
+  // Indicateurs calculés par le backend (scopés sur la pharmacie connectée)
+  readonly quantiteTotaleDispo = computed(() => this.stats().quantiteTotale);
+  readonly produitsEnRuptureCount = computed(() => this.stats().produitsEnRupture);
+  readonly reservationsEnAttenteCount = computed(() => this.stats().reservationsEnAttente);
+
+  readonly stockFaibleCount = computed(() => this.stats().stockFaible);
 
   readonly totalValeurDt = computed(() => {
     const priced = this.rows().filter(r => r.unitPrice > 0);
@@ -1125,11 +1425,14 @@ export class VetPharmaStocksComponent implements OnInit {
 
   loadData(): void {
     this.loading.set(true);
+    // Le dashboard est scopé sur la pharmacie du compte connecté : le backend
+    // résout la pharmacie via le JWT (mine=true) puis renvoie ses stocks et ses stats.
+    const headers = this.authHeaders();
     forkJoin({
-      catalogue: this.http.get<CatalogueItem[]>('/api/v1/produits/catalogue').pipe(catchError(() => of([]))),
-      pharmacies: this.http.get<PharmacieItem[]>('/api/v1/produits/pharmacies').pipe(catchError(() => of([]))),
-      stats: this.http.get<StockStats>('/api/v1/produits/stats').pipe(
-        catchError(() => of({ totalProduits: 0, stockFaible: 0, commandesDuMois: 0 }))
+      catalogue: this.http.get<CatalogueItem[]>('/api/v1/produits/catalogue?mine=true', { headers }).pipe(catchError(() => of([]))),
+      pharmacies: this.http.get<PharmacieItem[]>('/api/v1/produits/pharmacies?mine=true', { headers }).pipe(catchError(() => of([]))),
+      stats: this.http.get<StockStats>('/api/v1/produits/stats', { headers }).pipe(
+        catchError(() => of({ totalProduits: 0, quantiteTotale: 0, produitsEnRupture: 0, stockFaible: 0, reservationsEnAttente: 0, commandesDuMois: 0 }))
       )
     }).subscribe(({ catalogue, pharmacies, stats }) => {
       this.pharmacies.set(pharmacies);
@@ -1145,6 +1448,7 @@ export class VetPharmaStocksComponent implements OnInit {
           produitId: item.produitId,
           nom: item.nom,
           subtitle: item.categorie || item.description || 'Produit vétérinaire',
+          description: item.description || '',
           categorie: item.categorie,
           unite: item.unite,
           pharmacieId: item.pharmacieId,
@@ -1154,13 +1458,54 @@ export class VetPharmaStocksComponent implements OnInit {
           statut: item.statut,
           unitPrice: prix === null ? 0 : prix,
           prixDt: prix === null ? '—' : `${prix.toFixed(2)} DT`,
-          imageUrl: this.resolveImage(item.nom, item.categorie),
+          imageUrl: item.imageUrl || this.resolveImage(item.nom, item.categorie),
           updating: false
         };
       });
       this.rows.set(mapped);
       this.loading.set(false);
+      // Abonnement au flux temps réel de la pharmacie connectée (0 = toutes).
+      this.openStockStream(pharmacies.length > 0 ? pharmacies[0].pharmacieId : 0);
     });
+  }
+
+  ngOnDestroy(): void {
+    this.closeStockStream();
+  }
+
+  /**
+   * Ouvre le flux SSE `/api/v1/vetpharma/stocks/stream` (API Gateway → gRPC SuivreStocks).
+   * Chaque mise à jour de stock poussée par VetPharmaService met à jour la ligne concernée.
+   */
+  private openStockStream(pharmacieId: number): void {
+    this.closeStockStream();
+    if (typeof EventSource === 'undefined') {
+      return;
+    }
+    const source = new EventSource(`/api/v1/vetpharma/stocks/stream?pharmacieId=${pharmacieId}`);
+    source.addEventListener('stock', (event) => this.applyStockEvent(event as MessageEvent));
+    this.stockStream = source;
+  }
+
+  private applyStockEvent(event: MessageEvent): void {
+    try {
+      const stock = JSON.parse(event.data) as { stockId: number; quantiteDispo: number; statut: string };
+      if (stock?.stockId == null) {
+        return;
+      }
+      this.rows.set(this.rows().map(row =>
+        row.stockId === stock.stockId
+          ? { ...row, quantiteDispo: stock.quantiteDispo, newStock: stock.quantiteDispo, statut: stock.statut }
+          : row
+      ));
+    } catch {
+      // Événement non exploitable : ignoré (le prochain rafraîchissement corrigera l'état).
+    }
+  }
+
+  private closeStockStream(): void {
+    this.stockStream?.close();
+    this.stockStream = undefined;
   }
 
   updateRowStock(row: StockRow): void {
@@ -1169,7 +1514,7 @@ export class VetPharmaStocksComponent implements OnInit {
       return;
     }
     row.updating = true;
-    this.http.put<CatalogueItem>(`/api/v1/produits/stocks/${row.stockId}`, { quantite: row.newStock })
+    this.http.put<CatalogueItem>(`/api/v1/produits/stocks/${row.stockId}`, { quantite: row.newStock }, { headers: this.authHeaders() })
       .pipe(catchError(() => {
         row.updating = false;
         this.toast('Erreur lors de la mise à jour du stock', true);
@@ -1187,16 +1532,60 @@ export class VetPharmaStocksComponent implements OnInit {
       });
   }
 
+  // ── Pharmacies ────────────────────────────────────────────────────────
+
+  openPharmaList(): void {
+    this.showPharmaListModal.set(true);
+  }
+
+  closePharmaList(): void {
+    this.showPharmaListModal.set(false);
+  }
+
+  /** Ferme la liste puis ouvre le formulaire de création d'une pharmacie. */
+  openPharmaModalFromList(): void {
+    this.closePharmaList();
+    this.openPharmaModal();
+  }
+
   openPharmaModal(): void {
+    this.editingPharmaId = null;
     this.newPharmaNom = '';
     this.newPharmaVille = '';
     this.newPharmaAdresse = '';
     this.newPharmaTel = '';
+    this.newPharmaImage = null;
+    this.newPharmaImagePreview.set(null);
+    this.showPharmaModal.set(true);
+  }
+
+  openEditPharma(ph: PharmacieItem): void {
+    this.editingPharmaId = ph.pharmacieId;
+    this.newPharmaNom = ph.nom;
+    this.newPharmaVille = ph.ville;
+    this.newPharmaAdresse = ph.adresse;
+    this.newPharmaTel = ph.telephone ?? '';
+    this.newPharmaImage = null;
+    // Image déjà stockée en PostgreSQL : affichée tant qu'aucun nouveau fichier n'est choisi.
+    this.newPharmaImagePreview.set(ph.imageUrl ?? null);
+    this.closePharmaList();
     this.showPharmaModal.set(true);
   }
 
   closePharmaModal(): void {
     this.showPharmaModal.set(false);
+    this.editingPharmaId = null;
+    this.newPharmaImage = null;
+    this.newPharmaImagePreview.set(null);
+  }
+
+  onPharmaImageSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = this.readSelectedImage(input, this.newPharmaImagePreview);
+    this.newPharmaImage = file;
+    if (!file) {
+      this.newPharmaImagePreview.set(this.editingPharmaId ? this.newPharmaImagePreview() : null);
+    }
   }
 
   submitNewPharma(): void {
@@ -1205,25 +1594,58 @@ export class VetPharmaStocksComponent implements OnInit {
       return;
     }
     this.savingPharma.set(true);
-    this.http.post<PharmacieItem>('/api/v1/produits/pharmacies', {
+    const pharmacie = {
       nom: this.newPharmaNom.trim(),
       ville: this.newPharmaVille.trim(),
       adresse: this.newPharmaAdresse.trim(),
       telephone: this.newPharmaTel.trim()
-    }).pipe(catchError(() => {
+    };
+    const formData = new FormData();
+    formData.append('pharmacie', new Blob([JSON.stringify(pharmacie)], { type: 'application/json' }));
+    if (this.newPharmaImage) {
+      formData.append('image', this.newPharmaImage, this.newPharmaImage.name);
+    }
+
+    const editingId = this.editingPharmaId;
+    const request = editingId
+      ? this.http.put<PharmacieItem>(`/api/v1/produits/pharmacies/${editingId}`, formData, { headers: this.authHeaders() })
+      : this.http.post<PharmacieItem>('/api/v1/produits/pharmacies', formData, { headers: this.authHeaders() });
+
+    request.pipe(catchError(() => {
       this.savingPharma.set(false);
-      this.toast('Erreur lors de la création de la pharmacie', true);
+      this.toast(editingId ? 'Erreur lors de la modification de la pharmacie' : 'Erreur lors de la création de la pharmacie', true);
       return of(null);
-    })).subscribe(created => {
+    })).subscribe(saved => {
       this.savingPharma.set(false);
-      if (created) {
-        this.newProdPharmacieId = created.pharmacieId;
+      if (saved) {
+        if (!editingId) {
+          this.newProdPharmacieId = saved.pharmacieId;
+        }
         this.closePharmaModal();
-        this.toast(`Pharmacie "${created.nom}" enregistrée dans PostgreSQL`, false);
+        this.toast(editingId
+          ? `Pharmacie "${saved.nom}" mise à jour`
+          : `Pharmacie "${saved.nom}" enregistrée`, false);
         this.loadData();
       }
     });
   }
+
+  confirmDeletePharma(ph: PharmacieItem): void {
+    const confirmed = confirm(`Supprimer la pharmacie "${ph.nom}" ?\nSes stocks et réservations associés seront également supprimés.`);
+    if (!confirmed) {
+      return;
+    }
+    this.http.delete<void>(`/api/v1/produits/pharmacies/${ph.pharmacieId}`, { headers: this.authHeaders() })
+      .subscribe({
+        next: () => {
+          this.toast(`Pharmacie "${ph.nom}" supprimée`, false);
+          this.loadData();
+        },
+        error: () => this.toast('Erreur lors de la suppression de la pharmacie', true)
+      });
+  }
+
+  // ── Produits ──────────────────────────────────────────────────────────
 
   openAddModal(): void {
     if (this.pharmacies().length === 0) {
@@ -1231,15 +1653,46 @@ export class VetPharmaStocksComponent implements OnInit {
       this.openPharmaModal();
       return;
     }
+    this.editingProduitId = null;
     this.newProdNom = '';
     this.newProdDescription = '';
+    this.newProdCategorie = this.categorieOptions[0];
+    this.newProdUnite = this.uniteOptions[0];
     this.newProdQuantite = 0;
     this.newProdPrix = 0;
+    this.newProdImage = null;
+    this.newProdImagePreview.set(null);
+    this.showAddModal.set(true);
+  }
+
+  openEditProduit(row: StockRow): void {
+    this.editingProduitId = row.produitId;
+    this.newProdNom = row.nom;
+    this.newProdDescription = row.description;
+    this.newProdCategorie = row.categorie;
+    this.newProdUnite = row.unite;
+    this.newProdPrix = row.unitPrice;
+    this.newProdImage = null;
+    // Image déjà stockée en PostgreSQL : affichée tant qu'aucun nouveau fichier n'est choisi.
+    this.newProdImagePreview.set(row.imageUrl || null);
     this.showAddModal.set(true);
   }
 
   closeAddModal(): void {
     this.showAddModal.set(false);
+    this.editingProduitId = null;
+    this.newProdImage = null;
+    this.newProdImagePreview.set(null);
+  }
+
+  onProductImageSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const previous = this.editingProduitId ? this.newProdImagePreview() : null;
+    const file = this.readSelectedImage(input, this.newProdImagePreview);
+    this.newProdImage = file;
+    if (!file) {
+      this.newProdImagePreview.set(previous);
+    }
   }
 
   submitNewProduct(): void {
@@ -1248,7 +1701,7 @@ export class VetPharmaStocksComponent implements OnInit {
       return;
     }
     this.savingProduct.set(true);
-    this.http.post<CatalogueItem>('/api/v1/produits', {
+    const produit = {
       nom: this.newProdNom.trim(),
       description: this.newProdDescription.trim() || this.newProdCategorie,
       categorie: this.newProdCategorie,
@@ -1256,18 +1709,65 @@ export class VetPharmaStocksComponent implements OnInit {
       prix: this.newProdPrix > 0 ? this.newProdPrix : null,
       pharmacieId: this.newProdPharmacieId,
       quantiteDispo: this.newProdQuantite
-    }).pipe(catchError(() => {
+    };
+    const formData = new FormData();
+    formData.append('produit', new Blob([JSON.stringify(produit)], { type: 'application/json' }));
+    if (this.newProdImage) {
+      formData.append('image', this.newProdImage, this.newProdImage.name);
+    }
+
+    const editingId = this.editingProduitId;
+    const request = editingId
+      ? this.http.put<{ nom: string }>(`/api/v1/produits/${editingId}`, formData, { headers: this.authHeaders() })
+      : this.http.post<{ nom: string }>('/api/v1/produits', formData, { headers: this.authHeaders() });
+
+    request.pipe(catchError(() => {
       this.savingProduct.set(false);
-      this.toast('Erreur lors de l\'ajout du produit', true);
+      this.toast(editingId ? 'Erreur lors de la modification du produit' : 'Erreur lors de l\'ajout du produit', true);
       return of(null);
-    })).subscribe(created => {
+    })).subscribe(saved => {
       this.savingProduct.set(false);
-      if (created) {
+      if (saved) {
         this.closeAddModal();
-        this.toast(`Produit "${created.nom}" ajouté en stock`, false);
+        this.toast(editingId
+          ? `Produit "${saved.nom}" mis à jour`
+          : `Produit "${saved.nom}" ajouté en stock`, false);
         this.loadData();
       }
     });
+  }
+
+  confirmDeleteProduit(row: StockRow): void {
+    const confirmed = confirm(`Supprimer le produit "${row.nom}" ?\nSes stocks et réservations associés seront également supprimés.`);
+    if (!confirmed) {
+      return;
+    }
+    this.http.delete<void>(`/api/v1/produits/${row.produitId}`, { headers: this.authHeaders() })
+      .subscribe({
+        next: () => {
+          this.toast(`Produit "${row.nom}" supprimé`, false);
+          this.loadData();
+        },
+        error: () => this.toast('Erreur lors de la suppression du produit', true)
+      });
+  }
+
+  /** Valide le fichier choisi, met à jour l'aperçu et retourne le fichier (ou null si invalide/vide). */
+  private readSelectedImage(input: HTMLInputElement, preview: WritableSignal<string | null>): File | null {
+    const file = input.files?.[0] ?? null;
+    if (!file) {
+      return null;
+    }
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowedTypes.includes(file.type) || file.size > 5 * 1024 * 1024) {
+      input.value = '';
+      this.toast('Choisissez une image JPG, PNG, WEBP ou GIF de 5 Mo maximum', true);
+      return null;
+    }
+    const reader = new FileReader();
+    reader.onload = () => preview.set(String(reader.result));
+    reader.readAsDataURL(file);
+    return file;
   }
 
   showRowInfo(row: StockRow): void {
@@ -1278,6 +1778,11 @@ export class VetPharmaStocksComponent implements OnInit {
     if (p >= 1 && p <= this.totalPages()) {
       this.currentPage.set(p);
     }
+  }
+
+  private authHeaders(): HttpHeaders {
+    const token = this.authService.token();
+    return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
   }
 
   private resolveImage(nom: string, categorie: string): string {

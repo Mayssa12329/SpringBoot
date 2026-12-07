@@ -12,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.Optional;
 
@@ -22,6 +23,7 @@ import static org.mockito.Mockito.*;
 class StockServiceTest {
 
     @Mock  StockRepository repo;
+    @Mock  ApplicationEventPublisher eventPublisher;
     @InjectMocks StockService service;
 
     private Produit   produit;

@@ -77,11 +77,11 @@ class AppointmentNotificationTest {
         appointment.setStatus(AppointmentStatus.CONFIRMED);
     }
 
-    // ── SC1 : confirmation → APPOINTMENT_CONFIRMED ────────────────────────────
+    // ── SC1 : demande de RDV → APPOINTMENT_REQUESTED ──────────────────────────
 
     @Test
-    @DisplayName("SC1 — book() publie APPOINTMENT_CONFIRMED avec le bon recipientId")
-    void book_publishes_APPOINTMENT_CONFIRMED() {
+    @DisplayName("SC1 — book() publie APPOINTMENT_REQUESTED avec le bon recipientId")
+    void book_publishes_APPOINTMENT_REQUESTED() {
         AppointmentRequest request = new AppointmentRequest();
         request.setSlotId(10L);
         request.setOwnerId(7L);
@@ -98,11 +98,11 @@ class AppointmentNotificationTest {
         verify(eventPublisher).publishEvent(captor.capture());
 
         NotificationEvent event = captor.getValue();
-        assertThat(event.getType()).isEqualTo(NotificationType.APPOINTMENT_CONFIRMED);
+        assertThat(event.getType()).isEqualTo(NotificationType.APPOINTMENT_REQUESTED);
         assertThat(event.getRecipientId()).isEqualTo(7L);
         assertThat(event.getReferenceId()).isEqualTo(42L);
         assertThat(event.getIdempotencyKey())
-                .isEqualTo("APPOINTMENT_CONFIRMED-42-7");
+                .isEqualTo("APPOINTMENT_REQUESTED-42-7");
     }
 
     // ── SC2 : annulation → APPOINTMENT_CANCELLED ──────────────────────────────

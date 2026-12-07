@@ -196,7 +196,12 @@ public class AppointmentController {
                 description = "Appointment is not in CONFIRMED state", content = @Content)
     })
     @PatchMapping("/{id}/complete")
-    public ResponseEntity<AppointmentResponse> complete(@PathVariable Long id) {
+    public ResponseEntity<AppointmentResponse> complete(
+            @PathVariable Long id,
+            @RequestAttribute(value = "callerRole", required = false) String callerRole) {
+        if (!isOwnerSelfExempt(callerRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.ok(appointmentService.complete(id));
     }
 

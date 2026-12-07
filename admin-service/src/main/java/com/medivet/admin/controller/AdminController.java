@@ -52,7 +52,7 @@ public class AdminController {
                                  @RequestHeader("Authorization") String authorization,
                                  @PathVariable Long id,
                                  @Valid @RequestBody RoleUpdateRequest request) {
-        return orchestration.updateUserRole(actor, authorization, id, request.role());
+        return orchestration.updateUserRole(actor, authorization, id, request.role(), request.reason());
     }
 
     @PatchMapping("/reports/{id}/status")
@@ -78,5 +78,13 @@ public class AdminController {
                                    @PathVariable Long id,
                                    @Valid @RequestBody ModerationReasonRequest request) {
         return orchestration.hideAnnouncement(actor, id, request.reason());
+    }
+
+    @PatchMapping("/candidatures/{id}/decision")
+    public Object decideCandidature(@AuthenticationPrincipal AdminIdentity actor,
+                                    @RequestHeader("Authorization") String authorization,
+                                    @PathVariable Long id,
+                                    @Valid @RequestBody CandidatureDecisionRequest request) {
+        return orchestration.decideCandidature(actor, authorization, id, request.statut(), request.commentaire());
     }
 }

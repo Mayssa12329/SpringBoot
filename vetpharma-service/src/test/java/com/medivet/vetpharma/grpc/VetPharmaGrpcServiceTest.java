@@ -71,7 +71,8 @@ class VetPharmaGrpcServiceTest {
         server = InProcessServerBuilder.forName(serverName)
                 .directExecutor()
                 .addService(new VetPharmaGrpcService(
-                        produitService, pharmacieService, stockService, reservationService))
+                        produitService, pharmacieService, stockService, reservationService,
+                        new StockEventBroadcaster()))
                 .build()
                 .start();
 

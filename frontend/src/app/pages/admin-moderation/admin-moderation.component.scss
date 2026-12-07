@@ -581,6 +581,11 @@
   scrollbar-width: thin;
 }
 
+.users-panel .table-scroll {
+  max-height: 290px;
+  overflow-y: auto;
+}
+
 .users-table,
 .queue-table,
 .audit-table {
@@ -597,8 +602,13 @@
   min-width: 600px;
 }
 
+.audit-panel .table-scroll {
+  max-height: 290px;
+  overflow-y: auto;
+}
+
 .audit-table {
-  min-width: 580px;
+  min-width: 0;
 }
 
 .users-table thead,
@@ -804,6 +814,8 @@
 
 .queue-scroll {
   margin-top: 10px;
+  max-height: 290px;
+  overflow-y: auto;
 }
 
 .queue-table tbody td {
@@ -896,6 +908,11 @@
 
 .audit-table tbody td {
   height: 47px;
+}
+
+.audit-table tbody td.action-cell {
+  white-space: normal;
+  line-height: 1.35;
 }
 
 .date-cell {

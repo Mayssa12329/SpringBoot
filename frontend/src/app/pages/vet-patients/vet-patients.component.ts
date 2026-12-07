@@ -7,6 +7,7 @@ import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { PetPassService } from '../../services/petpass.service';
 import { Animal } from '../../models/animal.model';
+import { formatSpeciesLabel } from '../../utils/display-labels';
 
 @Component({
   selector: 'app-vet-patients',
@@ -23,14 +24,14 @@ import { Animal } from '../../models/animal.model';
               <img src="assets/images/green-paw-3d.png" alt="Paw" class="panel-icon-img" />
             </div>
             <div>
-              <h1>{{ activeSection() === 'demandes' ? "Demandes d'acc?s" : 'Mes patients' }}</h1>
-              <p class="panel-subtitle">{{ activeSection() === 'demandes' ? "Suivez vos demandes d'autorisation PetPass (en attente / accept?es / refus?es)." : "Animaux dont vous avez l'acc?s au dossier m?dical" }}</p>
+              <h1>{{ activeSection() === 'demandes' ? "Demandes d'accès" : 'Mes patients' }}</h1>
+              <p class="panel-subtitle">{{ activeSection() === 'demandes' ? "Suivez vos demandes d'autorisation PetPass (en attente / acceptées / refusées)." : "Animaux dont vous avez l'accès au dossier médical" }}</p>
             </div>
           </div>
           <div class="header-actions">
             <div class="section-tabs">
               <button type="button" class="section-tab" [class.active]="activeSection() === 'patients'" (click)="activeSection.set('patients')">Patients</button>
-              <button type="button" class="section-tab" [class.active]="activeSection() === 'demandes'" (click)="activeSection.set('demandes')">Demandes d'acc?s</button>
+              <button type="button" class="section-tab" [class.active]="activeSection() === 'demandes'" (click)="activeSection.set('demandes')">Demandes d'accès</button>
             </div>
             @if (activeSection() === 'patients') {
               <div class="search-wrap">
@@ -50,32 +51,39 @@ import { Animal } from '../../models/animal.model';
             <div class="loading-state"><div class="spinner"></div><span>Chargement des patients...</span></div>
           } @else if (filteredPatients().length === 0) {
             <div class="empty-patients">
-              <p>Aucun patient autoris? pour le moment</p>
-              <span>Envoyez une demande d'acc?s ; apr?s acceptation par le propri?taire, le dossier appara?tra ici.</span>
+              <p>Aucun patient autorisé pour le moment</p>
+              <span>Envoyez une demande d'accès ; après acceptation par le propriétaire, le dossier apparaîtra ici.</span>
             </div>
           } @else {
-            @for (p of filteredPatients(); track p.id) {
+            @for (p of paginatedPatients(); track p.id) {
               <div class="patient-card" (click)="openMedicalRecord(p)">
-                <div class="card-top-row"><span class="check-badge">?</span></div>
+                <div class="card-top-row"><span class="check-badge">✓</span></div>
                 <div class="avatar-wrap">
-                  <img [src]="p.photoUrl || 'assets/images/buddy-avatar.png'" [alt]="p.name" class="pet-avatar-img" (error)="onAvatarErr($event)" />
+                  <img [src]="getAnimalPhoto(p)" [alt]="getAnimalName(p)" class="pet-avatar-img" (error)="onAvatarErr($event)" />
                 </div>
                 <div class="pet-name-line">
                   <span class="pet-name">{{ p.name }}</span>
-                  <span class="gender-sym" [class.female]="p.gender === 'F' || p.gender === 'Femelle'" [class.male]="p.gender === 'M' || p.gender === 'Male'">{{ (p.gender === 'F' || p.gender === 'Femelle') ? '?' : '?' }}</span>
+                  <span class="gender-sym" [class.female]="p.gender === 'F' || p.gender === 'Femelle'" [class.male]="p.gender === 'M' || p.gender === 'Male'">{{ (p.gender === 'F' || p.gender === 'Femelle') ? '♀' : '♂' }}</span>
                 </div>
-                <div class="pet-species-age">{{ p.species }} ? {{ getAge(p) }} ans</div>
-                <div class="pet-owner">Propri?taire : {{ p.ownerName || 'N/A' }}</div>
-                <span class="badge-autorised">Acc?s autoris?</span>
+                <div class="pet-species-age">{{ getAnimalSpecies(p) }} • {{ getAge(p) }} ans</div>
+                <div class="pet-owner">Propriétaire : {{ p.ownerName || 'Non renseigné' }}</div>
+                <span class="badge-autorised">Accès autorisé</span>
               </div>
             }
           }
         </div>
+        @if (!loading() && filteredPatients().length > pageSize) {
+          <div class="pager-bar">
+            <button type="button" class="pager-btn" [disabled]="patientPage() === 0" (click)="prevPatientPage()">‹ Précédent</button>
+            <span class="pager-info">{{ patientRangeLabel() }}</span>
+            <button type="button" class="pager-btn" [disabled]="patientPage() + 1 >= patientTotalPages()" (click)="nextPatientPage()">Suivant ›</button>
+          </div>
+        }
         } @else {
         <div class="requests-panel">
-          <p class="requests-note">Les demandes sont enregistr?es dans PetPass (PostgreSQL). Tant que le propri?taire n'a pas autoris? l'acc?s, le dossier m?dical reste inaccessible.</p>
+          <p class="requests-note">L’autorisation du propriétaire est nécessaire pour accéder au dossier.</p>
           @if (pendingRequests().length === 0 && decidedRequests().length === 0) {
-            <div class="empty-history"><p>Aucune demande d'acc?s.</p></div>
+            <div class="empty-history"><p>Aucune demande d'accès.</p></div>
           } @else {
             @if (pendingRequests().length > 0) {
               <h3 class="requests-title">En attente</h3>
@@ -89,7 +97,7 @@ import { Animal } from '../../models/animal.model';
               </div>
             }
             @if (decidedRequests().length > 0) {
-              <h3 class="requests-title">Trait?es</h3>
+              <h3 class="requests-title">Traitées</h3>
               <div class="history-rows">
                 @for (h of decidedRequests(); track h.id) {
                   <div class="history-row">
@@ -126,7 +134,6 @@ import { Animal } from '../../models/animal.model';
                 <p class="form-subtitle">Remplissez le formulaire pour accéder au dossier</p>
               </div>
             </div>
-            <button class="btn-info">ℹ En savoir plus</button>
           </div>
 
           <!-- Form + Illustration row -->
@@ -153,16 +160,18 @@ import { Animal } from '../../models/animal.model';
                     Sélectionner un animal *
                   </label>
                   <div class="animal-select" [class.open]="animalDropdownOpen()">
-                    <button type="button" class="animal-select-trigger" (click)="toggleAnimalDropdown()">
+                    <button type="button" class="animal-select-trigger" (click)="toggleAnimalDropdown()" [attr.aria-expanded]="animalDropdownOpen()" aria-haspopup="listbox">
                       @if (selectedAnimal) {
                         <img
                           class="animal-opt-avatar"
-                          [src]="selectedAnimal.photoUrl || 'assets/images/buddy-avatar.png'"
-                          [alt]="selectedAnimal.name"
+                          [src]="getAnimalPhoto(selectedAnimal)"
+                          [alt]="getAnimalName(selectedAnimal)"
                           (error)="onAvatarErr($event)"
                         />
-                        <span class="animal-opt-name">{{ selectedAnimal.name }}</span>
-                        <span class="animal-opt-meta">{{ selectedAnimal.species }} – {{ getAge(selectedAnimal) }} ans</span>
+                        <span class="animal-opt-copy">
+                          <span class="animal-opt-name">{{ getAnimalName(selectedAnimal) }}</span>
+                          <span class="animal-opt-meta">{{ getAnimalOptionMeta(selectedAnimal) }}</span>
+                        </span>
                       } @else {
                         <span class="animal-select-placeholder">— Choisir un animal —</span>
                       }
@@ -171,26 +180,45 @@ import { Animal } from '../../models/animal.model';
                       </svg>
                     </button>
                     @if (animalDropdownOpen()) {
-                      <div class="animal-select-menu">
-                        @for (a of allAnimals(); track a.id) {
+                      <div class="animal-select-menu" role="listbox" aria-label="Animaux disponibles">
+                        @for (a of paginatedAnimals(); track a.id) {
                           <button
                             type="button"
                             class="animal-opt"
-                            [class.selected]="Number(a.id) === Number(selectedAnimalId)"
+                            [class.selected]="isAnimalSelected(a)"
+                            [attr.aria-selected]="isAnimalSelected(a)"
                             (click)="selectAnimal(a)"
                           >
                             <img
                               class="animal-opt-avatar"
-                              [src]="a.photoUrl || 'assets/images/buddy-avatar.png'"
-                              [alt]="a.name"
+                              [src]="getAnimalPhoto(a)"
+                              [alt]="getAnimalName(a)"
                               (error)="onAvatarErr($event)"
                             />
-                            <span class="animal-opt-name">{{ a.name }}</span>
-                            <span class="animal-opt-meta">{{ a.species }} – {{ getAge(a) }} ans</span>
+                            <span class="animal-opt-copy">
+                              <span class="animal-opt-title-row">
+                                <span class="animal-opt-name">{{ getAnimalName(a) }}</span>
+                                @if (a.breed) {
+                                  <span class="animal-opt-breed">{{ a.breed }}</span>
+                                }
+                              </span>
+                              <span class="animal-opt-meta">{{ getAnimalOptionMeta(a) }}</span>
+                              <span class="animal-opt-owner">Propriétaire : {{ a.displayOwnerName || 'Non renseigné' }}</span>
+                            </span>
+                            @if (isAnimalSelected(a)) {
+                              <span class="animal-opt-check" aria-hidden="true">✓</span>
+                            }
                           </button>
                         }
-                        @if (allAnimals().length === 0) {
-                          <div class="animal-select-empty">Aucun animal disponible</div>
+                        @if (filteredAnimalOptions().length === 0) {
+                          <div class="animal-select-empty">Aucun animal enregistré.</div>
+                        }
+                        @if (filteredAnimalOptions().length > pageSize) {
+                          <div class="dropdown-pager" (click)="$event.stopPropagation()">
+                            <button type="button" class="pager-btn sm" [disabled]="animalPage() === 0" (click)="prevAnimalPage($event)">‹ 5 préc.</button>
+                            <span class="pager-info">{{ animalRangeLabel() }}</span>
+                            <button type="button" class="pager-btn sm" [disabled]="animalPage() + 1 >= animalTotalPages()" (click)="nextAnimalPage($event)">5 suiv. ›</button>
+                          </div>
                         }
                       </div>
                     }
@@ -203,13 +231,88 @@ import { Animal } from '../../models/animal.model';
                     </svg>
                     Propriétaire *
                   </label>
-                  <div class="owner-display">
-                    <div class="owner-avatar">
-                      <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" style="color:#94a3b8">
-                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+                  <div class="owner-select" [class.open]="ownerDropdownOpen()">
+                    <button type="button" class="animal-select-trigger owner-select-trigger" [class.has-owner]="selectedOwner() !== null" (click)="toggleOwnerDropdown()" [attr.aria-expanded]="ownerDropdownOpen()" aria-haspopup="listbox">
+                      @if (selectedOwner(); as owner) {
+                        @if (owner.avatarUrl) {
+                          <img
+                            class="animal-opt-avatar owner-opt-img"
+                            [src]="owner.avatarUrl"
+                            [alt]="owner.nomComplet"
+                            (error)="onOwnerAvatarErr($event, owner)"
+                          />
+                        } @else {
+                          <span class="owner-avatar active">
+                            <span class="owner-initials">{{ getOwnerInitials(owner.nomComplet) }}</span>
+                          </span>
+                        }
+                        <span class="animal-opt-copy">
+                          <span class="animal-opt-name">{{ owner.nomComplet }}</span>
+                          @if (owner.email) {
+                            <span class="animal-opt-meta">{{ owner.email }}</span>
+                          }
+                        </span>
+                        <span class="owner-clear-btn" title="Afficher tous les propriétaires" (click)="clearOwnerSelection($event)">✕</span>
+                      } @else {
+                        <span class="owner-avatar">
+                          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" style="color:#94a3b8">
+                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+                          </svg>
+                        </span>
+                        <span class="animal-select-placeholder">— Choisir un propriétaire —</span>
+                      }
+                      <svg class="animal-select-chevron" [class.rotated]="ownerDropdownOpen()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                        <polyline points="6 9 12 15 18 9"/>
                       </svg>
-                    </div>
-                    <span class="owner-name">{{ selectedOwnerName }}</span>
+                    </button>
+                    @if (ownerDropdownOpen()) {
+                      <div class="animal-select-menu owner-select-menu" role="listbox" aria-label="Propriétaires disponibles">
+                        @for (o of paginatedOwners(); track o.id) {
+                          <button
+                            type="button"
+                            class="animal-opt"
+                            [class.selected]="isOwnerSelected(o)"
+                            [attr.aria-selected]="isOwnerSelected(o)"
+                            (click)="selectOwner(o)"
+                          >
+                            @if (o.avatarUrl) {
+                              <img
+                                class="animal-opt-avatar owner-opt-img"
+                                [src]="o.avatarUrl"
+                                [alt]="o.nomComplet"
+                                (error)="onOwnerAvatarErr($event, o)"
+                              />
+                            } @else {
+                              <span class="owner-avatar active owner-list-fallback">
+                                <span class="owner-initials">{{ getOwnerInitials(o.nomComplet) }}</span>
+                              </span>
+                            }
+                            <span class="animal-opt-copy">
+                              <span class="animal-opt-title-row">
+                                <span class="animal-opt-name">{{ o.nomComplet }}</span>
+                                <span class="animal-opt-breed">{{ o.animalCount }} {{ o.animalCount > 1 ? 'animaux' : 'animal' }}</span>
+                              </span>
+                              @if (o.email) {
+                                <span class="animal-opt-meta">{{ o.email }}</span>
+                              }
+                            </span>
+                            @if (isOwnerSelected(o)) {
+                              <span class="animal-opt-check" aria-hidden="true">✓</span>
+                            }
+                          </button>
+                        }
+                        @if (allOwners().length === 0) {
+                          <div class="animal-select-empty">Aucun propriétaire enregistré.</div>
+                        }
+                        @if (allOwners().length > pageSize) {
+                          <div class="dropdown-pager" (click)="$event.stopPropagation()">
+                            <button type="button" class="pager-btn sm" [disabled]="ownerPage() === 0" (click)="prevOwnerPage($event)">‹ 5 préc.</button>
+                            <span class="pager-info">{{ ownerRangeLabel() }}</span>
+                            <button type="button" class="pager-btn sm" [disabled]="ownerPage() + 1 >= ownerTotalPages()" (click)="nextOwnerPage($event)">5 suiv. ›</button>
+                          </div>
+                        }
+                      </div>
+                    }
                   </div>
                 </div>
               </div>
@@ -310,12 +413,12 @@ import { Animal } from '../../models/animal.model';
                 <p>Aucune demande envoyée</p>
               </div>
             } @else {
-              @for (h of authHistory(); track h.id) {
+              @for (h of paginatedHistory(); track h.id) {
                 <div class="history-row">
                   <div class="history-pet">
                     <div class="history-avatar">
                       <img
-                        [src]="h.petPhotoUrl || 'assets/images/buddy-avatar.png'"
+                        [src]="h.petPhotoUrl || '/assets/images/buddy-avatar.png'"
                         [alt]="h.petName"
                         (error)="onAvatarErr($event)"
                       />
@@ -331,6 +434,13 @@ import { Animal } from '../../models/animal.model';
                       {{ getStatusLabel(h.status) }}
                     </span>
                   </div>
+                </div>
+              }
+              @if (authHistory().length > pageSize) {
+                <div class="pager-bar">
+                  <button type="button" class="pager-btn sm" [disabled]="historyPage() === 0" (click)="prevHistoryPage()">‹ Précédent</button>
+                  <span class="pager-info">{{ historyRangeLabel() }}</span>
+                  <button type="button" class="pager-btn sm" [disabled]="historyPage() + 1 >= historyTotalPages()" (click)="nextHistoryPage()">Suivant ›</button>
                 </div>
               }
             }
@@ -476,19 +586,27 @@ import { Animal } from '../../models/animal.model';
 
     /* ══ Patient Cards ══ */
     .patients-scroll-row {
-      display: flex;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 14px;
       min-height: 180px;
+      align-items: stretch;
+    }
+
+    @media (max-width: 1200px) {
+      .patients-scroll-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 720px) {
+      .patients-scroll-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     .loading-state, .empty-patients {
+      grid-column: 1 / -1;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 10px;
-      flex: 1;
       padding: 32px;
       color: #94a3b8;
       font-size: 0.88rem;
@@ -515,8 +633,7 @@ import { Animal } from '../../models/animal.model';
       border: 1.5px solid #e8f8f0;
       border-radius: 18px;
       padding: 14px 16px 16px 16px;
-      width: 155px;
-      flex-shrink: 0;
+      width: 100%;
       box-shadow: 0 2px 10px rgba(15,23,42,0.04);
       transition: all 0.22s ease;
       position: relative;
@@ -672,23 +789,6 @@ import { Animal } from '../../models/animal.model';
       margin: 0;
     }
 
-    .btn-info {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      padding: 7px 14px;
-      border: 1.5px solid #e2e8f0;
-      border-radius: 9999px;
-      background: #f8fafc;
-      color: #475569;
-      font-size: 0.8rem;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-      flex-shrink: 0;
-      &:hover { border-color: #059669; color: #059669; background: #f0fdf4; }
-    }
-
     /* Form illustration row */
     .form-illustration-row {
       display: flex;
@@ -754,7 +854,7 @@ import { Animal } from '../../models/animal.model';
       &:focus { border-color: #059669; background: #fff; }
     }
 
-    .animal-select {
+    .animal-select, .owner-select {
       position: relative;
       width: 100%;
     }
@@ -770,13 +870,70 @@ import { Animal } from '../../models/animal.model';
       background: #f8fafc;
       cursor: pointer;
       text-align: left;
-      min-height: 42px;
+      min-height: 46px;
       font-family: inherit;
       transition: border-color 0.2s, background 0.2s;
       &:focus { outline: none; border-color: #059669; background: #fff; }
+      &.has-owner {
+        border-color: #a7f3d0;
+        background: #f0fdf4;
+      }
     }
 
-    .animal-select.open .animal-select-trigger { border-color: #059669; background: #fff; }
+    .animal-select.open .animal-select-trigger,
+    .owner-select.open .animal-select-trigger { border-color: #059669; background: #fff; }
+
+    .owner-clear-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      color: #475569;
+      font-size: 0.72rem;
+      font-weight: 700;
+      flex-shrink: 0;
+      &:hover { background: #cbd5e1; color: #0f172a; }
+    }
+
+    .owner-list-fallback {
+      width: 40px !important;
+      height: 40px !important;
+      font-size: 0.82rem;
+    }
+
+    .dropdown-pager, .pager-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 8px;
+      margin-top: 8px;
+      border-top: 1px solid #e2e8f0;
+    }
+
+    .pager-btn {
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #0f172a;
+      border-radius: 9999px;
+      padding: 5px 12px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      &.sm { padding: 4px 10px; font-size: 0.73rem; }
+      &:hover:not(:disabled) { background: #ecfdf5; border-color: #059669; color: #047857; }
+      &:disabled { opacity: 0.45; cursor: not-allowed; }
+    }
+
+    .pager-info {
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: #64748b;
+    }
 
     .animal-select-placeholder {
       font-size: 0.84rem;
@@ -802,9 +959,10 @@ import { Animal } from '../../models/animal.model';
       border-radius: 12px;
       box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
       padding: 6px;
-      max-height: 260px;
+      max-height: 390px;
       overflow-y: auto;
       animation: animalMenuIn 0.16s ease;
+      scrollbar-color: #94a3b8 #f1f5f9;
     }
 
     @keyframes animalMenuIn {
@@ -815,40 +973,107 @@ import { Animal } from '../../models/animal.model';
     .animal-opt {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       width: 100%;
-      padding: 8px 10px;
-      border: none;
-      background: transparent;
-      border-radius: 8px;
+      min-height: 62px;
+      padding: 9px 12px;
+      border: 1px solid transparent;
+      background: #fff;
+      color: #0f172a;
+      border-radius: 10px;
       cursor: pointer;
       text-align: left;
       font-family: inherit;
-      transition: background 0.15s;
-      &:hover { background: #f0fdf4; }
-      &.selected { background: #ecfdf5; }
+      line-height: 1.35;
+      transition: background 0.15s, border-color 0.15s;
+      &:hover { background: #f0fdf4; border-color: #bbf7d0; }
+      &.selected { background: #ecfdf5; border-color: #34d399; }
+      &:focus-visible { outline: 2px solid #059669; outline-offset: -2px; }
     }
 
     .animal-opt-avatar {
-      width: 32px;
-      height: 32px;
+      display: block;
+      width: 40px;
+      height: 40px;
       border-radius: 50%;
       object-fit: cover;
       flex-shrink: 0;
-      background: #e2e8f0;
+      background: #f1f5f9;
+      border: 1.5px solid #cbd5e1;
+    }
+
+    .animal-opt-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      min-width: 0;
     }
 
     .animal-opt-name {
-      font-size: 0.86rem;
+      display: block;
+      overflow: hidden;
+      color: #091e3a;
+      font-size: 0.92rem;
+      font-weight: 700;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .animal-opt-breed {
+      flex-shrink: 0;
+      padding: 1px 7px;
+      border-radius: 9999px;
+      background: #e8f8f0;
+      color: #047857;
+      font-size: 0.7rem;
       font-weight: 600;
-      color: #0f172a;
+    }
+
+    .animal-opt-copy {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      min-width: 0;
+      text-align: left;
     }
 
     .animal-opt-meta {
-      font-size: 0.76rem;
-      color: #64748b;
-      margin-left: auto;
+      display: block;
+      width: 100%;
+      overflow: hidden;
+      color: #475569;
+      font-size: 0.77rem;
+      font-weight: 500;
       white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .animal-opt-owner {
+      display: block;
+      width: 100%;
+      overflow: hidden;
+      color: #059669;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .animal-opt-check {
+      flex-shrink: 0;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #059669;
+      color: #fff;
+      font-size: 0.75rem;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .animal-select-empty {
@@ -861,29 +1086,49 @@ import { Animal } from '../../models/animal.model';
     .owner-display {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       padding: 8px 12px;
       border: 1.5px solid #e2e8f0;
       border-radius: 10px;
       background: #f8fafc;
-      min-height: 40px;
+      min-height: 44px;
+      transition: border-color 0.2s, background 0.2s;
+      &.has-owner {
+        border-color: #a7f3d0;
+        background: #f0fdf4;
+      }
     }
 
     .owner-avatar {
-      width: 28px;
-      height: 28px;
+      width: 30px;
+      height: 30px;
       border-radius: 50%;
       background: #e2e8f0;
       display: flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
+      &.active {
+        background: #059669;
+        color: #fff;
+      }
+    }
+
+    .owner-initials {
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      color: #fff;
     }
 
     .owner-name {
-      font-size: 0.84rem;
-      color: #374151;
-      font-weight: 500;
+      font-size: 0.88rem;
+      color: #091e3a;
+      font-weight: 700;
+      &.empty {
+        color: #94a3b8;
+        font-weight: 500;
+      }
     }
 
     .field-textarea {
@@ -1135,9 +1380,12 @@ export class VetPatientsComponent implements OnInit {
 
   readonly activeSection = signal<'patients' | 'demandes'>('patients');
 
+  readonly pageSize = 5;
+
   // State
   loading = signal(true);
   allAnimals = signal<any[]>([]);
+  allOwners = signal<Array<{ id: number; nomComplet: string; email: string; adresse: string; avatarUrl: string; animalCount: number }>>([]);
   authorizedAnimals = signal<any[]>([]);
   authHistory = signal<any[]>([]);
   currentVetId = signal<number | null>(null);
@@ -1146,7 +1394,13 @@ export class VetPatientsComponent implements OnInit {
   // Form state
   searchQuery = '';
   selectedAnimalId: number | null = null;
+  selectedOwnerId = signal<number | null>(null);
   animalDropdownOpen = signal(false);
+  ownerDropdownOpen = signal(false);
+  patientPage = signal(0);
+  animalPage = signal(0);
+  ownerPage = signal(0);
+  historyPage = signal(0);
   accessDuration = '7';
   accessScope = 'FULL_ACCESS';
   motif = '';
@@ -1168,15 +1422,84 @@ export class VetPatientsComponent implements OnInit {
     );
   });
 
+  readonly patientTotalPages = computed(() => Math.max(1, Math.ceil(this.filteredPatients().length / this.pageSize)));
+  readonly paginatedPatients = computed(() => {
+    const start = this.patientPage() * this.pageSize;
+    return this.filteredPatients().slice(start, start + this.pageSize);
+  });
+  readonly patientRangeLabel = computed(() => this.formatRange(this.patientPage(), this.filteredPatients().length));
+
+  readonly filteredAnimalOptions = computed(() => {
+    const ownerId = this.selectedOwnerId();
+    const animals = this.allAnimals();
+    if (ownerId == null) return animals;
+    return animals.filter(a => Number(a.ownerId) === Number(ownerId));
+  });
+  readonly animalTotalPages = computed(() => Math.max(1, Math.ceil(this.filteredAnimalOptions().length / this.pageSize)));
+  readonly paginatedAnimals = computed(() => {
+    const start = this.animalPage() * this.pageSize;
+    return this.filteredAnimalOptions().slice(start, start + this.pageSize);
+  });
+  readonly animalRangeLabel = computed(() => this.formatRange(this.animalPage(), this.filteredAnimalOptions().length));
+
+  readonly ownerTotalPages = computed(() => Math.max(1, Math.ceil(this.allOwners().length / this.pageSize)));
+  readonly paginatedOwners = computed(() => {
+    const start = this.ownerPage() * this.pageSize;
+    return this.allOwners().slice(start, start + this.pageSize);
+  });
+  readonly ownerRangeLabel = computed(() => this.formatRange(this.ownerPage(), this.allOwners().length));
+
+  readonly selectedOwner = computed(() => {
+    const ownerId = this.selectedOwnerId();
+    if (ownerId == null) return null;
+    const matched = this.allOwners().find(o => Number(o.id) === Number(ownerId));
+    if (matched) return matched;
+    const animal = this.allAnimals().find(a => Number(a.ownerId) === Number(ownerId));
+    if (animal) {
+      return {
+        id: Number(ownerId),
+        nomComplet: animal.displayOwnerName || 'Propriétaire',
+        email: '',
+        adresse: '',
+        avatarUrl: '',
+        animalCount: 1
+      };
+    }
+    return null;
+  });
+
+  readonly historyTotalPages = computed(() => Math.max(1, Math.ceil(this.authHistory().length / this.pageSize)));
+  readonly paginatedHistory = computed(() => {
+    const start = this.historyPage() * this.pageSize;
+    return this.authHistory().slice(start, start + this.pageSize);
+  });
+  readonly historyRangeLabel = computed(() => this.formatRange(this.historyPage(), this.authHistory().length));
+
   readonly pendingRequests = computed(() => this.authHistory().filter(h => this.isPendingStatus(h.status)));
   readonly decidedRequests = computed(() => this.authHistory().filter(h => !this.isPendingStatus(h.status)));
+
+  private formatRange(page: number, total: number): string {
+    if (total === 0) return '0 / 0';
+    const start = page * this.pageSize + 1;
+    const end = Math.min(total, (page + 1) * this.pageSize);
+    return `${start}–${end} / ${total}`;
+  }
+
+  prevPatientPage(): void { if (this.patientPage() > 0) this.patientPage.update(p => p - 1); }
+  nextPatientPage(): void { if (this.patientPage() + 1 < this.patientTotalPages()) this.patientPage.update(p => p + 1); }
+  prevAnimalPage(e: Event): void { e.stopPropagation(); if (this.animalPage() > 0) this.animalPage.update(p => p - 1); }
+  nextAnimalPage(e: Event): void { e.stopPropagation(); if (this.animalPage() + 1 < this.animalTotalPages()) this.animalPage.update(p => p + 1); }
+  prevOwnerPage(e: Event): void { e.stopPropagation(); if (this.ownerPage() > 0) this.ownerPage.update(p => p - 1); }
+  nextOwnerPage(e: Event): void { e.stopPropagation(); if (this.ownerPage() + 1 < this.ownerTotalPages()) this.ownerPage.update(p => p + 1); }
+  prevHistoryPage(): void { if (this.historyPage() > 0) this.historyPage.update(p => p - 1); }
+  nextHistoryPage(): void { if (this.historyPage() + 1 < this.historyTotalPages()) this.historyPage.update(p => p + 1); }
 
   // Getter (et non computed) : dépend de selectedAnimalId qui est une propriété simple
   // et non un signal — un computed ne se recalculerait jamais lors du changement d'animal.
   get selectedOwnerName(): string {
-    if (!this.selectedAnimalId) return '—';
-    const a = this.allAnimals().find(x => Number(x.id) === Number(this.selectedAnimalId));
-    return a?.ownerName || '—';
+    if (this.selectedAnimalId == null) return '—';
+    const animal = this.selectedAnimal;
+    return animal?.displayOwnerName || 'Propriétaire indisponible';
   }
 
   // Getter (et non computed) : dépend de selectedAnimalId (propriété simple).
@@ -1185,27 +1508,156 @@ export class VetPatientsComponent implements OnInit {
     return this.allAnimals().find(x => Number(x.id) === Number(this.selectedAnimalId)) || null;
   }
 
+  isAnimalSelected(a: any): boolean {
+    return this.selectedAnimalId != null && Number(a?.id) === Number(this.selectedAnimalId);
+  }
+
+  getAnimalOptionMeta(animal: any): string {
+    const speciesRaw = this.getAnimalSpecies(animal);
+    const species = speciesRaw ? speciesRaw.charAt(0).toUpperCase() + speciesRaw.slice(1).toLowerCase() : '';
+    const age = this.getAge(animal);
+    const ageLabel = age !== '—' ? `${age} an${Number(age) > 1 ? 's' : ''}` : '';
+    return [species, ageLabel].filter(Boolean).join(' • ');
+  }
+
+  getOwnerInitials(name: string): string {
+    const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '?';
+    if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+    return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+  }
+
   toggleAnimalDropdown(): void {
+    this.ownerDropdownOpen.set(false);
     this.animalDropdownOpen.update(v => !v);
   }
 
-  selectAnimal(a: any): void {
-    this.selectedAnimalId = a.id;
+  toggleOwnerDropdown(): void {
     this.animalDropdownOpen.set(false);
+    this.ownerDropdownOpen.update(v => !v);
+  }
+
+  selectAnimal(a: any): void {
+    const animalId = Number(a?.id);
+    if (!Number.isFinite(animalId)) return;
+    this.selectedAnimalId = animalId;
+    if (a?.ownerId != null && Number.isFinite(Number(a.ownerId))) {
+      this.selectedOwnerId.set(Number(a.ownerId));
+    }
+    this.animalDropdownOpen.set(false);
+  }
+
+  isOwnerSelected(o: { id: number }): boolean {
+    return this.selectedOwnerId() != null && Number(o?.id) === Number(this.selectedOwnerId());
+  }
+
+  selectOwner(o: { id: number }): void {
+    const ownerId = Number(o?.id);
+    if (!Number.isFinite(ownerId)) return;
+    this.selectedOwnerId.set(ownerId);
+    this.animalPage.set(0);
+    if (this.selectedAnimal && Number(this.selectedAnimal.ownerId) !== ownerId) {
+      this.selectedAnimalId = null;
+    }
+    this.ownerDropdownOpen.set(false);
+  }
+
+  clearOwnerSelection(event: Event): void {
+    event.stopPropagation();
+    this.selectedOwnerId.set(null);
+    this.animalPage.set(0);
+  }
+
+  onOwnerAvatarErr(event: Event, owner: { avatarUrl: string }): void {
+    owner.avatarUrl = '';
+    const img = event.target as HTMLImageElement | null;
+    if (img) img.style.display = 'none';
   }
 
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
-    if (!this.animalDropdownOpen()) return;
     const target = event.target as HTMLElement | null;
-    if (!target || !target.closest('.animal-select')) {
+    if (this.animalDropdownOpen() && (!target || !target.closest('.animal-select'))) {
       this.animalDropdownOpen.set(false);
+    }
+    if (this.ownerDropdownOpen() && (!target || !target.closest('.owner-select'))) {
+      this.ownerDropdownOpen.set(false);
     }
   }
 
   private authHeaders(): HttpHeaders {
     const token = this.authService.token();
     return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+  }
+
+  private normalizeAnimals(payload: any): any[] {
+    const rows = Array.isArray(payload)
+      ? payload
+      : payload?.animals || payload?.content || payload?.data || [];
+
+    if (!Array.isArray(rows)) return [];
+
+    const text = (...values: any[]): string => {
+      for (const value of values) {
+        if (value == null) continue;
+        const result = String(value).trim();
+        if (result) return result;
+      }
+      return '';
+    };
+
+    return rows
+      .map((row: any) => {
+        const animal = row?.animal || row?.pet || row || {};
+        const owner = animal?.owner || animal?.proprietaire || {};
+        const ownerFirstName = text(owner.prenom, owner.firstName);
+        const ownerLastName = text(owner.nom, owner.lastName);
+        const ownerFullName = [ownerFirstName, ownerLastName].filter(Boolean).join(' ');
+        const id = animal.id ?? animal.animalId ?? animal.animal_id;
+        const name = text(
+          animal.name,
+          animal.animalName,
+          animal.animal_name,
+          animal.nomAnimal,
+          animal.nom_animal,
+          animal.petName,
+          animal.pet_name,
+          animal.nom
+        );
+        const species = text(animal.species, animal.animalSpecies, animal.animal_species, animal.espece);
+        const ownerId = animal.ownerId ?? animal.owner_id ?? animal.proprietaireId ?? animal.proprietaire_id ?? owner.id;
+        const ownerName = text(
+          animal.ownerName,
+          animal.proprietaireName,
+          owner.nomComplet,
+          owner.fullName,
+          ownerFullName
+        );
+
+        return {
+          ...animal,
+          id,
+          name,
+          displayName: name || 'Animal sans nom',
+          species,
+          displaySpecies: species || 'Espèce inconnue',
+          birthDate: animal.birthDate ?? animal.birth_date ?? animal.dateNaissance ?? animal.date_naissance,
+      photoUrl: text(
+            animal.photoUrl,
+            animal.photo_url,
+            animal.animalPhoto,
+            animal.animal_photo,
+            animal.imageUrl,
+            animal.image_url,
+            animal.photo,
+            animal.image
+          ),
+          ownerId,
+          ownerName,
+          displayOwnerName: ownerName || (ownerId != null ? 'Propriétaire' : '')
+        };
+      })
+      .filter((animal: any) => animal.id != null);
   }
 
   ngOnInit(): void {
@@ -1223,9 +1675,16 @@ export class VetPatientsComponent implements OnInit {
     forkJoin({
       vets: this.http.get<any[]>('/api/v1/vets', { headers }).pipe(catchError(() => of([]))),
       authVets: this.http.get<any[]>('/api/utilisateurs/veterinaires', { headers }).pipe(catchError(() => of([]))),
+      owners: this.http.get<any[]>('/api/utilisateurs/proprietaires', { headers }).pipe(catchError(() => of([]))),
       animals: this.http.get<any[]>('/api/v1/animals', { headers }).pipe(catchError(() => of([]))),
-    }).subscribe(({ vets, authVets, animals }) => {
-      this.allAnimals.set(animals);
+    }).subscribe(({ vets, authVets, owners, animals }) => {
+      const animalRecords = this.normalizeAnimals(animals);
+      this.allAnimals.set(animalRecords);
+      this.animalPage.set(0);
+      this.ownerPage.set(0);
+      this.patientPage.set(0);
+      this.historyPage.set(0);
+      this.resolveOwnersFromPostgres(animalRecords, owners || []);
 
       const matchedVet = (vets as any[]).find(v =>
         (v.email || '').toLowerCase() === userEmail
@@ -1247,7 +1706,7 @@ export class VetPatientsComponent implements OnInit {
             ? `Dr. ${matchedVet.firstName || ''} ${matchedVet.lastName || ''}`.trim()
             : fullName
         );
-        this.loadAuthorizedAnimals(animals, vetIds, userEmail);
+        this.loadAuthorizedAnimals(animalRecords, vetIds, userEmail);
       } else {
         this.loading.set(false);
       }
@@ -1299,7 +1758,7 @@ export class VetPatientsComponent implements OnInit {
           history.push({
             id: auth.id,
             petName: animal.name,
-            petPhotoUrl: animal.photoUrl,
+            petPhotoUrl: this.getAnimalPhoto(animal),
             infoTypes: expiryDatePart
               ? `${scope} • Valide jusqu'au ${new Date(expiryDatePart).toLocaleDateString('fr-FR')}`
               : `${scope}`,
@@ -1321,7 +1780,7 @@ export class VetPatientsComponent implements OnInit {
       });
 
       this.authorizedAnimals.set(authorized);
-      this.authHistory.set(history.slice(0, 10));
+      this.authHistory.set(history);
       this.loading.set(false);
     });
   }
@@ -1333,7 +1792,150 @@ export class VetPatientsComponent implements OnInit {
       const years = Math.floor((Date.now() - born.getTime()) / (365.25 * 24 * 3600 * 1000));
       return String(years);
     }
-    return '?';
+    return '—';
+  }
+
+  private normalizeAvatarUrl(raw: any): string {
+    const clean = String(raw || '').split('#')[0].trim();
+    if (!clean) return '';
+    if (/^data:(application\/octet-stream|);base64,/i.test(clean)) {
+      const b64 = (clean.split(',')[1] || '').replace(/\s/g, '');
+      return `data:${this.detectImageMime(b64)};base64,${b64}`;
+    }
+    if (/^[A-Za-z0-9+/=\r\n]+$/.test(clean) && clean.length > 128) {
+      const b64 = clean.replace(/\s/g, '');
+      return `data:${this.detectImageMime(b64)};base64,${b64}`;
+    }
+    return clean;
+  }
+
+  private resolveOwnersFromPostgres(animalRecords: any[], apiOwners: any[]): void {
+    const countByOwner = new Map<number, number>();
+    animalRecords.forEach(a => {
+      if (a.ownerId != null && Number.isFinite(Number(a.ownerId))) {
+        const oid = Number(a.ownerId);
+        countByOwner.set(oid, (countByOwner.get(oid) || 0) + 1);
+      }
+    });
+
+    const ownerMap = new Map<number, { id: number; nomComplet: string; email: string; adresse: string; avatarUrl: string; animalCount: number }>();
+    (apiOwners || []).forEach(u => {
+      if (u?.id == null) return;
+      const id = Number(u.id);
+      const nomComplet = String(u.nomComplet || [u.prenom, u.nom].filter(Boolean).join(' ')).trim() || 'Propriétaire';
+      ownerMap.set(id, {
+        id,
+        nomComplet,
+        email: String(u.email || ''),
+        adresse: String(u.adresse || ''),
+        avatarUrl: this.normalizeAvatarUrl(u.avatarUrl),
+        animalCount: countByOwner.get(id) || 0
+      });
+    });
+
+    const animalOwnerIds = Array.from(countByOwner.keys());
+    const idsToFetch = animalOwnerIds.filter(id => {
+      const existing = ownerMap.get(id);
+      return !existing || !existing.avatarUrl;
+    });
+
+    const commitOwnersAndPatchAnimals = () => {
+      const list = Array.from(ownerMap.values()).sort((a, b) =>
+        a.nomComplet.localeCompare(b.nomComplet, 'fr', { sensitivity: 'base' })
+      );
+      this.allOwners.set(list);
+
+      const patch = (animals: any[]) => animals.map(item => {
+        const oid = item.ownerId != null ? Number(item.ownerId) : null;
+        const owner = oid != null ? ownerMap.get(oid) : undefined;
+        if (!owner) return item;
+        return {
+          ...item,
+          ownerName: item.ownerName || owner.nomComplet,
+          displayOwnerName: owner.nomComplet || item.displayOwnerName
+        };
+      });
+      this.allAnimals.update(patch);
+      this.authorizedAnimals.update(patch);
+    };
+
+    if (idsToFetch.length === 0) {
+      commitOwnersAndPatchAnimals();
+      return;
+    }
+
+    this.http.get<any[]>('/api/utilisateurs/profils', {
+      headers: this.authHeaders(),
+      params: { ids: idsToFetch.join(',') }
+    }).pipe(catchError(() => of([]))).subscribe(profils => {
+      (profils || []).forEach(p => {
+        if (p?.id == null) return;
+        const id = Number(p.id);
+        const nomComplet = String(p.nomComplet || [p.prenom, p.nom].filter(Boolean).join(' ')).trim() || 'Propriétaire';
+        const prev = ownerMap.get(id);
+        ownerMap.set(id, {
+          id,
+          nomComplet,
+          email: String(p.email || prev?.email || ''),
+          adresse: String(p.adresse || prev?.adresse || ''),
+          avatarUrl: this.normalizeAvatarUrl(p.avatarUrl || prev?.avatarUrl || ''),
+          animalCount: countByOwner.get(id) || prev?.animalCount || 0
+        });
+      });
+      commitOwnersAndPatchAnimals();
+    });
+  }
+
+  getAnimalName(animal: any): string {
+    const name = [
+      animal?.displayName,
+      animal?.name,
+      animal?.animalName,
+      animal?.animal_name,
+      animal?.nomAnimal,
+      animal?.nom_animal,
+      animal?.petName,
+      animal?.pet_name,
+      animal?.nom,
+    ].find(value => value != null && String(value).trim().length > 0);
+
+    return name ? String(name).trim() : 'Animal sans nom';
+  }
+
+  getAnimalSpecies(animal: any): string {
+    const species = animal?.displaySpecies || animal?.species || animal?.animalSpecies ||
+      animal?.animal_species || animal?.espece;
+    return species ? formatSpeciesLabel(String(species)) : 'Espèce inconnue';
+  }
+
+  getAnimalPhoto(animal: any): string {
+    const photo = animal?.photoUrl || animal?.photo_url || animal?.animalPhoto ||
+      animal?.animal_photo || animal?.imageUrl || animal?.image_url || animal?.photo || animal?.image;
+    const cleanPhoto = photo ? String(photo).split('#')[0].trim() : '';
+    if (cleanPhoto) {
+      if (/^data:(application\/octet-stream|);base64,/i.test(cleanPhoto)) {
+        const b64 = cleanPhoto.split(',')[1] || '';
+        const mime = this.detectImageMime(b64);
+        return `data:${mime};base64,${b64.replace(/\s/g, '')}`;
+      }
+      if (/^[A-Za-z0-9+/=\r\n]+$/.test(cleanPhoto) && cleanPhoto.length > 128) {
+        const compact = cleanPhoto.replace(/\s/g, '');
+        return `data:${this.detectImageMime(compact)};base64,${compact}`;
+      }
+      return cleanPhoto;
+    }
+
+    const species = this.getAnimalSpecies(animal).toUpperCase();
+    if (species.includes('CHAT')) return '/assets/images/luna-pet-avatar.png';
+    if (species.includes('NAC') || species.includes('RONGEUR')) return '/assets/images/milo-avatar.png';
+    return '/assets/images/buddy-avatar.png';
+  }
+
+  private detectImageMime(b64: string): string {
+    if (b64.startsWith('iVBOR')) return 'image/png';
+    if (b64.startsWith('R0lGOD')) return 'image/gif';
+    if (b64.startsWith('UklGR')) return 'image/webp';
+    return 'image/jpeg';
   }
 
   formatDate(iso: string): string {
@@ -1409,7 +2011,7 @@ export class VetPatientsComponent implements OnInit {
       birthDate: patient.birthDate || new Date().toISOString().slice(0, 10),
       microchipNumber: patient.microchipNumber || patient.microchipId || '',
       microchipStatus: (patient.microchipStatus || 'VERIFIED') as Animal['microchipStatus'],
-      photoUrl: cleanPhoto || 'assets/images/buddy-avatar.png',
+      photoUrl: this.getAnimalPhoto(patient),
       weightKg: patient.weightKg || patient.weight,
       gender: (patient.gender === 'F' || patient.gender === 'Femelle') ? 'F' : 'M',
       isEligibleForAdoption: patient.isEligibleForAdoption ?? true,
@@ -1424,11 +2026,14 @@ export class VetPatientsComponent implements OnInit {
       additionalNotes: patient.additionalNotes || ''
     };
     this.petPassService.selectAnimal(mappedAnimal);
-    this.router.navigate(['/pets'], { queryParams: { view: 'carnet' } });
+    this.router.navigate(['/vet-consultations'], { queryParams: { view: 'carnet' } });
   }
 
   resetForm(): void {
     this.selectedAnimalId = null;
+    this.selectedOwnerId.set(null);
+    this.animalPage.set(0);
+    this.ownerPage.set(0);
     this.accessDuration = '7';
     this.accessScope = 'FULL_ACCESS';
     this.motif = '';
@@ -1463,7 +2068,7 @@ export class VetPatientsComponent implements OnInit {
       grantedDate: today.toISOString().split('T')[0],
       expiryDate: expiry.toISOString().split('T')[0],
       status: 'PENDING',
-      // motif conserv? c?t? UI; le backend PetPass actuel ne stocke pas de colonne motif.
+      // motif conservé côté UI ; le backend PetPass actuel ne stocke pas de colonne motif.
     };
 
     this.http.post(`/api/v1/animals/${this.selectedAnimalId}/authorizations`, body, { headers: this.authHeaders() }).pipe(
@@ -1490,7 +2095,7 @@ export class VetPatientsComponent implements OnInit {
   }
 
   onAvatarErr(event: Event): void {
-    (event.target as HTMLImageElement).src = 'assets/images/buddy-avatar.png';
+    (event.target as HTMLImageElement).src = '/assets/images/buddy-avatar.png';
   }
 
   onClipboardErr(event: Event): void {

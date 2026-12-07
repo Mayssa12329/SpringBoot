@@ -2,7 +2,6 @@ import { Injectable, signal, computed } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, tap, catchError, of, timeout, forkJoin, map, switchMap } from 'rxjs';
 import { User, LoginResponse, UserProfile, AppNotification, UserRole } from '../models/user.model';
-import { MICROSERVICE_FRONTENDS } from '../utils/config/endpoints.config';
 
 export type { User, LoginResponse, UserProfile, AppNotification, UserRole };
 

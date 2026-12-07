@@ -3,7 +3,10 @@ package com.medivet.vetpharma.service;
 import com.medivet.vetpharma.entity.Stock;
 import com.medivet.vetpharma.exception.ResourceNotFoundException;
 import com.medivet.vetpharma.exception.StockIndisponibleException;
+import com.medivet.vetpharma.grpc.StockEventBroadcaster;
+import com.medivet.vetpharma.grpc.StockUpdatedEvent;
 import com.medivet.vetpharma.repository.StockRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,9 +16,11 @@ import java.util.List;
 public class StockService {
 
     private final StockRepository repo;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public StockService(StockRepository repo) {
+    public StockService(StockRepository repo, ApplicationEventPublisher eventPublisher) {
         this.repo = repo;
+        this.eventPublisher = eventPublisher;
     }
 
     // ── Lecture ───────────────────────────────────────────────────────────
@@ -42,6 +47,17 @@ public class StockService {
         return repo.findAll();
     }
 
+    /** Variante avec associations produit/pharmacie initialisées (streaming SuivreStocks). */
+    @Transactional(readOnly = true)
+    public List<Stock> listerTousAvecDetails() {
+        return repo.findAllWithDetails();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Stock> listerParPharmacieAvecDetails(Long pharmacieId) {
+        return repo.findByPharmacieIdWithDetails(pharmacieId);
+    }
+
     // ── Écriture ─────────────────────────────────────────────────────────
 
     /**
@@ -55,7 +71,9 @@ public class StockService {
                         "Stock introuvable pour produit=" + produitId
                         + " pharmacie=" + pharmacieId));
         stock.mettreAJourQuantite(nouvelleQuantite);
-        return repo.save(stock);
+        Stock saved = repo.save(stock);
+        publish(saved);
+        return saved;
     }
 
     /**
@@ -75,7 +93,9 @@ public class StockService {
         }
 
         stock.reserver(quantite);
-        return repo.save(stock);
+        Stock saved = repo.save(stock);
+        publish(saved);
+        return saved;
     }
 
     /**
@@ -86,7 +106,12 @@ public class StockService {
         repo.findByProduitAndPharmacieForUpdate(produitId, pharmacieId)
             .ifPresent(s -> {
                 s.liberer(quantite);
-                repo.save(s);
+                publish(repo.save(s));
             });
+    }
+
+    /** Diffuse le nouvel état du stock sur le flux gRPC SuivreStocks (après commit). */
+    private void publish(Stock stock) {
+        eventPublisher.publishEvent(new StockUpdatedEvent(StockEventBroadcaster.toProto(stock)));
     }
 }

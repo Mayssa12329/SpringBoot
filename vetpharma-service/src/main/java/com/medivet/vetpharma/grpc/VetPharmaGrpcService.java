@@ -40,15 +40,18 @@ public class VetPharmaGrpcService extends VetPharmaServiceGrpc.VetPharmaServiceI
     private final PharmacieService   pharmacieService;
     private final StockService       stockService;
     private final ReservationService reservationService;
+    private final StockEventBroadcaster stockBroadcaster;
 
     public VetPharmaGrpcService(ProduitService     produitService,
                                 PharmacieService   pharmacieService,
                                 StockService       stockService,
-                                ReservationService reservationService) {
+                                ReservationService reservationService,
+                                StockEventBroadcaster stockBroadcaster) {
         this.produitService     = produitService;
         this.pharmacieService   = pharmacieService;
         this.stockService       = stockService;
         this.reservationService = reservationService;
+        this.stockBroadcaster   = stockBroadcaster;
     }
 
     // ══════════════════════════════════════════════════════════════════════
@@ -253,24 +256,28 @@ public class VetPharmaGrpcService extends VetPharmaServiceGrpc.VetPharmaServiceI
     // ══════════════════════════════════════════════════════════════════════
 
     /**
-     * RPC streaming serveur : envoie l'état courant de tous les stocks
-     * de la pharmacie demandée (ou de toutes si {@code pharmacieId == 0}),
-     * puis ferme le flux.
+     * RPC streaming serveur : envoie d'abord l'état courant des stocks de la pharmacie
+     * demandée (ou de toutes si {@code pharmacieId == 0}), puis <b>maintient le flux ouvert</b>
+     * en s'abonnant au {@link StockEventBroadcaster}. Chaque changement de stock ultérieur
+     * est poussé en temps réel jusqu'à ce que le client se déconnecte.
      */
     @Override
     public void suivreStocks(SuivreStocksRequest req,
                              StreamObserver<StockResponse> obs) {
         try {
-            List<Stock> stocks = req.getPharmacieId() == 0
-                    ? stockService.listerTous()
-                    : stockService.listerParPharmacie(req.getPharmacieId());
+            long pharmacieId = req.getPharmacieId();
+            List<Stock> stocks = pharmacieId == 0
+                    ? stockService.listerTousAvecDetails()
+                    : stockService.listerParPharmacieAvecDetails(pharmacieId);
 
+            // Instantane initial
             for (Stock s : stocks) {
                 obs.onNext(toStockResponse(s));
             }
-            obs.onCompleted();
-            log.debug("suivreStocks : {} stock(s) envoyé(s) pour pharmacieId={}",
-                      stocks.size(), req.getPharmacieId());
+            // Puis abonnement temps réel (le flux reste ouvert)
+            stockBroadcaster.subscribe(obs, pharmacieId);
+            log.debug("suivreStocks : abonnement ouvert (pharmacieId={}, snapshot={})",
+                      pharmacieId, stocks.size());
         } catch (Exception e) {
             handleError("suivreStocks", e, obs);
         }
@@ -296,13 +303,7 @@ public class VetPharmaGrpcService extends VetPharmaServiceGrpc.VetPharmaServiceI
     }
 
     private static StockResponse toStockResponse(Stock s) {
-        return StockResponse.newBuilder()
-                .setStockId(id(s.getStockId()))
-                .setProduitId(id(s.getProduit().getProduitId()))
-                .setPharmacieId(id(s.getPharmacie().getPharmacieId()))
-                .setQuantiteDispo(s.getQuantiteDispo())
-                .setStatut(s.getStatut().name())
-                .build();
+        return StockEventBroadcaster.toProto(s);
     }
 
     private static ReservationResponse toReservationResponse(Reservation r) {

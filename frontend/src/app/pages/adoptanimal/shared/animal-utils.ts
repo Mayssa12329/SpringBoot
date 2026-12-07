@@ -1,17 +1,21 @@
 export const KNOWN_SPECIES = ['chien', 'chat', 'lapin'] as const;
 
 const LABELS: Record<string, { label: string; emoji: string }> = {
-  chien: { label: 'Dog', emoji: '🐶' },
-  chat: { label: 'Cat', emoji: '🐱' },
-  lapin: { label: 'Rabbit', emoji: '🐰' }
+  chien: { label: 'Chien', emoji: '🐶' },
+  chat: { label: 'Chat', emoji: '🐱' },
+  lapin: { label: 'Lapin', emoji: '🐰' }
 };
 
 export function speciesInfo(espece: string): { label: string; emoji: string } {
-  return LABELS[espece.trim().toLowerCase()] ?? { label: espece, emoji: '🐾' };
+  const normalized = espece.trim().toLowerCase();
+  return LABELS[normalized] ?? {
+    label: normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Animal',
+    emoji: '🐾'
+  };
 }
 
 export function formatAge(age: number | null): string {
-  if (age == null) return 'Age unknown';
-  if (age < 1) return '< 1 year';
-  return age === 1 ? '1 year' : `${age} years`;
+  if (age == null) return 'Âge inconnu';
+  if (age < 1) return 'Moins d’un an';
+  return age === 1 ? '1 an' : `${age} ans`;
 }

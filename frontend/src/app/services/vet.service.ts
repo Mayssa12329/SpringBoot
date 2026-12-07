@@ -44,6 +44,18 @@ export class VetService {
     });
   }
 
+  createVet(request: Partial<Vet>): Observable<Vet> {
+    return this.http.post<Vet>(`${this.apiBase}/vets`, request, {
+      headers: this.authHeaders()
+    });
+  }
+
+  updateVet(id: number, request: Partial<Vet>): Observable<Vet> {
+    return this.http.put<Vet>(`${this.apiBase}/vets/${id}`, request, {
+      headers: this.authHeaders()
+    });
+  }
+
   /**
    * Profils des vétérinaires actifs depuis auth-service (PostgreSQL),
    * incluant leur avatar de profil (avatar_url). Accessible à tout utilisateur authentifié.
@@ -216,6 +228,13 @@ export class VetService {
   /** Returns all appointments for an owner — US16. */
   getAppointmentsByOwner(ownerId: number): Observable<AppointmentResponse[]> {
     return this.http.get<AppointmentResponse[]>(`${this.apiBase}/appointments/owner/${ownerId}`, {
+      headers: this.authHeaders()
+    });
+  }
+
+  /** Returns all appointments for a vet — scénario Vétérinaire. */
+  getAppointmentsByVet(vetId: number): Observable<AppointmentResponse[]> {
+    return this.http.get<AppointmentResponse[]>(`${this.apiBase}/appointments/vet/${vetId}`, {
       headers: this.authHeaders()
     });
   }

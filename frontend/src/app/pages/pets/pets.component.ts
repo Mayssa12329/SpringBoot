@@ -1,4 +1,4 @@
-import { Component, signal, inject, OnInit } from '@angular/core';
+import { Component, signal, computed, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { PetPassHomeComponent } from './petpass-home.component';
@@ -8,6 +8,7 @@ import { PetPassVaccinationsComponent } from './petpass-vaccinations.component';
 import { PetPassConsultationsComponent } from './petpass-consultations.component';
 import { Animal } from '../../models/animal.model';
 import { PetPassService } from '../../services/petpass.service';
+import { AuthService } from '../../services/auth.service';
 
 @Component({
   selector: 'app-pets',
@@ -21,33 +22,33 @@ import { PetPassService } from '../../services/petpass.service';
     PetPassConsultationsComponent
   ],
   template: `
-    @if (currentView() === 'home') {
+    @if (!isVet() && currentView() === 'home') {
       <app-petpass-home 
         (viewDetails)="showCarnet()" 
         (viewAllPets)="showAllPets()"
         (viewVaccinations)="showVaccinations()"
         (viewConsultations)="showConsultations()"
       ></app-petpass-home>
-    } @else if (currentView() === 'all-pets') {
+    } @else if (!isVet() && currentView() === 'all-pets') {
       <app-petpass-all-pets 
         (back)="showHome()" 
         (openCarnet)="showCarnet($event)"
         (addPet)="showHomeAndAddPet()"
       ></app-petpass-all-pets>
-    } @else if (currentView() === 'vaccinations') {
+    } @else if (!isVet() && currentView() === 'vaccinations') {
       <app-petpass-vaccinations 
         (back)="showHome()" 
         (openCarnet)="showCarnet($event)"
       ></app-petpass-vaccinations>
-    } @else if (currentView() === 'consultations') {
+    } @else if (currentView() === 'carnet') {
+      <app-petpass-view
+        (back)="showHome()"
+      ></app-petpass-view>
+    } @else {
       <app-petpass-consultations 
         (back)="showHome()" 
         (openCarnet)="showCarnet($event)"
       ></app-petpass-consultations>
-    } @else {
-      <app-petpass-view 
-        (back)="showHome()"
-      ></app-petpass-view>
     }
   `
 })
@@ -55,13 +56,21 @@ export class PetsComponent implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private petPassService = inject(PetPassService);
+  private authService = inject(AuthService);
 
-  // Par défaut : la page d'accueil PetPass d'origine
+  readonly isVet = computed(() => (this.authService.userRole() || '').toUpperCase() === 'VETERINAIRE');
+
+  // Par défaut : la page d'accueil PetPass pour le propriétaire, ou Consultations pour le vétérinaire
   currentView = signal<'home' | 'all-pets' | 'carnet' | 'vaccinations' | 'consultations'>('home');
 
   ngOnInit(): void {
     this.route.queryParams.subscribe(params => {
+      const vet = this.isVet();
       const view = (params['view'] || '').toLowerCase();
+      if (vet) {
+        this.currentView.set(view === 'carnet' ? 'carnet' : 'consultations');
+        return;
+      }
       if (view === 'all-pets' || view === 'all' || view === 'animaux') {
         this.currentView.set('all-pets');
       } else if (view === 'vaccinations' || view === 'vaccins') {
@@ -71,13 +80,15 @@ export class PetsComponent implements OnInit {
       } else if (view === 'carnet') {
         this.currentView.set('carnet');
       } else {
-        const role = (localStorage.getItem('userRole') || '').toUpperCase();
-        this.currentView.set(role === 'VETERINAIRE' ? 'consultations' : 'home');
+        this.currentView.set('home');
       }
     });
   }
 
   private setView(view: 'home' | 'all-pets' | 'carnet' | 'vaccinations' | 'consultations'): void {
+    if (this.isVet() && view !== 'consultations' && view !== 'carnet') {
+      view = 'consultations';
+    }
     this.currentView.set(view);
     if ((this.route.snapshot.queryParams['view'] || '') !== view) {
       this.router.navigate([], {
@@ -89,6 +100,11 @@ export class PetsComponent implements OnInit {
   }
 
   showHome(): void {
+    // Pour le vétérinaire, « retour » renvoie vers sa liste de patients autorisés
+    if (this.isVet()) {
+      this.router.navigate(['/vet-patients']);
+      return;
+    }
     this.setView('home');
   }
 

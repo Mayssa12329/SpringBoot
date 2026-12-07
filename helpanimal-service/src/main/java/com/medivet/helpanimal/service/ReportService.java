@@ -25,6 +25,7 @@ import com.medivet.helpanimal.exception.ForbiddenActionException;
 import com.medivet.helpanimal.exception.InvalidTransitionException;
 import com.medivet.helpanimal.exception.NotFoundException;
 import com.medivet.helpanimal.event.MissionStatusRelayEvent;
+import com.medivet.helpanimal.repository.MissionAssignmentRepository;
 import com.medivet.helpanimal.repository.ReportRepository;
 import com.medivet.helpanimal.repository.ReportStatusHistoryRepository;
 import com.medivet.helpanimal.security.CurrentUser;
@@ -38,9 +39,13 @@ import com.medivet.helpanimal.dto.StatusChangeRequest;
 import com.medivet.helpanimal.dto.StatusHistoryResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.multipart.MultipartFile;
 
 /** Signalements : creation (US19, US20), carte (US21), proximite (US22), suivi (US24). */
@@ -67,6 +72,9 @@ public class ReportService {
     private final ApplicationEventPublisher eventPublisher;
     private final HelpAnimalProperties properties;
     private final Clock clock;
+
+    @Autowired(required = false)
+    private MissionAssignmentRepository missionAssignmentRepository;
 
     public ReportService(ReportRepository reportRepository,
                          ReportStatusHistoryRepository historyRepository,
@@ -287,7 +295,7 @@ public class ReportService {
             eventPublisher.publishEvent(new MissionStatusRelayEvent(
                 report.getId(), report.getAssigneeId(), StatutMission.TERMINEE));
             // Lien HelpAnimal -> PetPass, une fois le changement d'etat valide en base
-            eventPublisher.publishEvent(new RescueCompletedEvent(report.getId()));
+            eventPublisher.publishEvent(new RescueCompletedEvent(report.getId(), authorizationCourante()));
         }
         return mapper.toFullDetail(report, historyRepository.findByReportIdOrderByChangedAtAscIdAsc(id));
     }
@@ -322,7 +330,45 @@ public class ReportService {
         historyRepository.save(history);
         if (target == ReportStatus.TERMINE) {
             // Lien HelpAnimal -> PetPass une fois l'etat valide en base (comme le flux manuel)
-            eventPublisher.publishEvent(new RescueCompletedEvent(report.getId()));
+            eventPublisher.publishEvent(new RescueCompletedEvent(report.getId(), authorizationCourante()));
+        }
+        return true;
+    }
+
+    /**
+     * En-tete Authorization de la requete courante, capture au moment de la transition puis
+     * transmis au listener asynchrone : l'appel HelpAnimal -> PetPass part ainsi avec le jeton de
+     * l'appelant (role professionnel) au lieu d'un jeton systeme sans role, refuse par P02.
+     * Hors requete HTTP (flux systeme) : null, le client retombe sur son jeton par defaut.
+     */
+    private static String authorizationCourante() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            return attrs.getRequest().getHeader(HttpHeaders.AUTHORIZATION);
+        }
+        return null;
+    }
+
+    /**
+     * Reattribution automatique apres expiration du delai de 15 minutes cote RescueCoordination :
+     * remet le signalement a QUALIFIE et libere l'affectation dans mission_assignment.
+     */
+    @Transactional
+    public boolean releaseOnTimeout(Long reportId, String comment) {
+        if (reportId == null) {
+            return false;
+        }
+        Report report = reportRepository.findById(reportId).orElse(null);
+        if (report == null || report.getStatus() != ReportStatus.ATTRIBUE) {
+            return false;
+        }
+        Long actorId = report.getAssigneeId() != null ? report.getAssigneeId() : report.getReporterId();
+        Instant now = clock.instant();
+        historyRepository.save(new ReportStatusHistory(
+            reportId, ReportStatus.ATTRIBUE, ReportStatus.QUALIFIE, actorId, comment, now));
+        report.unassignToQualified(now);
+        reportRepository.save(report);
+        if (missionAssignmentRepository != null) {
+            missionAssignmentRepository.deleteByReportId(reportId);
         }
         return true;
     }

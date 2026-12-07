@@ -14,7 +14,9 @@ import com.medivet.rescue.model.MissionEventType;
 import com.medivet.rescue.model.MissionStatus;
 import com.medivet.rescue.repository.MissionEventRepository;
 import com.medivet.rescue.repository.MissionRepository;
+import com.medivet.rescue.service.MissionNotification;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,95 +33,42 @@ public class MissionRestController {
     private final MissionRepository missionRepository;
     private final MissionEventRepository eventRepository;
     private final Clock clock;
-    private final RestClient helpAnimalClient;
+    private final ApplicationEventPublisher eventPublisher;
     private final RestClient authServiceClient;
 
     // Intervenants lus depuis auth-service (source reelle) — aucune donnee statique
     public MissionRestController(MissionRepository missionRepository,
                                  MissionEventRepository eventRepository,
                                  Clock clock,
-                                 @Value("${services.helpanimal.url:http://helpanimal-service:8084}") String helpAnimalUrl,
+                                 ApplicationEventPublisher eventPublisher,
                                  @Value("${services.auth.url:http://auth-service:8081}") String authServiceUrl) {
         this.missionRepository = missionRepository;
         this.eventRepository = eventRepository;
         this.clock = clock;
+        this.eventPublisher = eventPublisher;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(4000);
-        this.helpAnimalClient = RestClient.builder().baseUrl(helpAnimalUrl).requestFactory(factory).build();
         this.authServiceClient = RestClient.builder().baseUrl(authServiceUrl).requestFactory(factory).build();
     }
 
     @GetMapping
-    @Transactional
-    public List<MissionResponse> listMissions(
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        syncReportsFromHelpAnimal(authorization);
+    @Transactional(readOnly = true)
+    public List<MissionResponse> listMissions() {
         return missionRepository.findAll().stream()
             .map(this::toResponse)
             .toList();
     }
 
     @GetMapping("/kpis")
-    @Transactional
-    public KpiResponse getKpis(
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        syncReportsFromHelpAnimal(authorization);
+    @Transactional(readOnly = true)
+    public KpiResponse getKpis() {
         long total = missionRepository.count();
         long completed = missionRepository.countByStatus(MissionStatus.COMPLETED);
         long active = Math.max(0, total - completed);
         int available = (int) missionRepository.countByStatus(MissionStatus.ASSIGNED);
         String avgTime = active > 0 ? "6 min" : "--";
         return new KpiResponse(active, available, (int) completed, avgTime);
-    }
-
-    @SuppressWarnings("unchecked")
-    private void syncReportsFromHelpAnimal(String authorization) {
-        try {
-            RestClient.RequestHeadersSpec<?> request = helpAnimalClient.get().uri("/api/v1/reports");
-            // HelpAnimal exige un jeton (isAuthenticated) : on propage celui de l'appelant,
-            // comme le fait AdminService pour ses appels sortants.
-            if (authorization != null && !authorization.isBlank()) {
-                request = request.header(HttpHeaders.AUTHORIZATION, authorization);
-            }
-            List<Map<String, Object>> reports = request.retrieve().body(List.class);
-            if (reports == null || reports.isEmpty()) {
-                return;
-            }
-            Instant now = clock.instant();
-            for (Map<String, Object> r : reports) {
-                Object idObj = r.get("id");
-                if (!(idObj instanceof Number num)) continue;
-                long reportId = num.longValue();
-                if (missionRepository.findByReportId(reportId).isPresent()) {
-                    continue;
-                }
-                double lat = r.get("latitude") instanceof Number n ? n.doubleValue() : 34.747;
-                double lng = r.get("longitude") instanceof Number n ? n.doubleValue() : 10.758;
-                int sev = r.get("severity") instanceof Number n ? n.intValue() : 2;
-                String species = r.get("species") != null ? String.valueOf(r.get("species")) : "Animal";
-                String category = r.get("category") != null ? String.valueOf(r.get("category")) : "";
-                String label = category.isBlank() ? species : species + " (" + category + ")";
-
-                Mission mission = new Mission(reportId, lat, lng, sev, label, now);
-                String statusStr = r.get("status") != null ? String.valueOf(r.get("status")) : "NOUVEAU";
-                if ("EN_COURS".equalsIgnoreCase(statusStr)) {
-                    mission.moveTo(MissionStatus.IN_PROGRESS, now);
-                } else if ("TERMINE".equalsIgnoreCase(statusStr)) {
-                    mission.moveTo(MissionStatus.COMPLETED, now);
-                }
-                Mission saved = missionRepository.save(mission);
-                eventRepository.save(new MissionEvent(
-                    saved.getId(),
-                    MissionEventType.PUBLISHED,
-                    null,
-                    "Signalement #" + reportId + " recupere depuis HelpAnimal: " + label,
-                    now
-                ));
-            }
-        } catch (Exception ignored) {
-            // HelpAnimal service indisponible — on garde uniquement les missions locales de rescue_db
-        }
     }
 
     @GetMapping("/responders")
@@ -209,14 +158,17 @@ public class MissionRestController {
 
         Mission saved = missionRepository.save(mission);
 
+        MissionEventType eventType = req.responderId() != null ? MissionEventType.ASSIGNED : MissionEventType.PUBLISHED;
+        String eventMessage = "Nouvelle mission créée: " + req.title() + " (" + req.location() + ")";
         MissionEvent event = new MissionEvent(
             saved.getId(),
-            req.responderId() != null ? MissionEventType.ASSIGNED : MissionEventType.PUBLISHED,
+            eventType,
             req.responderId(),
-            "Nouvelle mission créée: " + req.title() + " (" + req.location() + ")",
+            eventMessage,
             now
         );
         eventRepository.save(event);
+        eventPublisher.publishEvent(MissionNotification.of(saved, eventType, req.responderId(), eventMessage, now));
 
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(saved, req.title(), req.location()));
     }
@@ -231,14 +183,16 @@ public class MissionRestController {
         mission.assignTo(req.responderId(), now);
         Mission saved = missionRepository.save(mission);
 
+        String assignMessage = "Mission " + mission.getMissionId() + " assignée à l'intervenant #" + req.responderId();
         MissionEvent event = new MissionEvent(
             saved.getId(),
             MissionEventType.ASSIGNED,
             req.responderId(),
-            "Mission " + mission.getMissionId() + " assignée à l'intervenant #" + req.responderId(),
+            assignMessage,
             now
         );
         eventRepository.save(event);
+        eventPublisher.publishEvent(MissionNotification.of(saved, MissionEventType.ASSIGNED, req.responderId(), assignMessage, now));
 
         return ResponseEntity.ok(toResponse(saved));
     }
@@ -254,14 +208,18 @@ public class MissionRestController {
         mission.moveTo(status, now);
         Mission saved = missionRepository.save(mission);
 
+        MissionEventType eventType = status == MissionStatus.COMPLETED
+            ? MissionEventType.COMPLETED : MissionEventType.IN_PROGRESS;
+        String statusMessage = "Statut mission " + mission.getMissionId() + " mis à jour: " + status;
         MissionEvent event = new MissionEvent(
             saved.getId(),
-            status == MissionStatus.COMPLETED ? MissionEventType.COMPLETED : MissionEventType.IN_PROGRESS,
+            eventType,
             mission.getIntervenantId(),
-            "Statut mission " + mission.getMissionId() + " mis à jour: " + status,
+            statusMessage,
             now
         );
         eventRepository.save(event);
+        eventPublisher.publishEvent(MissionNotification.of(saved, eventType, mission.getIntervenantId(), statusMessage, now));
 
         return ResponseEntity.ok(toResponse(saved));
     }

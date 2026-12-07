@@ -31,14 +31,19 @@ public class RestClientConfig {
         return client(url);
     }
 
+    @Bean("notificationClient")
+    RestClient notificationClient(@Value("${services.notification.url}") String url) {
+        return client(url);
+    }
+
     private RestClient client(String url) {
         // JdkClientHttpRequestFactory (java.net.http.HttpClient) supporte PATCH, contrairement a
         // SimpleClientHttpRequestFactory (HttpURLConnection) qui leve "Invalid HTTP method: PATCH".
         HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(2))
+                .connectTimeout(Duration.ofSeconds(4))
                 .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
-        factory.setReadTimeout(Duration.ofSeconds(4));
+        factory.setReadTimeout(Duration.ofSeconds(12));
         return RestClient.builder().baseUrl(url).requestFactory(factory).build();
     }
 }

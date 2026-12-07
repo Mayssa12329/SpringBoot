@@ -27,6 +27,12 @@ public class Produit {
     @Column(precision = 10, scale = 2)
     private BigDecimal prix;
 
+    @Column(name = "image_data", columnDefinition = "bytea")
+    private byte[] imageData;
+
+    @Column(name = "image_content_type", length = 100)
+    private String imageContentType;
+
     protected Produit() {}
 
     public Produit(String nom, String description, String categorie, String unite) {
@@ -60,4 +66,10 @@ public class Produit {
     public String     getUnite()       { return unite; }
     public BigDecimal getPrix()        { return prix; }
     public void       setPrix(BigDecimal prix) { this.prix = prix; }
+    public byte[]     getImageData() { return imageData; }
+    public String     getImageContentType() { return imageContentType; }
+    public void       setImage(byte[] imageData, String imageContentType) {
+        this.imageData = imageData;
+        this.imageContentType = imageContentType;
+    }
 }

@@ -15,6 +15,7 @@ import { availableActions } from '../core/report-actions';
 import { apiErrorMessage, ReportService } from '../core/report.service';
 import { Icon } from '../shared/icon';
 import { HelpAnimalStore } from './help-animal.store';
+import { formatSpeciesLabel } from '../../../utils/display-labels';
 
 const LIFECYCLE: ReportStatus[] = ['NOUVEAU', 'QUALIFIE', 'ATTRIBUE', 'EN_COURS', 'TERMINE'];
 
@@ -33,6 +34,7 @@ export class ReportDrawer {
 
   protected readonly categoryLabels = CATEGORY_LABELS;
   protected readonly statusLabels = STATUS_LABELS;
+  protected readonly speciesLabel = formatSpeciesLabel;
   protected readonly lifecycle = LIFECYCLE;
 
   protected readonly selectedId = this.store.selectedReportId;
@@ -114,7 +116,7 @@ export class ReportDrawer {
     if (this.reasonFor() === 'hide') {
       this.run(
         this.reportService.hide(report.id, reason),
-        `Signalement #${report.id} masqué.`,
+        'Signalement masqué.',
         true,
       );
     } else {

@@ -186,11 +186,11 @@ interface PharmacyOfferRow {
         @if (loading()) {
           <div class="state-box">
             <div class="spinner"></div>
-            <span>Chargement des pharmacies et stocks depuis PostgreSQL...</span>
+            <span>Chargement des offres...</span>
           </div>
         } @else if (filteredOffers().length === 0) {
           <div class="state-box">
-            <p>Aucune offre trouvée en base de données.</p>
+            <p>Aucune offre disponible.</p>
           </div>
         } @else {
           <div class="table-scroll">
@@ -763,7 +763,7 @@ export class VetPharmaPharmaciesComponent implements OnInit {
         row.quantiteDispo = Math.max(0, row.quantiteDispo - 1);
         row.statut = row.quantiteDispo === 0 ? 'RUPTURE' : (row.quantiteDispo <= 15 ? 'FAIBLE' : 'DISPONIBLE');
         this.offers.set([...this.offers()]);
-        this.toast(`Réservation #${res.reservationId} confirmée chez ${row.pharmacieNom} (15 min)`, false);
+        this.toast(`Réservation confirmée chez ${row.pharmacieNom}.`, false);
       }
     });
   }

@@ -31,6 +31,12 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
     @Query("SELECT s FROM Stock s JOIN FETCH s.produit JOIN FETCH s.pharmacie")
     List<Stock> findAllWithDetails();
 
+    @Query("SELECT s FROM Stock s JOIN FETCH s.produit JOIN FETCH s.pharmacie WHERE s.pharmacie.pharmacieId = :pharmacieId")
+    List<Stock> findByPharmacieIdWithDetails(@Param("pharmacieId") Long pharmacieId);
+
+    @Query("SELECT s FROM Stock s JOIN FETCH s.produit JOIN FETCH s.pharmacie WHERE s.pharmacie.ownerId = :ownerId")
+    List<Stock> findByPharmacieOwnerIdWithDetails(@Param("ownerId") Long ownerId);
+
     @Query("SELECT s FROM Stock s JOIN FETCH s.produit JOIN FETCH s.pharmacie WHERE s.stockId = :stockId")
     Optional<Stock> findByIdWithDetails(@Param("stockId") Long stockId);
 

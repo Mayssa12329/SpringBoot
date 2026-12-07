@@ -2,7 +2,7 @@
 
   <!-- ── Success / Error Toast ── -->
       <div class="toast toast-success" *ngIf="bookingSuccess">
-    <span>✅ Rendez-vous confirmé avec succès !</span>
+    <span>Rendez-vous confirmé.</span>
     <button type="button" class="toast-link" (click)="goToConsultations()">
       Voir mes consultations →
     </button>
@@ -226,7 +226,7 @@
             {{ petsLoading ? 'Chargement de vos animaux…' : 'Sélectionnez votre animal' }}
           </option>
           <option *ngFor="let pet of pets" [ngValue]="pet.id">
-            {{ pet.name }} · {{ pet.species }}
+            {{ pet.name }} · {{ speciesLabel(pet.species) }}
           </option>
         </select>
         <p class="pet-selection-hint" *ngIf="!petsLoading && pets.length === 0">
@@ -263,7 +263,7 @@
             <span>{{ wl.slotStartTime | date:'dd/MM/yyyy à HH:mm' }} · {{ getSpecialtyLabel(wl.consultationType) }}</span>
           </div>
           <div class="activity-actions">
-            <span class="badge-status" [class.offered]="wl.status === 'OFFERED'">{{ wl.status }}</span>
+            <span class="badge-status" [class.offered]="wl.status === 'OFFERED'">{{ waitingListStatusLabel(wl.status) }}</span>
             <button *ngIf="wl.status === 'OFFERED'" type="button" class="btn-mini-accept" (click)="acceptWaitingOffer(wl)">Accepter</button>
             <button *ngIf="wl.status === 'WAITING' || wl.status === 'OFFERED'" type="button" class="btn-mini-cancel" (click)="cancelWaitingEntry(wl)">Quitter</button>
           </div>

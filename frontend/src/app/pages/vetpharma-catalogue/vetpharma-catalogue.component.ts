@@ -6,6 +6,7 @@ import { catchError, forkJoin, of } from 'rxjs';
 import { SearchService } from '../../services/search.service';
 import { AuthService } from '../../services/auth.service';
 import { PetPassService } from '../../services/petpass.service';
+import { formatSpeciesLabel } from '../../utils/display-labels';
 
 interface CatalogueItem {
   stockId: number;
@@ -124,7 +125,7 @@ interface DisplayMedication {
           <select class="filter-select" [(ngModel)]="selectedAnimal">
             <option value="">Toutes les animaux</option>
             @for (a of animals(); track a.id) {
-              <option [value]="a.species">{{ a.name }} ({{ a.species }})</option>
+              <option [value]="a.species">{{ a.name }} ({{ speciesLabel(a.species) }})</option>
             }
           </select>
         </div>
@@ -171,7 +172,7 @@ interface DisplayMedication {
         @if (loading()) {
           <div class="state-box">
             <div class="spinner"></div>
-            <span>Chargement des médicaments depuis PostgreSQL...</span>
+            <span>Chargement des médicaments...</span>
           </div>
         } @else if (filteredMedications().length === 0) {
           <div class="state-box">
@@ -241,7 +242,7 @@ interface DisplayMedication {
               <div class="modal-pharma-box">
                 <div><strong>Pharmacie :</strong> {{ selectedMed()!.pharmacieNom }}</div>
                 <div><strong>Adresse :</strong> {{ selectedMed()!.pharmacieAdresse }}, {{ selectedMed()!.pharmacieVille }}</div>
-                <div><strong>Téléphone :</strong> {{ selectedMed()!.pharmacieTelephone || 'N/A' }}</div>
+                <div><strong>Téléphone :</strong> {{ selectedMed()!.pharmacieTelephone || 'Non renseigné' }}</div>
                 <div><strong>Stock disponible :</strong> {{ selectedMed()!.quantiteDispo }} ({{ selectedMed()!.statut }})</div>
               </div>
 
@@ -252,7 +253,7 @@ interface DisplayMedication {
                   <select class="modal-assoc-select" [(ngModel)]="assocAnimalId">
                     <option value="">— Sélectionner un animal —</option>
                     @for (a of animals(); track a.id) {
-                      <option [value]="a.id">{{ a.name }} ({{ a.species }})</option>
+                      <option [value]="a.id">{{ a.name }} ({{ speciesLabel(a.species) }})</option>
                     }
                   </select>
                   <button
@@ -720,6 +721,8 @@ interface DisplayMedication {
   `]
 })
 export class VetPharmaCatalogueComponent implements OnInit {
+  readonly speciesLabel = formatSpeciesLabel;
+
   private readonly http = inject(HttpClient);
   private readonly searchService = inject(SearchService);
   private readonly auth = inject(AuthService);

@@ -9,7 +9,7 @@ export function matchesSearch(report: ReportSummary, search: string): boolean {
   const text = search.trim().toLowerCase();
   return (
     !text ||
-    `#${report.id} ${report.species} ${CATEGORY_LABELS[report.category]} ${STATUS_LABELS[report.status]}`
+    `${report.id} ${report.species} ${CATEGORY_LABELS[report.category]} ${STATUS_LABELS[report.status]}`
       .toLowerCase()
       .includes(text)
   );

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { distanceMeters, formatDistance, timeAgo } from '../core/geo';
 import { CATEGORY_LABELS, Coordinates, ReportSummary, STATUS_LABELS } from '../core/models';
+import { formatSpeciesLabel } from '../../../utils/display-labels';
 
 /** Une ligne de signalement : recents, mes signalements, signalements proches. */
 @Component({
@@ -11,7 +12,7 @@ import { CATEGORY_LABELS, Coordinates, ReportSummary, STATUS_LABELS } from '../c
       <img [src]="report().photoUrl" [alt]="title()" loading="lazy" />
       <span class="text">
         <strong><i class="dot" [attr.data-category]="report().category"></i>{{ title() }}</strong>
-        <small class="species">{{ report().species }} · gravité {{ report().severity }}/5</small>
+        <small class="species">{{ speciesLabel() }} · gravité {{ report().severity }}/5</small>
         <small>{{ meta() }}</small>
       </span>
       <span class="pill" [attr.data-status]="report().status">{{ statusLabel() }}</span>
@@ -110,6 +111,7 @@ export class ReportRow {
 
   readonly title = computed(() => CATEGORY_LABELS[this.report().category]);
   readonly statusLabel = computed(() => STATUS_LABELS[this.report().status]);
+  readonly speciesLabel = computed(() => formatSpeciesLabel(this.report().species));
   readonly meta = computed(() => {
     const report = this.report();
     const position = { lat: report.latitude, lng: report.longitude };

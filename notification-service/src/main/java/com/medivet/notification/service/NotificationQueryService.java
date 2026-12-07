@@ -1,6 +1,7 @@
 package com.medivet.notification.service;
 
 import com.medivet.notification.dto.NotificationPreferenceRequest;
+import com.medivet.notification.dto.NotificationStats;
 import com.medivet.notification.model.Notification;
 import com.medivet.notification.model.NotificationPreference;
 import com.medivet.notification.repository.NotificationPreferenceRepository;
@@ -27,6 +28,12 @@ public class NotificationQueryService {
 
     public long unreadCount(Long recipientId) {
         return notifications.countByRecipientIdAndLuFalse(recipientId);
+    }
+
+    public NotificationStats stats() {
+        long read = notifications.countByLuTrue();
+        long unread = notifications.countByLuFalse();
+        return new NotificationStats(read + unread, read, unread);
     }
 
     @Transactional

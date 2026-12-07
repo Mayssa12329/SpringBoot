@@ -4,6 +4,8 @@ import com.medivet.vetpharma.entity.Pharmacie;
 import com.medivet.vetpharma.entity.Produit;
 import com.medivet.vetpharma.entity.Reservation;
 import com.medivet.vetpharma.enums.StatutReservation;
+import com.medivet.vetpharma.event.MedivetEventPublisher;
+import com.medivet.vetpharma.event.MedivetNotificationEvent;
 import com.medivet.vetpharma.exception.ReservationExpireeException;
 import com.medivet.vetpharma.exception.ResourceNotFoundException;
 import com.medivet.vetpharma.repository.PharmacieRepository;
@@ -11,6 +13,7 @@ import com.medivet.vetpharma.repository.ProduitRepository;
 import com.medivet.vetpharma.repository.ReservationRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,15 +39,26 @@ public class ReservationService {
     private final ProduitRepository     produitRepo;
     private final PharmacieRepository   pharmacieRepo;
     private final StockService          stockService;
+    private final MedivetEventPublisher eventPublisher;
 
     public ReservationService(ReservationRepository reservationRepo,
                               ProduitRepository     produitRepo,
                               PharmacieRepository   pharmacieRepo,
                               StockService          stockService) {
+        this(reservationRepo, produitRepo, pharmacieRepo, stockService, null);
+    }
+
+    @Autowired
+    public ReservationService(ReservationRepository reservationRepo,
+                              ProduitRepository     produitRepo,
+                              PharmacieRepository   pharmacieRepo,
+                              StockService          stockService,
+                              MedivetEventPublisher eventPublisher) {
         this.reservationRepo = reservationRepo;
         this.produitRepo     = produitRepo;
         this.pharmacieRepo   = pharmacieRepo;
         this.stockService    = stockService;
+        this.eventPublisher  = eventPublisher;
     }
 
     // ── US37 : Créer (idempotent) ─────────────────────────────────────────
@@ -84,16 +98,21 @@ public class ReservationService {
     public Reservation annuler(Long reservationId) {
         Reservation r = findOrThrow(reservationId);
 
-        if (r.getStatut() == StatutReservation.EXPIREE) {
+        if (r.getStatut() == StatutReservation.EXPIREE
+                || (r.getStatut() == StatutReservation.EN_ATTENTE && r.estExpiree())) {
             throw new ReservationExpireeException(
                     "La réservation " + reservationId + " est déjà expirée.");
+        }
+        if (r.getStatut() == StatutReservation.REFUSEE) {
+            throw new IllegalStateException(
+                    "Impossible d'annuler : la réservation " + reservationId + " a déjà été refusée.");
         }
         if (r.getStatut() == StatutReservation.ANNULEE) {
             return r; // idempotent : déjà annulée
         }
 
-        // Restitue le stock uniquement si la réservation était encore EN_ATTENTE
-        if (r.getStatut() == StatutReservation.EN_ATTENTE) {
+        // Restitue le stock si la réservation était EN_ATTENTE ou CONFIRMEE
+        if (r.getStatut() == StatutReservation.EN_ATTENTE || r.getStatut() == StatutReservation.CONFIRMEE) {
             stockService.liberer(r.getProduit().getProduitId(),
                                  r.getPharmacie().getPharmacieId(),
                                  r.getQuantite());
@@ -113,7 +132,8 @@ public class ReservationService {
     public Reservation confirmer(Long reservationId) {
         Reservation r = findOrThrow(reservationId);
 
-        if (r.estExpiree() || r.getStatut() == StatutReservation.EXPIREE) {
+        if (r.getStatut() == StatutReservation.EXPIREE
+                || (r.getStatut() == StatutReservation.EN_ATTENTE && r.estExpiree())) {
             throw new ReservationExpireeException(
                     "Impossible de confirmer : la réservation " + reservationId + " est expirée.");
         }
@@ -121,28 +141,38 @@ public class ReservationService {
             throw new IllegalStateException(
                     "Impossible de confirmer : la réservation " + reservationId + " est annulée.");
         }
+        if (r.getStatut() == StatutReservation.REFUSEE) {
+            throw new IllegalStateException(
+                    "Impossible de confirmer : la réservation " + reservationId + " a déjà été refusée.");
+        }
         if (r.getStatut() == StatutReservation.CONFIRMEE) {
             return r; // idempotent : déjà confirmée
         }
 
         r.confirmer();
+        Reservation saved = reservationRepo.save(r);
         log.info("Réservation {} confirmée par la pharmacie {}",
                  reservationId, r.getPharmacie().getPharmacieId());
-        return reservationRepo.save(r);
+        publishReservationNotification(saved, "PHARMACIE_RESERVATION_CONFIRMEE",
+                "Réservation médicament confirmée",
+                "La pharmacie " + r.getPharmacie().getNom() + " a confirmé votre réservation de "
+                        + r.getProduit().getNom() + " (quantité : " + r.getQuantite() + ").");
+        return saved;
     }
 
     // ── US38 : Refuser la réservation côté pharmacie ──────────────────────
 
     /**
      * La pharmacie refuse d'honorer la réservation.
-     * Seules les réservations EN_ATTENTE peuvent être refusées ; le stock
+     * Seules les réservations EN_ATTENTE non expirées peuvent être refusées ; le stock
      * réservé est alors restitué.
      */
     @Transactional
     public Reservation refuser(Long reservationId) {
         Reservation r = findOrThrow(reservationId);
 
-        if (r.getStatut() == StatutReservation.EXPIREE) {
+        if (r.getStatut() == StatutReservation.EXPIREE
+                || (r.getStatut() == StatutReservation.EN_ATTENTE && r.estExpiree())) {
             throw new ReservationExpireeException(
                     "Impossible de refuser : la réservation " + reservationId + " est expirée.");
         }
@@ -162,9 +192,14 @@ public class ReservationService {
                              r.getPharmacie().getPharmacieId(),
                              r.getQuantite());
         r.refuser();
+        Reservation saved = reservationRepo.save(r);
         log.info("Réservation {} refusée par la pharmacie {}",
                  reservationId, r.getPharmacie().getPharmacieId());
-        return reservationRepo.save(r);
+        publishReservationNotification(saved, "PHARMACIE_RESERVATION_REFUSEE",
+                "Réservation médicament refusée",
+                "La pharmacie " + r.getPharmacie().getNom() + " n'a pas pu honorer votre réservation de "
+                        + r.getProduit().getNom() + " (quantité : " + r.getQuantite() + ").");
+        return saved;
     }
 
     // ── Purge planifiée (US37 – TTL) ─────────────────────────────────────
@@ -195,5 +230,19 @@ public class ReservationService {
         return reservationRepo.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Réservation introuvable : id=" + id));
+    }
+
+    private void publishReservationNotification(Reservation r, String type, String titre, String message) {
+        if (eventPublisher == null || r.getPatientId() == null) {
+            return;
+        }
+        try {
+            Long recipientId = Long.parseLong(r.getPatientId().trim());
+            String eventId = "vetpharma:" + type + ":" + r.getReservationId() + ":" + recipientId;
+            eventPublisher.publish("vetpharma.reservation",
+                    new MedivetNotificationEvent(eventId, recipientId, type, titre, message, null));
+        } catch (NumberFormatException ignored) {
+            // patientId non numérique : aucune notification ciblée possible
+        }
     }
 }

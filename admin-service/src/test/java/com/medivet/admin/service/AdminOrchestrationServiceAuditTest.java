@@ -34,6 +34,7 @@ class AdminOrchestrationServiceAuditTest {
     private RestClient helpAnimalClient;
     private RestClient adoptionClient;
     private RestClient rescueClient;
+    private RestClient notificationClient;
 
     @BeforeEach
     void setUp() {
@@ -43,11 +44,12 @@ class AdminOrchestrationServiceAuditTest {
         helpAnimalClient = RestClient.builder().baseUrl("http://helpanimal-service").build();
         adoptionClient = RestClient.builder().baseUrl("http://adoption-service").build();
         rescueClient = RestClient.builder().baseUrl("http://rescue-service").build();
+        notificationClient = RestClient.builder().baseUrl("http://notification-service").build();
     }
 
     private AdminOrchestrationService service() {
         return new AdminOrchestrationService(authClient, helpAnimalClient, adoptionClient, rescueClient,
-                audit, "internal-token");
+                notificationClient, audit, "internal-token", "notification-token");
     }
 
     private AdminAuditLog entry() {

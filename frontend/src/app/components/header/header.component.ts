@@ -1,6 +1,7 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { formatRoleLabel } from '../../utils/display-labels';
 
 @Component({
   selector: 'app-header',
@@ -12,5 +13,6 @@ import { FormsModule } from '@angular/forms';
 export class HeaderComponent {
   searchQuery = '';
   notificationCount = 3;
-  user = { name: 'Mayssa BEN AMOR', role: 'Pet Owner' };
+  user = { name: 'Mayssa BEN AMOR', role: 'UTILISATEUR' };
+  readonly roleLabel = formatRoleLabel;
 }

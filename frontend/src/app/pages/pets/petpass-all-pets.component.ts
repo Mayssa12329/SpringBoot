@@ -225,7 +225,7 @@ import { Animal, Species } from '../../models/animal.model';
               </svg>
             </div>
             <h3>Aucun animal enregistré pour le moment</h3>
-            <p>Vos compagnons enregistrés dans la base de données apparaîtront ici.</p>
+            <p>Vos animaux apparaîtront ici.</p>
             <button type="button" class="btn-ajouter-first-pet" (click)="openAddPetModal()">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                 <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -307,7 +307,7 @@ import { Animal, Species } from '../../models/animal.model';
                         2
                       }
                     </span>
-                    <span class="step-label">Medical Details</span>
+                    <span class="step-label">Détails médicaux</span>
                     @if (currentModalStep === 2) {
                       <div class="step-active-bar"></div>
                     }
@@ -317,7 +317,7 @@ import { Animal, Species } from '../../models/animal.model';
 
                   <div class="step-item" [class.active]="currentModalStep === 3" (click)="goToStep(3)">
                     <span class="step-badge">3</span>
-                    <span class="step-label">Confirm</span>
+                    <span class="step-label">Confirmation</span>
                     @if (currentModalStep === 3) {
                       <div class="step-active-bar"></div>
                     }
@@ -336,7 +336,7 @@ import { Animal, Species } from '../../models/animal.model';
                   <div class="form-field-wrap">
                     <label class="field-label">
                       <img src="assets/images/green-paw-icon.png" alt="paw" class="field-icon-img" />
-                      Name of your pet *
+                      Nom de l’animal *
                     </label>
                     <div class="input-with-icon">
                       <img src="assets/images/green-paw-icon.png" alt="paw" class="prefix-icon-img" />
@@ -347,17 +347,17 @@ import { Animal, Species } from '../../models/animal.model';
                   <div class="form-field-wrap">
                     <label class="field-label">
                       <span class="field-icon">🐾</span>
-                      Species *
+                      Espèce *
                     </label>
                     <div class="select-with-icon">
                       <select [(ngModel)]="newPet.species" class="styled-select">
-                        <option value="" disabled selected>Select species</option>
-                        <option value="CHIEN">🐶 Dog</option>
-                        <option value="CHAT">🐱 Cat</option>
-                        <option value="NAC">🐰 Rabbit (NAC)</option>
-                        <option value="RONGEUR">🐹 Rodent</option>
-                        <option value="OISEAU">🦜 Bird</option>
-                        <option value="AUTRE">🐾 Other</option>
+                        <option value="" disabled selected>Choisir une espèce</option>
+                        <option value="CHIEN">🐶 Chien</option>
+                        <option value="CHAT">🐱 Chat</option>
+                        <option value="NAC">🐰 NAC</option>
+                        <option value="RONGEUR">🐹 Rongeur</option>
+                        <option value="OISEAU">🦜 Oiseau</option>
+                        <option value="AUTRE">🐾 Autre</option>
                       </select>
                     </div>
                   </div>
@@ -366,7 +366,7 @@ import { Animal, Species } from '../../models/animal.model';
                   <div class="form-field-wrap">
                     <label class="field-label">
                       <span class="field-icon">🐕</span>
-                      Breed
+                      Race
                     </label>
                     <div class="input-with-icon">
                       <span class="prefix-icon">🦴</span>
@@ -377,20 +377,20 @@ import { Animal, Species } from '../../models/animal.model';
                   <div class="form-field-wrap">
                     <label class="field-label">
                       <span class="field-icon">⚧</span>
-                      Sex *
+                      Sexe *
                     </label>
                     <div class="input-with-icon">
                       @if (newPet.gender) {
                         <img 
                           [src]="getGenderIcon(newPet.gender)" 
-                          [alt]="newPet.gender === 'F' ? 'Female' : 'Male'" 
+                          [alt]="newPet.gender === 'F' ? 'Femelle' : 'Mâle'"
                           class="prefix-icon-img" 
                         />
                       }
                       <select [(ngModel)]="newPet.gender" class="styled-select" [class.with-prefix]="!!newPet.gender">
-                        <option value="" disabled selected>Select sex</option>
-                        <option value="M">Male</option>
-                        <option value="F">Female</option>
+                        <option value="" disabled selected>Choisir un sexe</option>
+                        <option value="M">Mâle</option>
+                        <option value="F">Femelle</option>
                       </select>
                     </div>
                   </div>
@@ -399,18 +399,18 @@ import { Animal, Species } from '../../models/animal.model';
                   <div class="form-field-wrap">
                     <label class="field-label">
                       <span class="field-icon">📅</span>
-                      Age *
+                      Âge *
                     </label>
                     <div class="input-with-icon">
                       <span class="prefix-icon">🎂</span>
-                      <input type="text" [(ngModel)]="newPet.ageStr" class="styled-input with-prefix" placeholder="e.g. 2 years" />
+                      <input type="text" [(ngModel)]="newPet.ageStr" class="styled-input with-prefix" placeholder="ex. 2 ans" />
                     </div>
                   </div>
 
                   <div class="form-field-wrap">
                     <label class="field-label">
                       <span class="field-icon">⚖</span>
-                      Weight (kg) *
+                      Poids (kg) *
                     </label>
                     <div class="input-with-icon">
                       <span class="prefix-icon">⚖</span>
@@ -465,7 +465,7 @@ import { Animal, Species } from '../../models/animal.model';
                   <div class="form-field-wrap full-col">
                     <label class="field-label">
                       <img src="assets/images/pet-photo-icon.png" alt="Photo" class="field-icon-img photo-label-icon" />
-                      Photo of your pet (optional)
+                      Photo de l’animal (facultatif)
                     </label>
 
                     <div class="photo-upload-row">
@@ -474,8 +474,8 @@ import { Animal, Species } from '../../models/animal.model';
                         <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" class="upload-cloud-icon">
                           <path d="M7 16a4 4 0 0 1-.88-7.9A5 5 0 0 1 15.9 6L16 6a5 5 0 0 1 1 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
                         </svg>
-                        <span class="upload-primary-text">Click to upload or drag and drop</span>
-                        <span class="upload-sub-text">PNG, JPG up to 5MB</span>
+                        <span class="upload-primary-text">Cliquez pour ajouter une photo ou déposez-la ici</span>
+                        <span class="upload-sub-text">PNG ou JPG, 5 Mo maximum</span>
                         <input type="file" accept="image/*" (change)="onPetPhotoSelected($event)" style="display:none" />
                       </label>
 
@@ -483,7 +483,7 @@ import { Animal, Species } from '../../models/animal.model';
                       @if (newPetPhotoPreview) {
                         <div class="photo-preview-card">
                           <div class="preview-img-box">
-                            <img [src]="newPetPhotoPreview" alt="Pet preview" class="preview-thumb" />
+                            <img [src]="newPetPhotoPreview" alt="Aperçu de l’animal" class="preview-thumb" />
                             <span class="preview-check-badge">✓</span>
                           </div>
                           <button type="button" class="btn-remove-photo" (click)="removeSelectedPhoto()">
@@ -505,10 +505,10 @@ import { Animal, Species } from '../../models/animal.model';
                 <!-- Step 1 Footer -->
                 <div class="add-pet-footer-actions">
                   <button type="button" class="btn-step-cancel" (click)="showAddPetModal = false">
-                    ← Cancel
+                    ← Annuler
                   </button>
                   <button type="button" class="btn-step-next" (click)="nextStepFrom1()">
-                    Next Step →
+                    Étape suivante →
                   </button>
                 </div>
               }
@@ -518,10 +518,10 @@ import { Animal, Species } from '../../models/animal.model';
                 <div class="medical-step-content">
                   <!-- Section Header with Cross Icon -->
                   <div class="medical-section-header">
-                    <img src="assets/images/step2-cross-icon.png" alt="Medical Details" class="section-cross-icon" />
+                    <img src="assets/images/step2-cross-icon.png" alt="Détails médicaux" class="section-cross-icon" />
                     <div class="section-title-wrap">
-                      <h3 class="section-title">Medical Details</h3>
-                      <p class="section-subtitle">Add your pet's medical information (optional)</p>
+                      <h3 class="section-title">Détails médicaux</h3>
+                      <p class="section-subtitle">Ajoutez des informations médicales (facultatif).</p>
                     </div>
                   </div>
 
@@ -538,7 +538,7 @@ import { Animal, Species } from '../../models/animal.model';
                           <path d="m5 19-3 3"></path>
                           <path d="m14 4 6 6"></path>
                         </svg>
-                        Vaccination Status <span class="required-asterisk">*</span>
+                        Statut vaccinal <span class="required-asterisk">*</span>
                       </label>
 
                       <div class="vaccination-radio-group">
@@ -548,7 +548,7 @@ import { Animal, Species } from '../../models/animal.model';
                               <span class="inner-dot"></span>
                             }
                           </span>
-                          <span class="radio-option-text">Up to date</span>
+                          <span class="radio-option-text">À jour</span>
                         </label>
 
                         <label class="custom-radio-option" (click)="newPetMedical.vaccinationStatus = 'PARTIALLY'">
@@ -557,7 +557,7 @@ import { Animal, Species } from '../../models/animal.model';
                               <span class="inner-dot"></span>
                             }
                           </span>
-                          <span class="radio-option-text">Partially vaccinated</span>
+                          <span class="radio-option-text">Partiellement vacciné</span>
                         </label>
 
                         <label class="custom-radio-option" (click)="newPetMedical.vaccinationStatus = 'NOT_VACCINATED'">
@@ -566,15 +566,18 @@ import { Animal, Species } from '../../models/animal.model';
                               <span class="inner-dot"></span>
                             }
                           </span>
-                          <span class="radio-option-text">Not vaccinated</span>
+                          <span class="radio-option-text">Non vacciné</span>
                         </label>
                       </div>
-                      <div style="margin-top: 10px;">
-                        <label class="field-label" style="font-size: 12px; margin-bottom: 4px;">Vaccins reçus par l'animal</label>
+                      <div class="declared-vaccines-box">
+                        <label class="declared-vaccines-label">
+                          <span>💉</span>
+                          <span>Vaccins reçus par l'animal</span>
+                        </label>
                         <input
                           type="text"
                           [(ngModel)]="newPetMedical.declaredVaccines"
-                          class="styled-input"
+                          class="styled-input declared-vaccines-input"
                           placeholder="ex. Rage, Typhus, Coryza"
                         />
                       </div>
@@ -583,8 +586,8 @@ import { Animal, Species } from '../../models/animal.model';
                     <!-- Right: Medical Records -->
                     <div class="medical-records-col">
                       <label class="field-label-header">
-                        <img src="assets/images/step2-folder-icon.png" alt="Medical Records" class="header-icon-img" />
-                        Medical Records
+                        <img src="assets/images/step2-folder-icon.png" alt="Documents médicaux" class="header-icon-img" />
+                        Documents médicaux
                       </label>
 
                       <label class="medical-upload-dropzone" [class.has-file]="!!newPetMedical.medicalRecordsFileName">
@@ -592,9 +595,9 @@ import { Animal, Species } from '../../models/animal.model';
                           <path d="M7 16a4 4 0 0 1-.88-7.9A5 5 0 0 1 15.9 6L16 6a5 5 0 0 1 1 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
                         </svg>
                         <span class="medical-upload-title">
-                          {{ newPetMedical.medicalRecordsFileName ? newPetMedical.medicalRecordsFileName : 'Click to upload medical records' }}
+                          {{ newPetMedical.medicalRecordsFileName ? newPetMedical.medicalRecordsFileName : 'Ajouter un document médical' }}
                         </span>
-                        <span class="medical-upload-subtitle">PNG, JPG or PDF (Max 5MB)</span>
+                        <span class="medical-upload-subtitle">PNG, JPG ou PDF, 5 Mo maximum</span>
                         <input type="file" accept=".png,.jpg,.jpeg,.pdf" (change)="onMedicalRecordSelected($event)" style="display:none" />
                       </label>
                     </div>
@@ -605,12 +608,12 @@ import { Animal, Species } from '../../models/animal.model';
                     <!-- Row 1 Left: Health Conditions -->
                     <div class="form-field-wrap">
                       <label class="field-label">
-                        <img src="assets/images/step2-heart-icon.png" alt="Health Conditions" class="field-icon-img heart-icon-img" />
-                        Health Conditions
+                        <img src="assets/images/step2-heart-icon.png" alt="État de santé" class="field-icon-img heart-icon-img" />
+                        État de santé
                       </label>
                       <div class="input-with-icon-right">
-                        <input type="text" [(ngModel)]="newPetMedical.healthConditions" class="styled-input with-suffix" placeholder="e.g. Allergies, chronic diseases..." />
-                        <span class="suffix-info" title="Information regarding medical conditions">
+                        <input type="text" [(ngModel)]="newPetMedical.healthConditions" class="styled-input with-suffix" placeholder="Ex. : allergies, maladie chronique…" />
+                        <span class="suffix-info" title="Informations sur l’état de santé">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="12" cy="12" r="10"></circle>
                             <line x1="12" y1="16" x2="12" y2="12"></line>
@@ -623,10 +626,10 @@ import { Animal, Species } from '../../models/animal.model';
                     <!-- Row 1 Right: Current Medications -->
                     <div class="form-field-wrap">
                       <label class="field-label">
-                        <img src="assets/images/step2-pills-icon.png" alt="Current Medications" class="field-icon-img pills-icon-img" />
-                        Current Medications
+                        <img src="assets/images/step2-pills-icon.png" alt="Traitements en cours" class="field-icon-img pills-icon-img" />
+                        Traitements en cours
                       </label>
-                      <input type="text" [(ngModel)]="newPetMedical.currentMedications" class="styled-input" placeholder="e.g. Antifungal, Insulin..." />
+                      <input type="text" [(ngModel)]="newPetMedical.currentMedications" class="styled-input" placeholder="Ex. : antifongique, insuline…" />
                     </div>
 
                     <!-- Row 2 Left: Allergies -->
@@ -635,16 +638,16 @@ import { Animal, Species } from '../../models/animal.model';
                         <img src="assets/images/step2-paw-cross-icon.png" alt="Allergies" class="field-icon-img" />
                         Allergies
                       </label>
-                      <input type="text" [(ngModel)]="newPetMedical.allergies" class="styled-input" placeholder="e.g. Pollen, Chicken..." />
+                      <input type="text" [(ngModel)]="newPetMedical.allergies" class="styled-input" placeholder="Ex. : pollen, poulet…" />
                     </div>
 
                     <!-- Row 2 Right: Additional Notes -->
                     <div class="form-field-wrap">
                       <label class="field-label">
-                        <img src="assets/images/step2-notes-icon.png" alt="Additional Notes" class="field-icon-img notes-icon-img" />
-                        Additional Notes
+                        <img src="assets/images/step2-notes-icon.png" alt="Notes complémentaires" class="field-icon-img notes-icon-img" />
+                        Notes complémentaires
                       </label>
-                      <input type="text" [(ngModel)]="newPetMedical.additionalNotes" class="styled-input" placeholder="Any other important information..." />
+                      <input type="text" [(ngModel)]="newPetMedical.additionalNotes" class="styled-input" placeholder="Autre information utile…" />
                     </div>
                   </div>
 
@@ -652,7 +655,7 @@ import { Animal, Species } from '../../models/animal.model';
                   <div class="medical-info-banner">
                     <div class="banner-left-info">
                       <span class="info-circle-badge">i</span>
-                      <span class="info-text">This information helps us provide the best care for your pet.</span>
+                      <span class="info-text">Ces informations facilitent le suivi de votre animal.</span>
                     </div>
                     <img src="assets/images/green-paw-icon.png" alt="paw" class="banner-paw-watermark-small" />
                   </div>
@@ -668,10 +671,10 @@ import { Animal, Species } from '../../models/animal.model';
                 <!-- Step 2 Footer Actions -->
                 <div class="add-pet-footer-actions">
                   <button type="button" class="btn-step-prev" (click)="currentModalStep = 1">
-                    ← Previous
+                    ← Étape précédente
                   </button>
                   <button type="button" class="btn-step-next" [disabled]="isCreatingPet" (click)="submitCreatePet()">
-                    {{ isCreatingPet ? 'Enregistrement...' : 'Save Pet →' }}
+                    {{ isCreatingPet ? 'Enregistrement…' : 'Enregistrer l’animal →' }}
                   </button>
                 </div>
               }
@@ -689,7 +692,7 @@ import { Animal, Species } from '../../models/animal.model';
             </div>
             <div class="delete-pet-body">
               <p>
-                Voulez-vous vraiment supprimer <strong>{{ petToDelete()?.name }}</strong> et l'ensemble de son dossier médical (consultations, vaccins, médicaments et autorisations) ? Cette action est définitive.
+                Supprimer <strong>{{ petToDelete()?.name }}</strong> et son dossier médical ? Cette action est définitive.
               </p>
             </div>
             <div class="delete-pet-foot">
@@ -2081,6 +2084,50 @@ import { Animal, Species } from '../../models/animal.model';
             }
           }
 
+          .declared-vaccines-box {
+            margin-top: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+
+            .declared-vaccines-label {
+              display: flex;
+              align-items: center;
+              gap: 6px;
+              font-size: 12.5px;
+              font-weight: 700;
+              color: #064e3b;
+            }
+
+            .declared-vaccines-input {
+              width: 100%;
+              height: 42px;
+              padding: 0 14px;
+              border: 1.5px solid #cbd5e1;
+              border-radius: 12px;
+              background: #ffffff;
+              font-family: inherit;
+              font-size: 13px;
+              color: #0f172a;
+              box-sizing: border-box;
+              outline: none;
+              transition: border-color 0.2s, box-shadow 0.2s;
+
+              &::placeholder {
+                color: #94a3b8;
+              }
+
+              &:hover {
+                border-color: #94a3b8;
+              }
+
+              &:focus {
+                border-color: #059669;
+                box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
+              }
+            }
+          }
+
           .medical-records-col {
             .medical-upload-dropzone {
               border: 1.5px dashed #cbd5e1;
@@ -2787,15 +2834,15 @@ export class PetPassAllPetsComponent {
         this.formErrorMessage = '';
         const status = (created.microchipStatus || 'PENDING').toUpperCase();
         if (status === 'VERIFIED') {
-          this.toast.show(`Animal « ${created.name} » ajouté et puce vérifiée.`, 'success');
+          this.toast.show('Animal ajouté. Puce vérifiée.', 'success');
         } else if (status === 'NOT_FOUND') {
-          this.toast.show(`Animal « ${created.name} » ajouté (puce non reconnue dans le registre).`, 'warning');
+          this.toast.show('Animal ajouté. Puce non vérifiée.', 'warning');
         } else if (status === 'INCONSISTENT') {
-          this.toast.show(`Animal « ${created.name} » ajouté (informations de puce différentes du registre).`, 'warning');
+          this.toast.show('Animal ajouté. Données de puce différentes.', 'warning');
         } else if (status === 'UNDETERMINED') {
-          this.toast.show(`Animal « ${created.name} » ajouté (puce en cours de vérification).`, 'warning');
+          this.toast.show('Animal ajouté. Vérification de la puce en cours.', 'warning');
         } else {
-          this.toast.show(`Animal « ${created.name} » ajouté (vérification de la puce en attente).`, 'info');
+          this.toast.show('Animal ajouté. Vérification en attente.', 'info');
         }
         this.showAddPetModal = false;
         this.currentModalStep = 1;
@@ -2804,8 +2851,8 @@ export class PetPassAllPetsComponent {
       error: (err) => {
         this.isCreatingPet = false;
         this.formErrorMessage = err?.status === 409
-          ? (err?.error?.message || 'Ce numéro de puce est déjà utilisé par un autre animal.')
-          : (err?.error?.message || 'Impossible d\'enregistrer l\'animal. Veuillez vérifier les informations saisies.');
+          ? 'Ce numéro de puce est déjà utilisé.'
+          : 'Ajout impossible. Vérifiez les informations.';
       }
     });
   }
@@ -2869,7 +2916,7 @@ export class PetPassAllPetsComponent {
       },
       error: (err: any) => {
         this.isDeletingPet = false;
-        this.toast.show(err?.error?.message || 'Erreur lors de la suppression de l’animal.', 'error');
+        this.toast.show('Suppression impossible. Réessayez.', 'error');
       }
     });
   }

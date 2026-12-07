@@ -53,6 +53,13 @@ export interface ApiCollection<T> {
   available: boolean;
 }
 
+export interface AdminNotificationStats {
+  total: number;
+  read: number;
+  unread: number;
+  available: boolean;
+}
+
 export interface AdminDashboardSnapshot {
   users: ApiCollection<AdminDashboardUser>;
   reports: ApiCollection<AdminDashboardReport>;
@@ -60,6 +67,7 @@ export interface AdminDashboardSnapshot {
   missionEvents: ApiCollection<AdminDashboardMissionEvent>;
   announcements: ApiCollection<AdminDashboardAnnouncement>;
   auditLogs: ApiCollection<AdminDashboardAuditLog>;
+  notifications: AdminNotificationStats;
 }
 
 @Injectable({ providedIn: 'root' })
