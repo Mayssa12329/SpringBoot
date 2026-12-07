@@ -1,0 +1,18 @@
+# Tests : PostgreSQL reel via Testcontainers (aucune base en memoire), serveur gRPC sur un port libre.
+# Le schema est gere par Flyway, comme en production.
+spring:
+  datasource:
+    url: jdbc:tc:postgresql:16-alpine:///vetpharma_test
+    driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
+    username: test
+    password: test
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+grpc:
+  server:
+    port: 0

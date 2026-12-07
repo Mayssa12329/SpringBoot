@@ -1,0 +1,28 @@
+<article class="card">
+  <div class="photo">
+    @if (showPhoto()) {
+      <img [src]="animal().photoUrl" [alt]="animal().nom" loading="lazy" (error)="imageFailed.set(true)">
+    } @else {
+      <div class="fallback" aria-hidden="true">{{ species().emoji }}</div>
+    }
+    <span class="status"><i></i>Disponible</span>
+    <button class="fav" type="button" [class.on]="isFavorite()" (click)="toggleFavorite()"
+            [attr.aria-pressed]="isFavorite()" [attr.aria-label]="isFavorite() ? 'Retirer ' + animal().nom + ' des favoris' : 'Ajouter ' + animal().nom + ' aux favoris'">
+      <app-adopt-icon name="heart" [size]="24" />
+    </button>
+  </div>
+
+  <div class="body">
+    <h3>{{ animal().nom }}</h3>
+    <ul class="meta">
+      <li><app-adopt-icon name="cake" [size]="15" /> {{ age() }}</li>
+      <li><app-adopt-icon name="paw" [size]="15" /> {{ species().label }}</li>
+      @if (animal().localisation) {
+        <li class="loc"><app-adopt-icon name="pin" [size]="15" /> {{ animal().localisation }}</li>
+      }
+    </ul>
+    <button class="adopt" type="button" (click)="adopt.emit(animal())">
+      Adopter <app-adopt-icon name="arrow" [size]="16" />
+    </button>
+  </div>
+</article>

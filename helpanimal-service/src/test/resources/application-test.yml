@@ -1,0 +1,26 @@
+# Profil des tests HelpAnimal : PostgreSQL reel via Testcontainers (aucune base en memoire).
+spring:
+  datasource:
+    url: jdbc:tc:postgresql:16-alpine:///helpanimal_test
+    driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
+    username: test
+    password: test
+  jpa:
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+
+logging:
+  level:
+    com.medivet: INFO
+    org.hibernate.SQL: WARN
+
+helpanimal:
+  storage:
+    directory: target/test-photos
+petpass:
+  enabled: false
+# Le lien reel HelpAnimal -> RescueCoordination est porte par GrpcRescueCoordinationClient.
+# Les tests d'integration n'ont pas de serveur gRPC : ils remplacent ce client par un faux
+# bean en memoire via FakeRescueCoordinationConfig (voir src/test/java/.../support).

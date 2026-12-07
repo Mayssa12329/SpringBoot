@@ -1,0 +1,43 @@
+<div class="backdrop" (click)="close()">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" (click)="$event.stopPropagation()">
+    <button class="x" type="button" aria-label="Fermer" (click)="close()"><app-adopt-icon name="x" [size]="20" /></button>
+
+    @if (result(); as c) {
+      <div class="done">
+        <span class="done-icon"><app-adopt-icon name="check" [size]="34" /></span>
+        <h2 id="dlg-title">Demande envoyée</h2>
+        <p>Votre demande pour <strong>{{ animal().nom }}</strong> a été envoyée. Référence n°{{ c.id }}. Le refuge vous recontactera.</p>
+        <button class="primary" type="button" (click)="close()">Retour aux animaux</button>
+      </div>
+    } @else {
+      <h2 id="dlg-title">Adopter {{ animal().nom }}</h2>
+      <p class="sub">{{ species().label }} · {{ age() }}@if (animal().localisation) { · {{ animal().localisation }} }</p>
+
+      <div class="field">
+        <span class="label">Candidat</span>
+        <div class="readonly">{{ userName() }}</div>
+      </div>
+
+      <div class="field">
+        <label class="label" for="comment">Présentez votre foyer et expliquez pourquoi vous souhaitez adopter cet animal.</label>
+        <textarea id="comment" rows="5" [maxLength]="maxLength" [value]="commentaire()" (input)="onInput($event)"
+                  placeholder="Votre logement, vos animaux, votre expérience…"></textarea>
+        <small>{{ commentaire().length }}/{{ maxLength }}</small>
+      </div>
+
+      @if (errors().length) {
+        <div class="error" role="alert">
+          <app-adopt-icon name="alert" [size]="18" />
+          <div>@for (m of errors(); track $index) { <p>{{ m }}</p> }</div>
+        </div>
+      }
+
+      <div class="actions">
+        <button class="ghost" type="button" (click)="close()">Annuler</button>
+        <button class="primary" type="button" [disabled]="submitting()" (click)="submit()">
+          {{ submitting() ? 'Envoi…' : 'Envoyer ma demande' }}
+        </button>
+      </div>
+    }
+  </div>
+</div>

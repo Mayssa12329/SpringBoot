@@ -1,0 +1,381 @@
+<div class="admin-layout">
+  <app-sidebar
+    [activeTab]="'admin-roles'"
+    [adminMode]="true"
+    (tabChanged)="onAdminSidebarTabChanged($event)">
+  </app-sidebar>
+
+  <main class="admin-main">
+    <header class="admin-topbar">
+      <label class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path>
+        </svg>
+        <input
+          type="search"
+          placeholder="Rechercher un utilisateur ou un dossier..."
+          [value]="searchQuery()"
+          (input)="searchQuery.set($any($event.target).value)" />
+      </label>
+
+      <div class="topbar-actions">
+        <div class="notification-wrap">
+          <button type="button" class="icon-button" aria-label="Notifications" [attr.aria-expanded]="notificationsOpen()" (click)="toggleNotifications()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M10 21h4"></path>
+            </svg>
+            @if (unreadCount() > 0) {
+              <span class="notification-badge">{{ unreadCount() }}</span>
+            }
+          </button>
+          @if (notificationsOpen()) {
+            <div class="notification-menu">
+              <strong>Notifications</strong>
+              @if (auth.notifications().length === 0) {
+                <p>Aucune notification enregistrée.</p>
+              } @else {
+                @for (notification of auth.notifications().slice(0, 5); track notification.id) {
+                  <button type="button" (click)="auth.markNotificationAsRead(notification.id)">
+                    <b>{{ notification.titre }}</b><span>{{ notification.message }}</span>
+                  </button>
+                }
+              }
+            </div>
+          }
+        </div>
+
+        <button type="button" class="profile-pill" (click)="activateNav({ id: 'settings', label: 'Paramètres' })">
+          <img [src]="currentAvatar()" alt="" />
+          <span>{{ currentName() }}</span>
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 7 5 5 5-5"></path></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="page-content">
+      <section class="moderation-hero">
+        <div class="hero-shield" aria-hidden="true">
+          <svg viewBox="0 0 64 72" fill="none">
+            <path d="M32 3 58 13v19c0 17-10 29-26 37C16 61 6 49 6 32V13L32 3Z" fill="#10b981"></path>
+            <path d="m20 35 8 8 17-19" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+        <div class="hero-copy">
+          <h1>Administration &amp; modération</h1>
+          <p>Gérez les utilisateurs, examinez les signalements et suivez l’activité.</p>
+          <span class="hero-underline"></span>
+        </div>
+        <img class="hero-pets" src="/assets/images/profile-pets.png" alt="Chien et chat" />
+      </section>
+
+      @if (message()) {
+        <div class="feedback" [class.error]="messageType() === 'error'" role="status">{{ message() }}</div>
+      }
+      @if (previewMode()) {
+        <div class="preview-notice" role="status">Connectez-vous comme administrateur pour afficher les données.</div>
+      } @else if (hasUnavailableSources()) {
+        <div class="source-warning" role="status">
+          Certaines données ne sont pas disponibles. Les sections concernées ne sont pas remplacées par des exemples.
+          <button type="button" (click)="loadData()">Réessayer</button>
+        </div>
+      }
+
+      <section class="top-panels">
+        <article class="panel users-panel">
+          <div class="panel-heading">
+            <div class="heading-title">
+              <span class="heading-icon users-icon">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="8" r="4"></circle><circle cx="17" cy="9" r="3"></circle><path d="M2 20c0-4 2.8-6 7-6s7 2 7 6v1H2v-1Zm14-5c3.8-.4 6 1.4 6 4.5v1h-4v-.5c0-2-.7-3.7-2-5Z"></path></svg>
+              </span>
+              <h2>Gestion des utilisateurs et rôles</h2>
+            </div>
+            <button type="button" class="view-all" (click)="toggleAllUsers()">{{ showAllUsers() ? 'Réduire' : 'Voir tous' }} <span>→</span></button>
+          </div>
+
+          <div class="table-scroll">
+            <table class="users-table">
+              <thead><tr><th>Utilisateur</th><th>Email</th><th>Rôle</th><th>Statut</th><th>Actions</th></tr></thead>
+              <tbody>
+                @if (loading()) {
+                  <tr><td colspan="5" class="empty-cell">Chargement des utilisateurs…</td></tr>
+                } @else if (data()?.users?.available && visibleUsers().length === 0) {
+                  <tr><td colspan="5" class="empty-cell">Aucun utilisateur trouvé.</td></tr>
+                } @else if (data()?.users?.available === false) {
+                  <tr><td colspan="5" class="empty-cell">La liste des utilisateurs est indisponible.</td></tr>
+                } @else {
+                  @for (user of visibleUsers(); track user.id) {
+                    <tr>
+                      <td>
+                        <div class="user-cell">
+                          <img [src]="imageOrDefault(user.avatarUrl)" [alt]="user.prenom + ' ' + user.nom" (error)="onImageError($event)" />
+                          <strong>{{ user.prenom }} {{ user.nom }}</strong>
+                        </div>
+                      </td>
+                      <td class="email-cell">{{ user.email }}</td>
+                      <td>
+                        <span class="role-chip" [class]="user.role.toLowerCase()">
+                          <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="9" cy="6" r="3"></circle><path d="M3 16c0-3 2-5 6-5s6 2 6 5"></path></svg>
+                          {{ roleLabel(user.role) }}
+                        </span>
+                        @if (isProfessionalPending(user)) {
+                          <small class="requested-role">Demande : {{ requestedRoleLabel(user) }}</small>
+                        }
+                      </td>
+                      <td><span class="status-chip" [class.pending]="isProfessionalPending(user)"><i></i>{{ professionalStatusLabel(user) }}</span></td>
+                      <td>
+                        <div class="row-actions">
+                          @if (isProfessionalPending(user)) {
+                            @if (user.justificatifProfessionnelUrl || user.diplomeUrl) {
+                              <button
+                                type="button"
+                                class="review-button"
+                                [disabled]="changingUserId() === user.id"
+                                (click)="downloadProfessionalDocument(user)">
+                                Justificatif
+                              </button>
+                            }
+                            <button
+                              type="button"
+                              class="approve-button"
+                              [disabled]="changingUserId() === user.id"
+                              (click)="updateRole(user, user.roleDemande || 'VETERINAIRE')">
+                              Valider
+                            </button>
+                            <button
+                              type="button"
+                              class="reject-button"
+                              [disabled]="changingUserId() === user.id"
+                              (click)="rejectProAccount(user)">
+                              Refuser
+                            </button>
+                          } @else {
+                            <select
+                              class="role-select"
+                              aria-label="Modifier le rôle"
+                              [disabled]="user.id === auth.currentUser()?.id || changingUserId() === user.id"
+                              [value]="user.role"
+                              (change)="updateRole(user, $any($event.target).value)">
+                              <option value="UTILISATEUR">Utilisateur</option>
+                              <option value="VETERINAIRE">Vétérinaire</option>
+                              <option value="PHARMACIE">Pharmacien</option>
+                              <option value="ADMINISTRATEUR">Administrateur</option>
+                            </select>
+                          }
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (data()?.users?.available && data()?.users?.items?.length) {
+            <div class="users-footer">{{ activeUserCount() }} comptes sans demande professionnelle en attente</div>
+          }
+        </article>
+
+        <article class="panel moderation-panel" id="moderation-queue">
+          <div class="panel-heading">
+            <div class="heading-title">
+              <span class="heading-icon moderation-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 7h18M5 7l-3 9h6L5 7Zm14 0-3 9h6l-3-9ZM7 21h10"></path></svg>
+              </span>
+              <h2>File de modération</h2>
+            </div>
+            <button type="button" class="view-all" (click)="toggleAllQueue()">
+              {{ (queueTab() === 'reports' ? showAllReports() : (queueTab() === 'adoptions' ? showAllListings() : showAllCandidatures())) ? 'Réduire' : 'Voir tout' }} <span>→</span>
+            </button>
+          </div>
+
+          <div class="queue-tabs" role="tablist" aria-label="Types de dossiers">
+            <button type="button" role="tab" [attr.aria-selected]="queueTab() === 'reports'" [class.active]="queueTab() === 'reports'" (click)="setQueueTab('reports')">
+              Signalements ({{ loading() ? '…' : (data()?.reports?.available ? data()?.reports?.items?.length : '—') }})
+            </button>
+            <button type="button" role="tab" [attr.aria-selected]="queueTab() === 'adoptions'" [class.active]="queueTab() === 'adoptions'" (click)="setQueueTab('adoptions')">
+              Annonces d’adoption ({{ loading() ? '…' : (data()?.listings?.available ? data()?.listings?.items?.length : '—') }})
+            </button>
+            <button type="button" role="tab" [attr.aria-selected]="queueTab() === 'candidatures'" [class.active]="queueTab() === 'candidatures'" (click)="setQueueTab('candidatures')">
+              Candidatures d’adoption ({{ loading() ? '…' : (data()?.candidatures?.available ? data()?.candidatures?.items?.length : '—') }})
+            </button>
+          </div>
+
+          @if (queueTab() === 'reports') {
+            <div class="table-scroll queue-scroll">
+              <table class="queue-table">
+                <thead><tr><th>Animal</th><th>Type</th><th>Date</th><th>Statut</th><th>Actions</th></tr></thead>
+                <tbody>
+                  @if (loading()) {
+                    <tr><td colspan="5" class="empty-cell">Chargement des signalements…</td></tr>
+                  } @else if (data()?.reports?.available === false) {
+                    <tr><td colspan="5" class="empty-cell">Les signalements sont indisponibles.</td></tr>
+                  } @else if (visibleReports().length === 0) {
+                    <tr><td colspan="5" class="empty-cell">Aucun signalement à modérer.</td></tr>
+                  } @else {
+                    @for (report of visibleReports(); track report.id) {
+                      <tr>
+                        <td><div class="animal-cell"><img [src]="imageOrDefault(report.photoUrl)" [alt]="speciesLabel(report.species)" (error)="onImageError($event)" /><strong>{{ speciesLabel(report.species) }}</strong></div></td>
+                        <td>{{ reportCategory(report.category) }}</td>
+                        <td>{{ formatShortDate(report.createdAt) }}</td>
+                        <td><span class="queue-status">{{ reportStatus(report.status) }}</span></td>
+                        <td>
+                          <div class="row-actions">
+                            @if (report.status === 'NOUVEAU') {
+                              <button type="button" class="approve-button" [disabled]="changingReportId() === report.id" (click)="moderateReport(report, 'QUALIFIE')">Valider</button>
+                              <button type="button" class="reject-button" [disabled]="changingReportId() === report.id" (click)="moderateReport(report, 'REJETE')">Rejeter</button>
+                              <button type="button" class="review-button" [disabled]="changingReportId() === report.id" (click)="hideReport(report)">Masquer</button>
+                            } @else if (report.status === 'QUALIFIE') {
+                              <button type="button" class="reject-button" [disabled]="changingReportId() === report.id" (click)="moderateReport(report, 'REJETE')">Rejeter</button>
+                              <button type="button" class="review-button" [disabled]="changingReportId() === report.id" (click)="hideReport(report)">Masquer</button>
+                            } @else {
+                              <span class="queue-status">{{ reportStatus(report.status) }}</span>
+                            }
+                          </div>
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else if (queueTab() === 'adoptions') {
+            <div class="table-scroll queue-scroll">
+              <table class="queue-table">
+                <thead><tr><th>Animal</th><th>Espèce</th><th>Date</th><th>Statut</th><th>Action</th></tr></thead>
+                <tbody>
+                  @if (loading()) {
+                    <tr><td colspan="5" class="empty-cell">Chargement des annonces…</td></tr>
+                  } @else if (data()?.listings?.available === false) {
+                    <tr><td colspan="5" class="empty-cell">Les annonces sont indisponibles.</td></tr>
+                  } @else if (visibleListings().length === 0) {
+                    <tr><td colspan="5" class="empty-cell">Aucune annonce disponible.</td></tr>
+                  } @else {
+                    @for (listing of visibleListings(); track listing.id) {
+                      <tr>
+                        <td><div class="animal-cell"><img [src]="imageOrDefault(listing.photoUrl)" [alt]="listing.nom || listing.espece || 'Animal'" (error)="onImageError($event)" /><strong>{{ listing.nom || 'Animal' }}</strong></div></td>
+                        <td>{{ listing.espece || '—' }}</td>
+                        <td>{{ formatShortDate(listing.createdAt) }}</td>
+                        <td><span class="queue-status">{{ listing.statut === 'ACTIVE' ? 'Publiée' : (listing.statut === 'MASQUEE' ? 'Masquée' : listing.statut) }}</span></td>
+                        <td>
+                          @if (listing.statut !== 'MASQUEE') {
+                            <button type="button" class="reject-button" [disabled]="changingListingId() === listing.id" (click)="hideListing(listing.id)">Masquer</button>
+                          } @else {
+                            <span class="queue-status">Masquée</span>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="queue-note">Les annonces affichées sont celles publiées par le service Adoption. Les contrôles d’identité et d’éligibilité restent gérés par ce service.</p>
+          } @else {
+            <div class="table-scroll queue-scroll">
+              <table class="queue-table">
+                <thead><tr><th>Animal</th><th>Espèce</th><th>Candidat</th><th>Date</th><th>Statut</th><th>Actions</th></tr></thead>
+                <tbody>
+                  @if (loading()) {
+                    <tr><td colspan="6" class="empty-cell">Chargement des candidatures…</td></tr>
+                  } @else if (data()?.candidatures?.available === false) {
+                    <tr><td colspan="6" class="empty-cell">Les candidatures sont indisponibles.</td></tr>
+                  } @else if (visibleCandidatures().length === 0) {
+                    <tr><td colspan="6" class="empty-cell">Aucune candidature d’adoption.</td></tr>
+                  } @else {
+                    @for (candidature of visibleCandidatures(); track candidature.id) {
+                      <tr>
+                        <td><div class="animal-cell"><img [src]="imageOrDefault(candidature.annoncePhotoUrl)" [alt]="candidature.annonceNom || 'Animal'" (error)="onImageError($event)" /><strong>{{ candidature.annonceNom || 'Animal' }}</strong></div></td>
+                        <td>{{ candidature.annonceEspece || '—' }}</td>
+                        <td>#{{ candidature.candidatId }}</td>
+                        <td>{{ formatShortDate(candidature.createdAt) }}</td>
+                        <td><span class="queue-status">{{ candidatureStatusLabel(candidature.statut) }}</span></td>
+                        <td>
+                          <div class="row-actions">
+                            @if (isCandidatureActive(candidature)) {
+                              <button type="button" class="approve-button" [disabled]="changingCandidatureId() === candidature.id" (click)="acceptCandidature(candidature)">Accepter</button>
+                              <button type="button" class="reject-button" [disabled]="changingCandidatureId() === candidature.id" (click)="rejectCandidature(candidature)">Refuser</button>
+                            } @else {
+                              <span class="queue-status">{{ candidatureStatusLabel(candidature.statut) }}</span>
+                            }
+                          </div>
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="queue-note">Les candidatures proviennent du service Adoption. Accepter ou refuser met à jour le suivi et notifie le candidat.</p>
+          }
+        </article>
+      </section>
+
+      <section class="bottom-panels">
+        <article class="panel audit-panel" id="audit-logs">
+          <div class="panel-heading">
+            <div class="heading-title">
+              <span class="heading-icon audit-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+              </span>
+              <h2>Journal d’audit</h2>
+            </div>
+            <button type="button" class="view-all" (click)="toggleAllAudit()">{{ showAllAudit() ? 'Réduire' : 'Voir tout' }} <span>→</span></button>
+          </div>
+
+          <div class="table-scroll">
+            <table class="audit-table">
+              <thead><tr><th>Date et heure</th><th>Administrateur</th><th>Action</th></tr></thead>
+              <tbody>
+                @if (loading()) {
+                  <tr><td colspan="3" class="empty-cell">Chargement du journal…</td></tr>
+                } @else if (data()?.audit?.available === false) {
+                  <tr><td colspan="3" class="empty-cell">Le journal d’audit est indisponible.</td></tr>
+                } @else if (visibleAudit().length === 0) {
+                  <tr><td colspan="3" class="empty-cell">Aucune action d’audit enregistrée.</td></tr>
+                } @else {
+                  @for (entry of visibleAudit(); track entry.id) {
+                    <tr>
+                      <td><span class="date-cell"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 10h18"></path></svg>{{ formatDate(entry.createdAt) }}</span></td>
+                      <td>{{ administratorName(entry) }}</td>
+                      <td class="action-cell">{{ auditAction(entry) }}</td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="panel notification-panel" id="notification-status">
+          <div class="panel-heading">
+            <div class="heading-title">
+              <span class="heading-icon notification-heading-icon">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9ZM9 21h6"></path></svg>
+              </span>
+              <h2>État des notifications</h2>
+            </div>
+          </div>
+
+          <div class="notification-summary">
+            <div class="donut-wrap">
+              <div class="notification-donut" [style.background]="'conic-gradient(#12b878 ' + (notificationStatsAvailable() ? notificationReadRate() : 0) + '%, #f2a112 ' + (notificationStatsAvailable() ? notificationReadRate() : 0) + '%)'">
+                <div><strong>{{ loading() || !notificationStatsAvailable() ? '—' : (totalNotificationCount() ? notificationReadRate() + '%' : '0%') }}</strong></div>
+              </div>
+            </div>
+            <div class="notification-legend">
+              <div><i class="legend-read"></i><span>Lues</span><strong>{{ loading() || !notificationStatsAvailable() ? '—' : readNotificationCount() }}</strong></div>
+              <div><i class="legend-unread"></i><span>À lire</span><strong>{{ loading() || !notificationStatsAvailable() ? '—' : statusUnreadCount() }}</strong></div>
+              @if (loading()) {
+                <small>Chargement des notifications…</small>
+              } @else if (!notificationStatsAvailable()) {
+                <small>Statistiques de notifications indisponibles</small>
+              } @else {
+                <small>{{ totalNotificationCount() }} notifications enregistrées</small>
+              }
+            </div>
+            <img class="mail-illustration" src="/assets/images/messs.png" alt="" />
+          </div>
+        </article>
+      </section>
+    </div>
+  </main>
+</div>

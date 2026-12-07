@@ -1,0 +1,278 @@
+/* Global Styles for MediVet Connect */
+
+:root {
+  --primary-dark: #064e3b;
+  --primary: #047857;
+  --primary-light: #10b981;
+  --primary-ultra-light: #ecfdf5;
+  --accent-green: #34d399;
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  --border-color: #e2e8f0;
+  --bg-gradient: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 50%, #d1fae5 100%);
+  --card-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.08), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  height: 100%;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: #f8fafc;
+  color: #1e293b;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* ==========================================================================
+   AUTHENTIFICATION COMMUNE (LOGIN / REGISTER / FORGOT-PASSWORD)
+   DIMENSIONS ET POSITION STRICTEMENT IDENTIQUES AU PIXEL PRÈS
+   ========================================================================== */
+
+.auth-page {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  min-height: 100vh !important;
+  background-image: url('/hero-left.png') !important;
+  background-position: left center !important;
+  background-size: cover !important;
+  background-repeat: no-repeat !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  z-index: 100 !important;
+}
+
+.right-form-pane {
+  position: fixed !important;
+  right: clamp(16px, 2.5vw, 36px) !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  width: 500px !important;
+  min-width: 500px !important;
+  max-width: 500px !important;
+  height: 590px !important;
+  min-height: 590px !important;
+  max-height: calc(100vh - 32px) !important;
+  overflow-y: auto !important;
+  background: #ffffff !important;
+  border-radius: 28px !important;
+  padding: 22px 32px 18px 32px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.04) !important;
+  box-sizing: border-box !important;
+  z-index: 110 !important;
+  transition: none !important;
+}
+
+.right-form-pane * {
+  transition: none !important;
+}
+
+.right-form-pane .btn-main-submit,
+.right-form-pane .btn-main-submit span,
+.right-form-pane .btn-main-submit * {
+  color: #ffffff !important;
+}
+
+.right-form-pane .social-row {
+  margin-bottom: 16px !important;
+}
+
+.right-form-pane .security-footer-badge {
+  margin-top: auto !important;
+}
+
+app-help-animal-page .card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+app-help-animal-page .field {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+app-help-animal-page .field:focus {
+  border-color: var(--green-500);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--mint-200);
+}
+
+app-help-animal-page .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--mint-100);
+  color: var(--green-900);
+  font-weight: 700;
+}
+
+app-help-animal-page .btn-primary {
+  background: var(--green-700);
+  color: #fff;
+}
+
+app-help-animal-page .btn-danger {
+  background: #fdecec;
+  color: #b42328;
+}
+
+app-help-animal-page .error-text {
+  color: #b42328;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+app-help-animal-page .leaflet-container {
+  background: #eef3ef;
+  font-family: inherit;
+}
+
+app-help-animal-page .leaflet-tile-pane {
+  filter: saturate(0.55) brightness(1.05);
+}
+
+app-help-animal-page .leaflet-popup-content-wrapper {
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+
+app-help-animal-page .leaflet-popup-content {
+  margin: 0;
+}
+
+app-help-animal-page .leaflet-popup-content-wrapper {
+  padding: 0;
+  border-radius: 18px;
+  box-shadow: 0 12px 36px rgba(16, 66, 46, 0.18);
+  overflow: hidden;
+}
+
+app-help-animal-page .leaflet-popup-tip {
+  box-shadow: 0 6px 12px rgba(16, 66, 46, 0.12);
+}
+
+app-help-animal-page .map-popup {
+  display: flex;
+  gap: 14px;
+  min-width: 300px;
+  padding: 14px;
+  align-items: stretch;
+  cursor: pointer;
+}
+
+app-help-animal-page .map-popup img {
+  width: 110px;
+  height: 110px;
+  flex: none;
+  border-radius: 14px;
+  background: var(--mint-100);
+  object-fit: cover;
+}
+
+app-help-animal-page .map-popup-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+app-help-animal-page .map-popup-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+app-help-animal-page .map-popup-title::before {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--red);
+  content: '';
+  flex: none;
+}
+
+app-help-animal-page .map-popup-location,
+app-help-animal-page .map-popup-age {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+app-help-animal-page .map-popup-icon {
+  display: inline-flex;
+  color: var(--green-700);
+  flex: none;
+}
+
+app-help-animal-page .map-popup-details {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--green-700);
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: left;
+}
+
+app-help-animal-page .map-pin {
+  border: 0;
+  background: none;
+}
+
+app-help-animal-page .map-pin svg {
+  display: block;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.3));
+}

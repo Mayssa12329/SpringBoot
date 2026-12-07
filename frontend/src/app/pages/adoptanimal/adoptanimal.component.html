@@ -1,0 +1,88 @@
+<section class="hero">
+  <div class="hero-text">
+    <h1>Adoptez,<br>changez une vie <span class="swirl"><app-adopt-icon name="heart" [size]="64" /></span></h1>
+    <p>Trouvez votre futur compagnon parmi les animaux à adopter.</p>
+    <a class="cta" href="#pets">Voir les animaux <app-adopt-icon name="arrow" [size]="16" /></a>
+  </div>
+  <div class="hero-art" aria-hidden="true">
+    <img src="assets/images/dogcat.png" alt="" (error)="$any($event.target).style.display='none'">
+    <span class="tagline">Together<br>for a kinder world</span>
+    <span class="paw p1"><app-adopt-icon name="paw" [size]="46" /></span>
+    <span class="paw p2"><app-adopt-icon name="paw" [size]="36" /></span>
+  </div>
+</section>
+
+<section class="filters" id="pets">
+  <div class="chips" role="tablist" aria-label="Espèces">
+    @for (c of categories; track c.key) {
+      <button type="button" role="tab" class="chip" [class.active]="category() === c.key"
+              [attr.aria-selected]="category() === c.key" (click)="pick(c.key)">
+        <span aria-hidden="true">{{ c.emoji }}</span> {{ c.label }}
+      </button>
+    }
+  </div>
+
+  <div class="selects">
+    <label class="select"><span>Âge :</span>
+      <select (change)="onAge($event)" aria-label="Âge">
+        @for (o of ageOptions; track o.label) { <option [value]="o.value ?? ''" [selected]="ageMax() === o.value">{{ o.label }}</option> }
+      </select>
+    </label>
+    <label class="select"><span>Ville :</span>
+      <select (change)="onLocation($event)" aria-label="Ville">
+        <option value="" [selected]="location() === ''">Toutes</option>
+        @for (l of locations(); track l) { <option [value]="l" [selected]="location() === l">{{ l }}</option> }
+      </select>
+    </label>
+    <button type="button" class="search-btn" (click)="load()"><app-adopt-icon name="search" [size]="18" /> Rechercher</button>
+  </div>
+</section>
+
+<div class="grid-area">
+  <div class="results">
+    @if (error(); as msg) {
+      <div class="notice error" role="alert">
+        <app-adopt-icon name="alert" [size]="22" />
+        <div><strong>{{ msg }}</strong></div>
+        <button type="button" (click)="load()">Réessayer</button>
+      </div>
+    } @else if (loading()) {
+      <div class="cards">
+        @for (i of [1,2,3,4,5,6]; track i) { <div class="skeleton"></div> }
+      </div>
+    } @else if (visible().length === 0) {
+      <div class="notice">
+        <span class="big" aria-hidden="true">🐾</span>
+        <div><strong>Aucun animal ne correspond.</strong><br>Modifiez les filtres.</div>
+      </div>
+    } @else {
+      <div class="cards">
+        @for (a of visible(); track a.id) {
+          <app-animal-card [animal]="a" (adopt)="open($event)" />
+        }
+      </div>
+    }
+  </div>
+
+  <aside class="side">
+    <div class="panel process">
+      <h2><app-adopt-icon name="paw" [size]="26" /> Étapes de l’adoption</h2>
+      <ol>
+        <li><span class="n">1</span><span class="ico"><app-adopt-icon name="search" [size]="22" /></span> Parcourir les annonces</li>
+        <li><span class="n">2</span><span class="ico"><app-adopt-icon name="file" [size]="22" /></span> Envoyer une demande</li>
+        <li><span class="n">3</span><span class="ico"><app-adopt-icon name="heart" [size]="22" /></span> Rencontrer l’animal</li>
+      </ol>
+    </div>
+
+    <div class="panel forever">
+      <div>
+        <h3>Un foyer aimant<br>pour chaque animal <app-adopt-icon name="paw" [size]="18" /></h3>
+      </div>
+      <span class="art" aria-hidden="true">🐕</span>
+    </div>
+  </aside>
+</div>
+
+@if (selected(); as a) {
+  <app-adoption-dialog [animal]="a" (closed)="closeDialog()" />
+}

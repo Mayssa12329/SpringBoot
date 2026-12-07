@@ -1,0 +1,52 @@
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" routerLink="/adopt-animal" aria-label="MediVet Connect">
+      <span class="brand-mark"><app-icon name="heart" [size]="30" /></span>
+      <span class="brand-text">MediVet<br>Connect</span>
+    </a>
+
+    <nav aria-label="Main navigation">
+      @for (item of nav; track item.path) {
+        <a class="nav-item" [routerLink]="item.path" routerLinkActive="active">
+          <app-icon [name]="item.icon" [size]="22" />
+          <span>{{ item.label }}</span>
+          @if (item.badge && ui.notifications() > 0) {
+            <span class="badge">{{ ui.notifications() }}</span>
+          }
+        </a>
+      }
+    </nav>
+
+    <div class="side-promo">
+      <div class="side-promo-title"><app-icon name="paw" [size]="26" /> Adopt. Care. Love.</div>
+      <p>Give them a second chance <span class="heart">♥</span></p>
+      <div class="side-promo-art" aria-hidden="true">🐕 🐈</div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <label class="search">
+        <app-icon name="search" [size]="20" />
+        <input type="search" placeholder="Search for an animal…" [value]="ui.searchTerm()" (input)="onSearch($event)" aria-label="Search for an animal">
+      </label>
+
+      <div class="topbar-right">
+        <button class="bell" type="button" aria-label="Notifications">
+          <app-icon name="bell" [size]="24" />
+          @if (ui.notifications() > 0) { <span class="badge">{{ ui.notifications() }}</span> }
+        </button>
+        <div class="profile">
+          <span class="avatar">
+            @if (user().avatarUrl) { <img [src]="user().avatarUrl" alt=""> } @else { {{ initials(user().name) }} }
+            <i class="online"></i>
+          </span>
+          <span class="who"><strong>{{ user().name }}</strong><small>{{ user().role }}</small></span>
+          <app-icon name="down" [size]="16" />
+        </div>
+      </div>
+    </header>
+
+    <main class="content"><router-outlet /></main>
+  </div>
+</div>

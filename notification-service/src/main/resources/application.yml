@@ -1,0 +1,61 @@
+server:
+  port: ${SERVER_PORT:8088}
+
+spring:
+  application:
+    name: notification-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5439/notification_db}
+    username: ${SPRING_DATASOURCE_USERNAME:notification_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:notification_password}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: notification_schema
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:medivet}
+    password: ${SPRING_RABBITMQ_PASSWORD:medivet_password}
+  flyway:
+    enabled: true
+    schemas: notification_schema
+    default-schema: notification_schema
+    create-schemas: true
+
+# Bus d'evenements RabbitMQ (scenario 19). Active en conteneur via MEDIVET_EVENTS_ENABLED=true.
+medivet:
+  events:
+    enabled: ${MEDIVET_EVENTS_ENABLED:false}
+    exchange: ${MEDIVET_EVENTS_EXCHANGE:medivet.events}
+    queue: ${MEDIVET_EVENTS_QUEUE:notification.events}
+
+jwt:
+  secret: ${JWT_SECRET:MedivetSecretKey2024SuperLongueClePourLaSecuriteJWT!}
+
+auth:
+  service:
+    url: ${AUTH_SERVICE_URL:http://localhost:8081}
+
+notification:
+  internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-service-token}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html

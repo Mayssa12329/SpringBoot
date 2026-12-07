@@ -1,0 +1,1392 @@
+import { Component, OnInit, signal, inject, computed } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { HttpClient } from '@angular/common/http';
+import { Router } from '@angular/router';
+import { catchError, forkJoin, of } from 'rxjs';
+import { AuthService } from '../../services/auth.service';
+import { SearchService } from '../../services/search.service';
+
+interface Reservation {
+  id: string;
+  nom: string;
+  categorie: string;
+  statut: 'En cours' | 'Livrée';
+  date: string;
+}
+
+interface Medication {
+  id: number;
+  nom: string;
+  categorie: string;
+  prix: number;
+  enStock: boolean;
+  imageUrl: string;
+}
+
+interface Pharmacie {
+  id: number;
+  nom: string;
+  adresse: string;
+  distance: string;
+  note: number;
+  avis: number;
+  imageUrl: string;
+}
+
+@Component({
+  selector: 'app-vetpharma',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  template: `
+    <div class="vetpharma-page">
+
+      <!-- ══════════════ 1. HERO BANNER avec chien et chat ══════════════ -->
+      <section class="pharma-hero-banner">
+        <div class="banner-content">
+          <div class="banner-left">
+            <div class="pharma-logo">
+              <svg viewBox="0 0 80 80" class="logo-icon">
+                <rect x="10" y="10" width="60" height="60" rx="12" fill="#10b981"/>
+                <path d="M35 25 C35 20 40 20 40 25 L40 35 L50 35 C55 35 55 40 50 40 L40 40 L40 50 C40 55 35 55 35 50 L35 40 L25 40 C20 40 20 35 25 35 L35 35 Z" fill="white"/>
+                <circle cx="28" cy="28" r="8" fill="white" opacity="0.3"/>
+                <path d="M50 50 C45 45 48 42 52 38 L58 44 C54 48 51 51 50 50 Z" fill="white"/>
+              </svg>
+            </div>
+            <div class="banner-text">
+              <h1 class="pharma-title">VetPharma</h1>
+              <p class="pharma-subtitle">Votre pharmacie vétérinaire en ligne</p>
+              <p class="pharma-features">Médicaments • Pharmacies partenaires • Réservations</p>
+            </div>
+          </div>
+          
+          <div class="banner-right">
+            <img src="assets/images/dog-cat-banner.png" alt="Chien et chat" class="pets-image"
+                 (error)="onImageError($event, 'pets')" />
+            <div class="security-badge">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" class="shield-icon">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                <path d="M9 12l2 2 4-4" stroke="#10b981" stroke-width="2" fill="none"/>
+              </svg>
+              <div class="security-text">
+                <div class="security-title">Service sécurisé</div>
+                <div class="security-desc">et fiable</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Empreintes décoratives -->
+        <div class="paw-prints" aria-hidden="true">
+          <svg class="paw paw-1" viewBox="0 0 24 24" fill="#d1f4e0">
+            <circle cx="7" cy="8" r="2"/><circle cx="17" cy="8" r="2"/>
+            <circle cx="5" cy="13" r="1.5"/><circle cx="19" cy="13" r="1.5"/>
+            <path d="M12 11c-3 0-6 2-6 5s2 4 6 4 6-1 6-4-3-5-6-5z"/>
+          </svg>
+          <svg class="paw paw-2" viewBox="0 0 24 24" fill="#b8f0d1">
+            <circle cx="7" cy="8" r="2"/><circle cx="17" cy="8" r="2"/>
+            <circle cx="5" cy="13" r="1.5"/><circle cx="19" cy="13" r="1.5"/>
+            <path d="M12 11c-3 0-6 2-6 5s2 4 6 4 6-1 6-4-3-5-6-5z"/>
+          </svg>
+        </div>
+      </section>
+
+      <!-- ══════════════ 2. CARDS ACTIONS (4 cartes) ══════════════ -->
+      <section class="action-cards">
+        
+        <!-- Card 1: Catalogue -->
+        <div class="action-card card-green" (click)="navigateTo('/vetpharma-catalogue')">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2">
+              <path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <h3 class="card-title">Catalogue<br/>de médicaments</h3>
+            <p class="card-subtitle">+ 2 500 références</p>
+            <button class="card-link">Voir le catalogue →</button>
+          </div>
+        </div>
+
+        <!-- Card 2: Pharmacies -->
+        <div class="action-card card-green" (click)="navigateTo('/vetpharma/pharmacies')">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2">
+              <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>
+              <path d="M9 10h6v2H9z"/><path d="M11 8h2v6h-2z"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <h3 class="card-title">Pharmacies partenaires</h3>
+            <p class="card-subtitle">+ 120 pharmacies</p>
+            <button class="card-link">Voir les pharmacies →</button>
+          </div>
+        </div>
+
+        <!-- Card 3: Réservations -->
+        <div class="action-card card-green" (click)="navigateTo('/reservations-medicaments')">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2">
+              <rect x="3" y="4" width="18" height="18" rx="2"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8" y1="2" x2="8" y2="6"/>
+              <line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <h3 class="card-title">Mes réservations</h3>
+            <p class="card-subtitle">{{ reservations().length }} en cours</p>
+            <button class="card-link">Voir mes réservations →</button>
+          </div>
+        </div>
+
+        <!-- Card 4: Gestion stocks -->
+        <div class="action-card card-green" (click)="navigateTo('/gestion-stocks')">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2">
+              <path d="M20 7h-4m0 0V3m0 4L8 15m12 2v3m0-3h-3m-9-2H3v3h5v-3z"/>
+              <path d="M4 7h4V3H4v4z"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <h3 class="card-title">Gestion des stocks</h3>
+            <p class="card-subtitle">Stock en temps réel</p>
+            <button class="card-link">Gérer les stocks →</button>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ══════════════ 3. SECTION PRINCIPALE (2 colonnes) ══════════════ -->
+      <div class="main-grid">
+
+        <!-- ═══ GAUCHE: Catalogue médicaments ═══ -->
+        <div class="catalogue-section">
+          <div class="section-header">
+            <h2 class="section-title">
+              <svg viewBox="0 0 24 24" fill="#10b981" class="title-icon">
+                <path d="M3 3h18v18H3z"/>
+              </svg>
+              Catalogue des médicaments
+            </h2>
+            <button class="see-all-btn" (click)="navigateTo('/vetpharma-catalogue')">
+              Voir tout →
+            </button>
+          </div>
+
+          <!-- Barre de recherche -->
+          <div class="search-bar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#6b7280" stroke-width="2" class="search-icon">
+              <circle cx="11" cy="11" r="8"/>
+              <path d="m21 21-4.35-4.35"/>
+            </svg>
+            <input 
+              type="text" 
+              placeholder="Rechercher un médicament..." 
+              [(ngModel)]="searchQuery"
+              class="search-input"
+            />
+          </div>
+
+          <!-- Filtres catégories -->
+          <div class="category-filters">
+            <button 
+              class="filter-btn" 
+              [class.active]="selectedCategory() === 'Tous'"
+              (click)="selectCategory('Tous')"
+            >
+              Tous
+            </button>
+            <button 
+              class="filter-btn" 
+              [class.active]="selectedCategory() === 'Antibiotiques'"
+              (click)="selectCategory('Antibiotiques')"
+            >
+              Antibiotiques
+            </button>
+            <button 
+              class="filter-btn" 
+              [class.active]="selectedCategory() === 'Antiparasitaires'"
+              (click)="selectCategory('Antiparasitaires')"
+            >
+              Antiparasitaires
+            </button>
+            <button 
+              class="filter-btn" 
+              [class.active]="selectedCategory() === 'Vaccins'"
+              (click)="selectCategory('Vaccins')"
+            >
+              Vaccins
+            </button>
+            <button 
+              class="filter-btn" 
+              [class.active]="selectedCategory() === 'Autres'"
+              (click)="selectCategory('Autres')"
+            >
+              Autres
+            </button>
+          </div>
+
+          <!-- Liste des médicaments -->
+          <div class="medications-list">
+            @for (med of filteredMedications(); track med.id) {
+              <div class="medication-item">
+                <img [src]="med.imageUrl" [alt]="med.nom" class="med-image"
+                     (error)="onImageError($event, 'medication')" />
+                <div class="med-info">
+                  <h4 class="med-name">{{ med.nom }}</h4>
+                  <p class="med-category">{{ med.categorie }}</p>
+                  <div class="med-stock" [class.in-stock]="med.enStock">
+                    <span class="stock-dot"></span>
+                    {{ med.enStock ? 'En stock' : 'Rupture' }}
+                  </div>
+                </div>
+                <div class="med-price">{{ med.prix.toFixed(2) }} €</div>
+                <button class="reserve-btn" [disabled]="!med.enStock">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+                    <circle cx="9" cy="21" r="1"/>
+                    <circle cx="20" cy="21" r="1"/>
+                    <path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6"/>
+                  </svg>
+                  Réserver
+                </button>
+              </div>
+            }
+          </div>
+        </div>
+
+        <!-- ═══ DROITE: Réservations + Pharmacies ═══ -->
+        <div class="sidebar-section">
+          
+          <!-- Réservations récentes -->
+          <div class="reservations-panel">
+            <div class="section-header">
+              <h2 class="section-title">
+                <svg viewBox="0 0 24 24" fill="#10b981" class="title-icon">
+                  <rect x="3" y="4" width="18" height="18" rx="2"/>
+                  <line x1="16" y1="2" x2="16" y2="6" stroke="#10b981"/>
+                  <line x1="8" y1="2" x2="8" y2="6" stroke="#10b981"/>
+                </svg>
+                Mes réservations récentes
+              </h2>
+              <button class="see-all-btn" (click)="navigateTo('/reservations-medicaments')">
+                Voir tout →
+              </button>
+            </div>
+
+            <div class="reservations-list">
+              @for (res of reservations(); track res.id) {
+                <div class="reservation-item">
+                  <div class="res-info">
+                    <div class="res-id">{{ res.id }}</div>
+                    <div class="res-name">{{ res.nom }}</div>
+                  </div>
+                  <div class="res-status" [class.delivered]="res.statut === 'Livrée'">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="status-icon">
+                      @if (res.statut === 'En cours') {
+                        <circle cx="12" cy="12" r="10"/>
+                        <polyline points="12 6 12 12 16 14"/>
+                      } @else {
+                        <polyline points="20 6 9 17 4 12"/>
+                      }
+                    </svg>
+                    {{ res.statut }}
+                  </div>
+                  <div class="res-date">{{ res.date }}</div>
+                </div>
+              }
+            </div>
+          </div>
+
+          <!-- Pharmacies proches -->
+          <div class="pharmacies-panel">
+            <div class="section-header">
+              <h2 class="section-title">
+                <svg viewBox="0 0 24 24" fill="#10b981" class="title-icon">
+                  <path d="M12 2L2 7v10c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-10-5z"/>
+                </svg>
+                Pharmacies proches
+              </h2>
+              <button class="see-all-btn" (click)="navigateTo('/vetpharma/pharmacies')">
+                Voir toutes →
+              </button>
+            </div>
+
+            <div class="pharmacies-list">
+              @for (pharma of pharmaciesProches(); track pharma.id) {
+                <div class="pharmacy-item">
+                  <img [src]="pharma.imageUrl" [alt]="pharma.nom" class="pharma-image"
+                       (error)="onImageError($event, 'pharmacy')" />
+                  <div class="pharma-info">
+                    <h4 class="pharma-name">{{ pharma.nom }}</h4>
+                    <div class="pharma-rating">
+                      <span class="stars">★★★★★</span>
+                      <span class="rating-text">{{ pharma.note }} ({{ pharma.avis }} avis)</span>
+                    </div>
+                    <div class="pharma-distance">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" class="location-icon">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/>
+                        <circle cx="12" cy="10" r="3"/>
+                      </svg>
+                      {{ pharma.distance }}
+                    </div>
+                  </div>
+                  <button class="map-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2">
+                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/>
+                      <circle cx="12" cy="10" r="3"/>
+                    </svg>
+                    Voir sur la carte
+                  </button>
+                </div>
+              }
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+  `,
+  styles: [`
+          <img
+            src="assets/images/vetpharma-hero-pets.png"
+            alt="Chien et chat"
+            class="hero-pets-img"
+            (error)="hideOnErr($event)"
+          />
+          <div class="banner-heart-deco" aria-hidden="true">
+            <svg viewBox="0 0 64 58" fill="none" stroke="#059669" stroke-width="2.4" width="58" height="52">
+              <path d="M32 52 C32 52 6 36 6 18 C6 9 13 3 21 3 C26.5 3 30.5 6 32 9.5 C33.5 6 37.5 3 43 3 C51 3 58 9 58 18 C58 36 32 52 32 52 Z"/>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══════════════ 2. FILTER BAR ══════════════ -->
+      <section class="filter-bar">
+        <!-- Animal selector -->
+        <div class="filter-pill">
+          <span class="filter-icon green">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
+              <path d="M12 11c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM4.5 14C3.7 14 3 14.7 3 15.5S3.7 17 4.5 17 6 16.3 6 15.5 5.3 14 4.5 14zm15 0c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5-.7-1.5-1.5-1.5z"/>
+            </svg>
+          </span>
+          <select class="filter-select" [ngModel]="selectedAnimal()" (ngModelChange)="selectedAnimal.set($event)">
+            <option value="">Tous mes animaux</option>
+            @for (animal of animals(); track animal.id) {
+              <option [value]="animal.species">{{ animal.name }} ({{ animal.species }})</option>
+            }
+          </select>
+          <span class="chevron-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="16" height="16">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </span>
+        </div>
+
+        <!-- Category selector -->
+        <div class="filter-pill">
+          <span class="filter-icon green">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="17" height="17">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+              <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+            </svg>
+          </span>
+          <select class="filter-select" [ngModel]="selectedCategory()" (ngModelChange)="selectedCategory.set($event)">
+            <option value="">Toutes catégories</option>
+            @for (cat of categories(); track cat) {
+              <option [value]="cat">{{ cat }}</option>
+            }
+          </select>
+          <span class="chevron-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="16" height="16">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </span>
+        </div>
+
+        <!-- City selector -->
+        <div class="filter-pill">
+          <span class="filter-icon green">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="17" height="17">
+              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+              <circle cx="12" cy="10" r="3"/>
+            </svg>
+          </span>
+          <select class="filter-select" [ngModel]="selectedCity()" (ngModelChange)="selectedCity.set($event)">
+            <option value="">Toutes les villes</option>
+            @for (city of cities(); track city) {
+              <option [value]="city">{{ city }}</option>
+            }
+          </select>
+          <span class="chevron-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="16" height="16">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </span>
+        </div>
+
+        <!-- Search action button -->
+        <button type="button" class="btn-search-main" (click)="applySearch()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" width="18" height="18">
+            <circle cx="11" cy="11" r="7"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <span>Rechercher</span>
+        </button>
+      </section>
+
+      <!-- Feedback banner -->
+      @if (feedbackMsg()) {
+        <div class="feedback-banner" [class.error]="feedbackType() === 'error'">
+          <span>{{ feedbackMsg() }}</span>
+          <button type="button" class="feedback-close" (click)="feedbackMsg.set('')">×</button>
+        </div>
+      }
+
+      <!-- ══════════════ 3. MEDICATION ROWS LIST ══════════════ -->
+      <section class="meds-list">
+        @if (loading()) {
+          <div class="state-card">
+            <div class="spinner"></div>
+            <span>Chargement du catalogue VetPharma depuis PostgreSQL...</span>
+          </div>
+        } @else if (filteredMedications().length === 0) {
+          <div class="state-card">
+            <p class="empty-title">Aucun médicament trouvé</p>
+            <span class="empty-sub">Modifiez vos filtres ou votre recherche pour voir les produits disponibles.</span>
+          </div>
+        } @else {
+          @for (med of filteredMedications(); track med.key) {
+            <article class="med-row-card">
+              <!-- Col 1: Product box image -->
+              <div class="med-img-wrap">
+                <img
+                  [src]="med.imageUrl"
+                  [alt]="med.nom"
+                  class="med-box-img"
+                  (error)="onMedImgErr($event)"
+                />
+              </div>
+
+              <!-- Col 2: Name, description, target badge -->
+              <div class="med-info-col">
+                <h3 class="med-name">{{ med.nom }}</h3>
+                <p class="med-desc">{{ med.description || med.categorie }}</p>
+                <span class="target-pill">
+                  <svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12">
+                    <path d="M12 11c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM4.5 14C3.7 14 3 14.7 3 15.5S3.7 17 4.5 17 6 16.3 6 15.5 5.3 14 4.5 14zm15 0c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5-.7-1.5-1.5-1.5z"/>
+                  </svg>
+                  <span>{{ med.targetLabel }}</span>
+                </span>
+              </div>
+
+              <!-- Col 3: Pharmacy + Location + Stock -->
+              <div class="pharmacy-col">
+                <div class="pharmacy-icon" [class]="med.iconTheme">
+                  @if (med.iconTheme === 'purple-paw') {
+                    <svg viewBox="0 0 24 24" fill="currentColor" width="22" height="22">
+                      <path d="M12 11c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM4.5 14C3.7 14 3 14.7 3 15.5S3.7 17 4.5 17 6 16.3 6 15.5 5.3 14 4.5 14zm15 0c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5-.7-1.5-1.5-1.5z"/>
+                    </svg>
+                  } @else {
+                    <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24">
+                      <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3z"/>
+                    </svg>
+                  }
+                </div>
+                <div class="pharmacy-details">
+                  <div class="pharmacy-name">{{ med.pharmacieNom }}</div>
+                  <div class="pharmacy-loc">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12">
+                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+                      <circle cx="12" cy="10" r="3"/>
+                    </svg>
+                    <span>{{ med.pharmacieLocation }}</span>
+                  </div>
+                  <div class="stock-line" [class]="getStockClass(med.statut)">
+                    <span class="stock-dot"></span>
+                    <span>{{ getStockLabel(med) }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Col 4: Price -->
+              <div class="price-col">
+                <span class="price-text">{{ med.prixDt }} DT</span>
+              </div>
+
+              <!-- Col 5: Reserve Button -->
+              <div class="action-col">
+                <button
+                  type="button"
+                  class="btn-reserve"
+                  [disabled]="med.statut === 'RUPTURE' || reservingKey() === med.key"
+                  (click)="reserveMedication(med)"
+                >
+                  @if (reservingKey() === med.key) {
+                    <span class="btn-spinner"></span>
+                    <span>En cours...</span>
+                  } @else {
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" width="17" height="17">
+                      <circle cx="9" cy="21" r="1"/>
+                      <circle cx="20" cy="21" r="1"/>
+                      <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
+                    </svg>
+                    <span>{{ med.statut === 'RUPTURE' ? 'Indisponible' : 'Réserver' }}</span>
+                  }
+                </button>
+              </div>
+            </article>
+          }
+        }
+      </section>
+
+      <!-- ══════════════ 4. BOTTOM INFO BAR ══════════════ -->
+      <footer class="bottom-info-bar">
+        <div class="info-left">
+          <span class="info-badge-i">i</span>
+          <span><strong>Stock en temps réel</strong> dans plusieurs pharmacies</span>
+        </div>
+        <div class="info-right">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="17" height="17">
+            <circle cx="12" cy="12" r="9"/>
+            <polyline points="12 7 12 12 15.5 14"/>
+          </svg>
+          <span>Réservation valable pendant 15 minutes</span>
+        </div>
+        <div class="info-paw-watermark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="34" height="34">
+            <path d="M12 11c-1.8 0-3.3 1.5-3.3 3.8 0 2.3 1.5 4.2 3.3 4.2s3.3-1.9 3.3-4.2c0-2.3-1.5-3.8-3.3-3.8zM7 9.5C5.9 9.5 5 10.4 5 11.5S5.9 13.5 7 13.5s2-.9 2-2S8.1 9.5 7 9.5zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM4.5 14C3.7 14 3 14.7 3 15.5S3.7 17 4.5 17 6 16.3 6 15.5 5.3 14 4.5 14zm15 0c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5-.7-1.5-1.5-1.5z"/>
+          </svg>
+        </div>
+      </footer>
+
+    </div>
+  `,
+  styles: [`
+    .vetpharma-page {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      font-family: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
+      color: #0f2942;
+      padding-bottom: 24px;
+    }
+
+    /* ══════════════ 1. HERO BANNER ══════════════ */
+    .pharma-banner {
+      position: relative;
+      border-radius: 22px;
+      min-height: 168px;
+      background: linear-gradient(105deg, #dcf7ec 0%, #cef3e4 45%, #d6f6ea 75%, #bfead6 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 36px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.08);
+    }
+
+    .banner-bg {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      border-radius: 22px;
+    }
+
+    .banner-bg-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.92;
+    }
+
+    .banner-left {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .capsule-badge {
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 20px rgba(5, 150, 105, 0.12);
+      flex-shrink: 0;
+    }
+
+    .capsule-img {
+      width: 50px;
+      height: 50px;
+      object-fit: contain;
+    }
+
+    .banner-title {
+      font-size: 2.35rem;
+      font-weight: 800;
+      color: #091e3a;
+      margin: 0 0 4px 0;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    .banner-subtitle {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #1e293b;
+      margin: 0;
+    }
+
+    .banner-right {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: flex-end;
+      align-self: flex-end;
+      margin-bottom: -22px;
+      gap: 16px;
+    }
+
+    .hero-pets-img {
+      height: 166px;
+      width: auto;
+      object-fit: contain;
+      display: block;
+      filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.1));
+    }
+
+    .banner-heart-deco {
+      margin-bottom: 42px;
+      opacity: 0.85;
+    }
+
+    /* ══════════════ 2. FILTER BAR ══════════════ */
+    .filter-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr 220px;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .filter-pill {
+      position: relative;
+      display: flex;
+      align-items: center;
+      background: #ffffff;
+      border: 1.5px solid #e6eef5;
+      border-radius: 9999px;
+      padding: 0 16px;
+      height: 46px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+
+      &:focus-within {
+        border-color: #059669;
+        box-shadow: 0 4px 14px rgba(5, 150, 105, 0.1);
+      }
+    }
+
+    .filter-icon.green {
+      color: #059669;
+      display: flex;
+      align-items: center;
+      margin-right: 10px;
+      flex-shrink: 0;
+    }
+
+    .filter-select {
+      flex: 1;
+      border: none;
+      background: transparent;
+      outline: none;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #1e293b;
+      appearance: none;
+      cursor: pointer;
+      padding-right: 22px;
+      font-family: inherit;
+    }
+
+    .chevron-icon {
+      position: absolute;
+      right: 16px;
+      color: #475569;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+    }
+
+    .btn-search-main {
+      height: 46px;
+      border-radius: 9999px;
+      border: none;
+      background: linear-gradient(135deg, #059669, #0d9468);
+      color: #ffffff;
+      font-size: 0.95rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(5, 150, 105, 0.25);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+
+      &:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 8px 20px rgba(5, 150, 105, 0.32);
+      }
+    }
+
+    /* ══════════════ FEEDBACK BANNER ══════════════ */
+    .feedback-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 18px;
+      border-radius: 14px;
+      background: #dcfce7;
+      color: #166534;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: 1px solid #bbf7d0;
+
+      &.error {
+        background: #fee2e2;
+        color: #991b1b;
+        border-color: #fecaca;
+      }
+    }
+
+    .feedback-close {
+      background: none;
+      border: none;
+      font-size: 1.25rem;
+      line-height: 1;
+      cursor: pointer;
+      color: inherit;
+    }
+
+    /* ══════════════ 3. MEDICATION ROWS ══════════════ */
+    .meds-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .state-card {
+      background: #ffffff;
+      border-radius: 18px;
+      padding: 40px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: #64748b;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+      border: 1px solid #edf2f7;
+    }
+
+    .empty-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      color: #091e3a;
+    }
+
+    .empty-sub {
+      font-size: 0.85rem;
+      color: #64748b;
+    }
+
+    .spinner {
+      width: 28px;
+      height: 28px;
+      border: 3px solid #e2e8f0;
+      border-top-color: #059669;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .med-row-card {
+      display: grid;
+      grid-template-columns: 96px 1.35fr 1.15fr 140px 155px;
+      align-items: center;
+      gap: 18px;
+      background: #ffffff;
+      border-radius: 18px;
+      padding: 14px 24px;
+      border: 1px solid #edf2f7;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+
+      &:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.07);
+        border-color: #cdeee0;
+      }
+    }
+
+    .med-img-wrap {
+      width: 90px;
+      height: 76px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .med-box-img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    .med-info-col {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .med-name {
+      margin: 0;
+      font-size: 1.08rem;
+      font-weight: 800;
+      color: #091e3a;
+      line-height: 1.25;
+    }
+
+    .med-desc {
+      margin: 0 0 4px 0;
+      font-size: 0.85rem;
+      color: #64748b;
+      font-weight: 500;
+      line-height: 1.35;
+    }
+
+    .target-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px;
+      border-radius: 9999px;
+      background: #e9f5f2;
+      color: #0b3b2c;
+      font-size: 0.77rem;
+      font-weight: 600;
+
+      svg {
+        color: #1e3a5f;
+      }
+    }
+
+    /* Pharmacy column */
+    .pharmacy-col {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .pharmacy-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+
+      &.green-cross {
+        background: #e7f8f0;
+        color: #059669;
+      }
+      &.blue-cross {
+        background: #eaf2ff;
+        color: #2563eb;
+      }
+      &.purple-paw {
+        background: #f3e8ff;
+        color: #7c3aed;
+      }
+    }
+
+    .pharmacy-details {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .pharmacy-name {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: #091e3a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pharmacy-loc {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.8rem;
+      color: #475569;
+
+      svg {
+        color: #3b82f6;
+        flex-shrink: 0;
+      }
+    }
+
+    .stock-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-top: 2px;
+
+      .stock-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+      }
+
+      &.stock-ok {
+        color: #16a34a;
+        .stock-dot { background: #16a34a; }
+      }
+      &.stock-low {
+        color: #d97706;
+        .stock-dot { background: #f59e0b; }
+      }
+      &.stock-out {
+        color: #dc2626;
+        .stock-dot { background: #ef4444; }
+      }
+    }
+
+    /* Price column */
+    .price-col {
+      text-align: right;
+    }
+
+    .price-text {
+      font-size: 1.28rem;
+      font-weight: 800;
+      color: #059669;
+      white-space: nowrap;
+    }
+
+    /* Action column */
+    .action-col {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .btn-reserve {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 22px;
+      border-radius: 9999px;
+      border: none;
+      background: linear-gradient(135deg, #059669, #0d9468);
+      color: #ffffff;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      min-width: 136px;
+      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.22);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+
+      &:hover:not(:disabled) {
+        transform: translateY(-1px);
+        box-shadow: 0 6px 16px rgba(5, 150, 105, 0.3);
+      }
+
+      &:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+        background: #94a3b8;
+        box-shadow: none;
+      }
+    }
+
+    .btn-spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.4);
+      border-top-color: #ffffff;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    /* ══════════════ 4. BOTTOM INFO BAR ══════════════ */
+    .bottom-info-bar {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: linear-gradient(90deg, #dcf7ec 0%, #e7faf2 60%, #dcf7ec 100%);
+      border-radius: 16px;
+      padding: 13px 22px;
+      overflow: hidden;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .info-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.9rem;
+      color: #091e3a;
+      z-index: 2;
+    }
+
+    .info-badge-i {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #059669;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 0.92rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .info-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: #0f2942;
+      margin-right: 44px;
+      z-index: 2;
+    }
+
+    .info-paw-watermark {
+      position: absolute;
+      right: 16px;
+      top: 50%;
+      transform: translateY(-50%) rotate(12deg);
+      color: #86efac;
+      opacity: 0.6;
+      pointer-events: none;
+    }
+
+    /* ══════════════ RESPONSIVE ══════════════ */
+    @media (max-width: 1120px) {
+      .filter-bar {
+        grid-template-columns: 1fr 1fr;
+      }
+      .med-row-card {
+        grid-template-columns: 80px 1fr 1fr;
+        gap: 14px;
+      }
+      .price-col {
+        text-align: left;
+      }
+      .action-col {
+        justify-content: flex-start;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .pharma-banner {
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 22px;
+      }
+      .banner-right {
+        display: none;
+      }
+      .filter-bar {
+        grid-template-columns: 1fr;
+      }
+      .med-row-card {
+        grid-template-columns: 1fr;
+        text-align: left;
+      }
+      .info-right {
+        margin-right: 0;
+      }
+    }
+  `]
+})
+export class VetPharmaComponent implements OnInit {
+  private readonly http = inject(HttpClient);
+  private readonly authService = inject(AuthService);
+  private readonly searchService = inject(SearchService);
+
+  readonly loading = signal(true);
+  readonly medications = signal<DisplayMedication[]>([]);
+  readonly animals = signal<AnimalOption[]>([]);
+  readonly pharmacies = signal<PharmacieApi[]>([]);
+
+  readonly selectedAnimal = signal('');
+  readonly selectedCategory = signal('');
+  readonly selectedCity = signal('');
+  readonly appliedFilterTrigger = signal(0);
+
+  readonly reservingKey = signal<string | null>(null);
+  readonly feedbackMsg = signal('');
+  readonly feedbackType = signal<'success' | 'error'>('success');
+
+  readonly categories = computed(() => {
+    const set = new Set<string>();
+    this.medications().forEach(m => {
+      if (m.categorie) set.add(m.categorie);
+    });
+    return Array.from(set).sort();
+  });
+
+  readonly cities = computed(() => {
+    const set = new Set<string>();
+    this.pharmacies().forEach(p => {
+      if (p.ville) set.add(p.ville);
+    });
+    this.medications().forEach(m => {
+      if (m.pharmacieVille) set.add(m.pharmacieVille);
+    });
+    return Array.from(set).sort();
+  });
+
+  readonly filteredMedications = computed(() => {
+    this.appliedFilterTrigger();
+    const q = (this.searchService.query() || '').trim().toLowerCase();
+    const cat = this.selectedCategory().trim().toLowerCase();
+    const city = this.selectedCity().trim().toLowerCase();
+    const animalSpecies = this.selectedAnimal().trim().toLowerCase();
+
+    return this.medications().filter(m => {
+      if (q) {
+        const hay = `${m.nom} ${m.description} ${m.categorie} ${m.pharmacieNom} ${m.pharmacieVille}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (cat && m.categorie.toLowerCase() !== cat) {
+        return false;
+      }
+      if (city && m.pharmacieVille.toLowerCase() !== city) {
+        return false;
+      }
+      if (animalSpecies) {
+        const desc = `${m.description} ${m.targetLabel}`.toLowerCase();
+        if (animalSpecies.includes('chat') && desc.includes('pour chiens') && !desc.includes('chat')) {
+          return false;
+        }
+        if (animalSpecies.includes('chien') && desc.includes('pour chats') && !desc.includes('chien')) {
+          return false;
+        }
+      }
+      return true;
+    });
+  });
+
+  ngOnInit(): void {
+    this.loadData();
+  }
+
+  loadData(): void {
+    this.loading.set(true);
+    const userId = this.authService.currentUser()?.id;
+
+    forkJoin({
+      catalogue: this.http.get<CatalogueItem[]>('/api/v1/produits/catalogue').pipe(catchError(() => of([]))),
+      produits: this.http.get<ProduitApi[]>('/api/v1/produits').pipe(catchError(() => of([]))),
+      pharmacies: this.http.get<PharmacieApi[]>('/api/v1/produits/pharmacies').pipe(catchError(() => of([]))),
+      myPets: userId
+        ? this.http.get<any[]>(`/api/v1/animals/my-pets?ownerId=${userId}`).pipe(catchError(() => of([])))
+        : this.http.get<any[]>('/api/v1/animals').pipe(catchError(() => of([]))),
+    }).subscribe(({ catalogue, produits, pharmacies, myPets }) => {
+      this.pharmacies.set(pharmacies);
+      this.animals.set(
+        (myPets || []).map((a: any) => ({
+          id: a.id,
+          name: a.name || 'Animal',
+          species: a.species || 'Animal',
+        }))
+      );
+
+      const themes: Array<'green-cross' | 'blue-cross' | 'purple-paw'> = [
+        'green-cross',
+        'blue-cross',
+        'purple-paw',
+      ];
+
+      if (catalogue && catalogue.length > 0) {
+        const mapped: DisplayMedication[] = catalogue.map((item, idx) => ({
+          key: `stock-${item.stockId}`,
+          stockId: item.stockId,
+          produitId: item.produitId,
+          pharmacieId: item.pharmacieId,
+          nom: item.nom,
+          description: item.description || item.categorie,
+          categorie: item.categorie,
+          unite: item.unite,
+          targetLabel: this.inferTargetLabel(item.description, item.categorie),
+          pharmacieNom: item.pharmacieNom,
+          pharmacieLocation: item.pharmacieAdresse || item.pharmacieVille,
+          pharmacieVille: item.pharmacieVille,
+          quantiteDispo: item.quantiteDispo,
+          statut: this.normalizeStatus(item.statut, item.quantiteDispo),
+          prixDt: this.computePriceDt(item.produitId, item.categorie),
+          imageUrl: this.resolveProductImage(item.nom, item.categorie),
+          iconTheme: themes[idx % themes.length],
+        }));
+        this.medications.set(mapped);
+      } else {
+        // Fallback if catalogue endpoint hasn't been restarted yet, still using real /api/v1/produits from PostgreSQL
+        const mapped: DisplayMedication[] = (produits || []).map((p, idx) => ({
+          key: `prod-${p.produitId}`,
+          stockId: null,
+          produitId: p.produitId,
+          pharmacieId: pharmacies[idx % Math.max(pharmacies.length, 1)]?.pharmacieId || 1,
+          nom: p.nom,
+          description: p.description || p.categorie,
+          categorie: p.categorie,
+          unite: p.unite,
+          targetLabel: this.inferTargetLabel(p.description, p.categorie),
+          pharmacieNom: pharmacies[idx % Math.max(pharmacies.length, 1)]?.nom || 'PharmaVet Tunis',
+          pharmacieLocation: pharmacies[idx % Math.max(pharmacies.length, 1)]?.ville || 'Tunis',
+          pharmacieVille: pharmacies[idx % Math.max(pharmacies.length, 1)]?.ville || 'Tunis',
+          quantiteDispo: 25,
+          statut: 'DISPONIBLE',
+          prixDt: this.computePriceDt(p.produitId, p.categorie),
+          imageUrl: this.resolveProductImage(p.nom, p.categorie),
+          iconTheme: themes[idx % themes.length],
+        }));
+        this.medications.set(mapped);
+      }
+
+      this.loading.set(false);
+    });
+  }
+
+  applySearch(): void {
+    this.appliedFilterTrigger.update(v => v + 1);
+  }
+
+  reserveMedication(med: DisplayMedication): void {
+    if (med.statut === 'RUPTURE') return;
+
+    this.reservingKey.set(med.key);
+    const currentUser = this.authService.currentUser();
+    const patientId = currentUser?.id ? String(currentUser.id) : 'patient-web';
+
+    this.http
+      .post<any>('/api/v1/produits/reservations', {
+        idempotencyKey: `web-${med.produitId}-${med.pharmacieId}-${Date.now()}`,
+        produitId: med.produitId,
+        pharmacieId: med.pharmacieId,
+        quantite: 1,
+        patientId,
+      })
+      .pipe(
+        catchError(() => {
+          this.feedbackType.set('error');
+          this.feedbackMsg.set(`Impossible de réserver ${med.nom} (service indisponible ou stock épuisé).`);
+          this.reservingKey.set(null);
+          return of(null);
+        })
+      )
+      .subscribe(res => {
+        this.reservingKey.set(null);
+        if (res) {
+          this.feedbackType.set('success');
+          this.feedbackMsg.set(
+            `Réservation #${res.reservationId} confirmée pour "${med.nom}" à ${med.pharmacieNom} (valable 15 minutes).`
+          );
+          this.loadData();
+        }
+      });
+  }
+
+  getStockClass(statut: string): string {
+    if (statut === 'DISPONIBLE') return 'stock-ok';
+    if (statut === 'FAIBLE') return 'stock-low';
+    return 'stock-out';
+  }
+
+  getStockLabel(med: DisplayMedication): string {
+    if (med.statut === 'DISPONIBLE') return `En stock (${med.quantiteDispo})`;
+    if (med.statut === 'FAIBLE') return `Stock faible (${med.quantiteDispo})`;
+    return 'Rupture de stock';
+  }
+
+  private normalizeStatus(statut: string, qty: number): 'DISPONIBLE' | 'FAIBLE' | 'RUPTURE' {
+    const s = (statut || '').toUpperCase();
+    if (s === 'RUPTURE' || qty <= 0) return 'RUPTURE';
+    if (s === 'FAIBLE' || qty < 20) return 'FAIBLE';
+    return 'DISPONIBLE';
+  }
+
+  private inferTargetLabel(description?: string, categorie?: string): string {
+    const text = `${description || ''} ${categorie || ''}`.toLowerCase();
+    if (text.includes('chien') && text.includes('chat')) return 'Pour chiens et chats';
+    if (text.includes('chat')) return 'Pour chats et chiens';
+    if (text.includes('chien')) return 'Pour chiens';
+    return 'Pour chiens et chats';
+  }
+
+  private computePriceDt(produitId: number, categorie: string): string {
+    const cat = (categorie || '').toLowerCase();
+    let base = 18.5;
+    if (cat.includes('antiparasit')) base = 45.0;
+    else if (cat.includes('vaccin')) base = 32.0;
+    else if (cat.includes('ains') || cat.includes('inflam')) base = 24.5;
+    else if (cat.includes('hygi')) base = 29.0;
+    else if (cat.includes('compl')) base = 36.5;
+    else if (cat.includes('perfusion')) base = 12.0;
+    const adjusted = base + ((produitId % 4) * 1.5);
+    return adjusted.toFixed(3);
+  }
+
+  private resolveProductImage(nom: string, categorie: string): string {
+    const n = (nom || '').toLowerCase();
+    const c = (categorie || '').toLowerCase();
+    if (n.includes('amoxicilline')) return 'assets/images/med-amoxicilline.webp';
+    if (n.includes('praziquantel') || n.includes('milbemax') || n.includes('vermifuge')) return 'assets/images/med-praziquantel.png';
+    if (n.includes('ivermectine') || n.includes('frontline') || n.includes('nexgard')) return 'assets/images/med-ivermectine.png';
+    if (n.includes('meloxicam') || n.includes('ibuprof') || n.includes('dermipred')) return 'assets/images/med-meloxicam.png';
+    if (n.includes('parac') || n.includes('sérum') || n.includes('serum') || n.includes('douxo')) return 'assets/images/med-paracetamol.png';
+    if (n.includes('doxycycline') || n.includes('silycure') || n.includes('vaccin')) return 'assets/images/med-doxycycline.png';
+    if (c.includes('antiparasit')) return 'assets/images/med-praziquantel.png';
+    if (c.includes('antibiot')) return 'assets/images/med-amoxicilline.webp';
+    return 'assets/images/med-doxycycline.png';
+  }
+
+  hideOnErr(event: Event): void {
+    (event.target as HTMLImageElement).style.display = 'none';
+  }
+
+  onMedImgErr(event: Event): void {
+    (event.target as HTMLImageElement).src = 'assets/images/med-amoxicilline.webp';
+  }
+}

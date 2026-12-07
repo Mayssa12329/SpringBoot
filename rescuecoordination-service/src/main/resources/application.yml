@@ -1,0 +1,64 @@
+server:
+  port: ${SERVER_PORT:8086}
+
+spring:
+  application:
+    name: rescuecoordination-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5437/rescue_db}
+    username: ${SPRING_DATASOURCE_USERNAME:rescue_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:rescue_password}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+  jpa:
+    hibernate:
+      ddl-auto: none        # schema gere par Flyway (db/migration)
+    open-in-view: false
+  flyway:
+    enabled: true
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:medivet}
+    password: ${SPRING_RABBITMQ_PASSWORD:medivet_password}
+
+# Bus d'evenements RabbitMQ (scenario 19). Active en conteneur via MEDIVET_EVENTS_ENABLED=true.
+medivet:
+  events:
+    enabled: ${MEDIVET_EVENTS_ENABLED:false}
+    exchange: ${MEDIVET_EVENTS_EXCHANGE:medivet.events}
+  grpc:
+    # Jeton interne partage, exige dans la metadata gRPC x-internal-token (Gap 5)
+    internal-token: ${GRPC_INTERNAL_TOKEN:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+rescue:
+  grpc:
+    # Port du serveur gRPC appele par HelpAnimal
+    port: ${RESCUE_GRPC_PORT:9090}
+  reassignment:
+    # RM05 : sans reponse de l'intervenant apres ce delai, la mission est reattribuee
+    timeout-minutes: ${RESCUE_REASSIGN_TIMEOUT_MINUTES:15}
+    # RM05 : au-dela de ce nombre de reattributions, escalade vers l'administrateur
+    max-reassignments: 3
+    # Frequence de verification des missions sans reponse
+    check-interval-ms: 60000
+
+admin:
+  internal-token: ${ADMIN_INTERNAL_TOKEN:local-admin-service-token}
+
+# Appels REST sortants vers les autres microservices (RM13 : timeout court cote client)
+services:
+  helpanimal:
+    # Synchronisation des signalements depuis HelpAnimal (cartographie des missions)
+    url: ${HELPANIMAL_SERVICE_URL:http://helpanimal-service:8084}
+  auth:
+    # Source reelle des intervenants (veterinaires) pour /api/v1/missions/responders
+    url: ${AUTH_SERVICE_URL:http://auth-service:8081}
