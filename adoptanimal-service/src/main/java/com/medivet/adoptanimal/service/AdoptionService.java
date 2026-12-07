@@ -42,10 +42,10 @@ public class AdoptionService {
         Annonce annonce = annonceRepository.findById(annonceId)
                 .orElseThrow(() -> new RessourceIntrouvableException("Annonce " + annonceId + " introuvable"));
 
-        if (annonce.getStatut() == StatutAnnonce.CLOTUREE || adoptionRepository.existsByAnnonceId(annonceId)) {
-            throw new ConflitMetierException("L'adoption de cet animal est déjà finalisée");
+        if (adoptionRepository.existsByAnnonceId(annonceId)) {
+            throw new ConflitMetierException("L'adoption de cet animal est d?j? finalis?e");
         }
-        if (annonce.getStatut() != StatutAnnonce.ACTIVE) {
+        if (annonce.getStatut() != StatutAnnonce.ACTIVE && annonce.getStatut() != StatutAnnonce.CLOTUREE) {
             throw new ConflitMetierException("L'annonce n'est pas active (statut : " + annonce.getStatut() + ")");
         }
 

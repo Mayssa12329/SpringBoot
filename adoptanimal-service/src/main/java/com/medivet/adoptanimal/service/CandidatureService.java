@@ -179,6 +179,8 @@ public class CandidatureService {
         Annonce annonce = annonceRepository.findById(candidature.getAnnonceId()).orElse(null);
         if (annonce != null) {
             petPassAdoptionClient.rattacherAnimalAuCandidat(annonce, candidature.getCandidatId());
+            annonce.setStatut(StatutAnnonce.CLOTUREE);
+            annonceRepository.save(annonce);
         }
     }
 }
